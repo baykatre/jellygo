@@ -28,7 +28,7 @@ struct ExploreView: View {
                             viewportSize: viewportSize,
                             onPlay: { item in
                                 if item.isMovie || item.isEpisode {
-                                    if AppDelegate.isPad {
+                                    if AppDelegate.allowsFreeRotation() {
                                         heroPlayItem = item
                                     } else {
                                         AppDelegate.orientationLock = .landscape

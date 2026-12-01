@@ -260,11 +260,15 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         guard now - lastPositionUpdate >= 0.25 else { return }
         lastPositionUpdate = now
 
+        if durationMs > 0 && live.durationMs != durationMs {
+            live.durationMs = durationMs
+        }
+
         // While opening at a resume point the engine first reports ~0 (before its first
         // frame), which made the time label show 00:00 and then jump. Keep the preset
         // resume position until the engine actually reports a time near it.
         if resumeMs > 0 && !reachedResumePoint {
-            guard abs(Int(currentMs) - Int(resumeMs)) < 5_000 else { return }
+            guard abs(Int(currentMs) - Int(resumeMs)) < 15_000 else { return }
             reachedResumePoint = true
         }
         self.position = position
@@ -319,9 +323,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         if statsLostAudioBuffers != stats.lostAudioBuffers { statsLostAudioBuffers = stats.lostAudioBuffers }
         if abs(statsFps - stats.fps) > 0.5 { statsFps = stats.fps }
         // Buffer position: playableTime is absolute (seconds into video the buffer reaches)
-        if stats.bufferedSeconds > 0, let ticks = item?.runTimeTicks, ticks > 0 {
-            let totalSecs = Double(ticks) / 10_000_000
-            let bufPos = min(1, stats.bufferedSeconds / totalSecs)
+        if stats.bufferedSeconds > 0, totalSeconds > 0 {
+            let bufPos = min(1, stats.bufferedSeconds / totalSeconds)
             if abs(bufferedPosition - bufPos) > 0.005 { bufferedPosition = bufPos }
         }
     }
@@ -397,6 +400,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             self.isLoading = true
             self.error = nil
             self.isLocal = true
+            self.live.durationMs = 0
             self.statsSourceURL = "—"
         }
 
@@ -488,6 +492,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             self.isLoading = true
             self.error = nil
             self.isLocal = false
+            self.live.durationMs = 0
             self.statsReadBytes = 0
             self.statsSourceURL = ExternalLiveTvID.isExternal(item.id)
                 ? "—" : JellyfinMediaRequestBuilder.masked(appState.serverURL)
@@ -921,6 +926,10 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         let currentMs = Int(engine.currentTimeMs)
         let newMs = max(0, currentMs + seconds * 1000)
         engine.seekTime(ms: Int32(newMs))
+        if totalSeconds > 0 {
+            let newPos = Float(min(1, max(0, Double(newMs) / 1000.0 / totalSeconds)))
+            DispatchQueue.main.async { self.position = newPos }
+        }
     }
 
     @Published var subtitleDelaySecs: Double = 0
@@ -992,7 +1001,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         } else if isLoading && resumeMs > 0 {
             ticks = Int64(resumeMs) * 10_000
         } else {
-            ticks = Int64(Double(position) * Double(item.runTimeTicks ?? 0))
+            ticks = Int64(Double(position) * Double(effectiveRunTimeTicks))
         }
 
         if !isLive && currentSeconds > 2 {
@@ -1045,7 +1054,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                     continue
                 }
 
-                let ticks = Int64(Double(position) * Double(item.runTimeTicks ?? 0))
+                let ticks = Int64(Double(position) * Double(effectiveRunTimeTicks))
                 guard ticks > 0 else { continue }
                 let secs = Double(ticks) / 10_000_000
                 if secs > 2 { LocalPlaybackStore.savePosition(secs, for: item.id) }
@@ -1109,21 +1118,33 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         }
     }
 
+    /// Total duration in Jellyfin ticks (10,000 ticks/ms). Prefers item metadata and falls back
+    /// to the player engine's reported duration when the source item omitted `RunTimeTicks`
+    /// (e.g. search results or lightweight list payloads).
+    private var effectiveRunTimeTicks: Int64 {
+        if let ticks = item?.runTimeTicks, ticks > 0 { return ticks }
+        let engMs = live.durationMs > 0 ? live.durationMs : engine.duration
+        return engMs > 0 ? Int64(engMs) * 10_000 : 0
+    }
+
     /// Shows the resume point on the progress bar / time label right away. The engine opens
     /// at that position, but reports its first time only after buffering, so the UI showed
     /// 00:00 for a couple of seconds and then jumped.
     func presetPosition(ms: Int32) {
-        guard let ticks = item?.runTimeTicks, ticks > 0, ms > 0 else { return }
+        let ticks = effectiveRunTimeTicks
+        guard ticks > 0, ms > 0 else { return }
         let totalMs = Double(ticks) / 10_000
         position = Float(min(1, Double(ms) / totalMs))
     }
 
     var currentSeconds: Double {
-        guard let ticks = item?.runTimeTicks else { return 0 }
-        return Double(position) * Double(ticks) / 10_000_000
+        let total = totalSeconds
+        guard total > 0 else { return 0 }
+        return Double(position) * total
     }
     var totalSeconds: Double {
-        guard let ticks = item?.runTimeTicks else { return 0 }
+        let ticks = effectiveRunTimeTicks
+        guard ticks > 0 else { return 0 }
         return Double(ticks) / 10_000_000
     }
     var itemTitle: String { item?.name ?? "" }
@@ -1185,7 +1206,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     }
 
     private func updateNowPlayingPlaybackState() {
-        guard let item, item.runTimeTicks != nil else { return }
+        guard let item, totalSeconds > 0 else { return }
         let title: String
         let artist: String?
         if item.isEpisode {
@@ -1218,6 +1239,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 @MainActor
 final class PlayerLiveState: ObservableObject {
     @Published var position: Float = 0
+    @Published var durationMs: Int32 = 0
     @Published var statsBitrateMbps: Double = 0
     @Published var statsDecodedFrames: Int32 = 0
     @Published var statsDroppedFrames: Int32 = 0

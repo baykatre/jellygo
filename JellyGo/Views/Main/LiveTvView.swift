@@ -426,7 +426,7 @@ struct LiveTvView: View {
 
     private func goFullscreen() {
         print("[LIVETV] goFullscreen called, setting isFullscreen=true")
-        if AppDelegate.isPad {
+        if AppDelegate.allowsFreeRotation() {
             isFullscreen = true
             return
         }

@@ -40,14 +40,18 @@ struct ItemDetailView: View {
     private var isWide: Bool { horizontalSizeClass == .regular }
     private var sectionInset: CGFloat { isWide ? 36 : 16 }
     private var backdropHeight: CGFloat {
-        guard isWide else { return 680 }
-        let width = viewportSize.width > 0 ? viewportSize.width : 820
-        let widthBased = min(max(width * 0.50, 480), 620)
-        let heightCap = viewportSize.height > 0 ? viewportSize.height * 0.58 : 600
-        return max(min(widthBased, heightCap), 460)
+        if isWide {
+            let width = viewportSize.width > 0 ? viewportSize.width : 820
+            let widthBased = min(max(width * 0.50, 480), 620)
+            let heightCap = viewportSize.height > 0 ? viewportSize.height * 0.58 : 600
+            return max(min(widthBased, heightCap), 460)
+        }
+        // Standard iPhone (874pt+) stays at 680pt; shorter foldable outer screens (e.g. iPhone Duo 678pt)
+        // scale down so seasons/episodes peek cleanly below the hero.
+        return viewportSize.height > 0 ? min(680, max((viewportSize.height * 0.80).rounded(), 480)) : 680
     }
     private var imageHeight: CGFloat {
-        isWide ? backdropHeight : 520
+        isWide ? backdropHeight : (backdropHeight * (520.0 / 680.0)).rounded()
     }
     @State private var backdropDominantColor: Color = JGColor.placeholder
     @State private var ambientPalette: AmbientPalette?
@@ -409,6 +413,7 @@ struct ItemDetailView: View {
                         startPoint: .top, endPoint: .bottom
                     )
                 }
+                .backgroundExtensionEffect()
 
                 // Title + buttons overlay
                 backdropOverlayContent
@@ -1780,7 +1785,7 @@ struct ItemDetailView: View {
             target = nil
         }
         guard let target else { return }
-        if !AppDelegate.isPad {
+        if !AppDelegate.allowsFreeRotation() {
             // Scroll to top before rotating so content isn't mid-scroll when landscape kicks in
             withAnimation(.easeOut(duration: 0.2)) {
                 detailScrollProxy?.scrollTo("detailTop", anchor: .top)

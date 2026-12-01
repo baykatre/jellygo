@@ -31,6 +31,7 @@ struct JellyGoPlayerView: View {
     }
 
     @EnvironmentObject private var appState: AppState
+    @State private var isUnfoldedDisplay: Bool? = nil
     @StateObject private var subtitleManager = SubtitleManager()
     /// @State, not @StateObject: new colours must redraw only the backdrop, not this whole view.
     @State private var ambientSampler = AmbientSampler()
@@ -43,11 +44,12 @@ struct JellyGoPlayerView: View {
     @State private var scrubbedSeconds: Double = 0
     @State private var scrubTranslation: CGPoint = .zero
 
-    // Aspect fill — inline (externalVM) starts fit, fullscreen starts fill
+    // Aspect fill — inline (externalVM) starts fit, fullscreen starts fit; pinch to zoom
     @State private var isAspectFilled: Bool
     @State private var videoScale: CGFloat = 1
     @State private var playerContainerSize: CGSize = .zero
-    @FocusState private var isPlayerFocused: Bool
+    @State private var zoomBadgeText: String? = nil
+    @State private var zoomBadgeTask: Task<Void, Never>?
 
     // Brightness / Volume swipe
     @State private var isSwipeActive = false
@@ -55,16 +57,13 @@ struct JellyGoPlayerView: View {
     @State private var swipeStartVolume: Float = 0
     @State private var adjustMode: AdjustMode?
     @State private var adjustHideTask: Task<Void, Never>?
-    private static var currentScreen: UIScreen {
-        // Never force-unwrap here: during app shutdown or a scene transition, a pending
-        // SwiftUI transaction can still init this view for a moment with zero connected
-        // window scenes, which previously crashed (EXC_BREAKPOINT on `.first!`).
+    private static var activeScreen: UIScreen? {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
-            .first?.screen ?? UIScreen.main
+            .first?.screen
     }
 
-    @State private var brightnessValue: CGFloat = JellyGoPlayerView.currentScreen.brightness
+    @State private var brightnessValue: CGFloat = JellyGoPlayerView.activeScreen?.brightness ?? 0.5
     @State private var volumeValue: Float = 0.5
     @State private var mpVolView: MPVolumeView?
     enum AdjustMode { case brightness, volume }
@@ -98,21 +97,104 @@ struct JellyGoPlayerView: View {
         showOverlay && !isScrubbing
     }
 
+    /// Returns the active horizontal fold (hinge) rect when iPhone Duo is partially folded
+    /// into Tabletop Mode (iOS 27.1+). Nil on flat/closed Duo, standard iPhone, and iPad.
+    private func tabletopFoldRect(in geo: GeometryProxy) -> CGRect? {
+        guard !isInline else { return nil }
+        if #available(iOS 27.1, *) {
+            let divisions = geo.reservedRegions(kind: .division)
+            return divisions.first { region in
+                region.isActive
+                    && region.frame.width > region.frame.height
+                    && region.frame.minY > 120
+                    && (geo.size.height - region.frame.maxY) > 120
+            }?.frame
+        }
+        return nil
+    }
+
+    /// Returns the active vertical fold (hinge) rect when iPhone Duo is in Book Mode (iOS 27.1+).
+    private func verticalFoldRect(in geo: GeometryProxy) -> CGRect? {
+        guard !isInline else { return nil }
+        if #available(iOS 27.1, *) {
+            let divisions = geo.reservedRegions(kind: .division)
+            return divisions.first { region in
+                region.isActive
+                    && region.frame.height > region.frame.width
+                    && region.frame.minX > 180
+                    && (geo.size.width - region.frame.maxX) > 180
+            }?.frame
+        }
+        return nil
+    }
+
+    /// Computes extra top/leading/trailing clearance for punch-hole camera cutouts (`.occlusion`)
+    /// on unfolded foldable screens (iPhone Duo, iOS 27.1+). Skipped on standard iPhones and iPads
+    /// where `geo.safeAreaInsets` already handles Dynamic Island / status bar positioning.
+    private func occlusionTopBarClearance(in geo: GeometryProxy) -> (top: CGFloat, leading: CGFloat, trailing: CGFloat) {
+        guard !isInline, !AppDelegate.isPad, min(geo.size.width, geo.size.height) >= 600 else {
+            return (0, 0, 0)
+        }
+        if #available(iOS 27.1, *) {
+            let occlusions = geo.reservedRegions(kind: .occlusion).filter(\.isActive)
+            var extraLeading: CGFloat = 0
+            var extraTrailing: CGFloat = 0
+            var extraTop: CGFloat = 0
+            for region in occlusions {
+                let f = region.frame
+                // Only adjust for small punch-hole camera cutouts sitting inside the top bar band
+                guard f.height < 64, f.width < 140, f.maxY < 96 else { continue }
+                if f.midX < geo.size.width * 0.25 {
+                    extraLeading = max(extraLeading, max(0, f.maxX + 8))
+                } else if f.midX > geo.size.width * 0.75 {
+                    extraTrailing = max(extraTrailing, max(0, (geo.size.width - f.minX) + 8))
+                } else {
+                    extraTop = max(extraTop, max(0, f.maxY + 6))
+                }
+            }
+            return (extraTop, extraLeading, extraTrailing)
+        }
+        return (0, 0, 0)
+    }
+
     var body: some View {
         GeometryReader { geo in
+            let tabletopFold = tabletopFoldRect(in: geo)
+            let verticalFold = verticalFoldRect(in: geo)
+            let videoRegionHeight = tabletopFold?.minY
+            let drawerWidth: CGFloat = {
+                if let vFold = verticalFold {
+                    return max(260, geo.size.width - vFold.maxX)
+                }
+                return episodeDrawerWidth(for: geo.size.width)
+            }()
+            let videoRegionWidth: CGFloat = {
+                guard showEpisodeList else { return geo.size.width }
+                if let vFold = verticalFold {
+                    return max(0, vFold.minX)
+                }
+                return max(0, geo.size.width - drawerWidth)
+            }()
+            let videoAreaSize = CGSize(
+                width: videoRegionWidth,
+                height: videoRegionHeight ?? geo.size.height
+            )
+            let effectiveDim = tabletopFold == nil && shouldDim
             HStack(spacing: 0) {
                 // Video area
-                ZStack {
+                ZStack(alignment: .top) {
                     Color.black.modifier(SafeAreaIgnoreModifier(enabled: !isInline))
 
-                    let ambientOn = ambientActive(in: geo.size)
+                    let ambientOn = ambientActive(in: videoAreaSize)
                     if vm.supportsAmbientLight && !isInline {
                         // Always in the tree so it can fade in and out; samples only while on.
                         PlayerAmbientBackdrop(sampler: ambientSampler,
                                               opacity: ambientOn ? appState.ambientLight.opacity : 0)
                             .animation(.easeInOut(duration: 0.8), value: ambientOn)
                             .animation(.easeInOut(duration: 0.8), value: appState.ambientLight)
-                            .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
+                            .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
+                            .clipped()
+                            .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
                             .onChange(of: ambientOn, initial: true) { _, on in updateAmbientSampling(on) }
                             .onDisappear { updateAmbientSampling(false) }
                     }
@@ -122,12 +204,14 @@ struct JellyGoPlayerView: View {
                         .opacity(vm.isLoading ? 0 : 1)
                         .modifier(GammaBoostModifier(
                             boost: vm.needsViewBrightnessBoost ? vm.brightnessBoost : 1.0))
-                        .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
+                        .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
+                        .clipped()
+                        .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
 
-                    // Dim overlay: 0.5 when overlay visible & not scrubbing
+                    // Dim overlay: 0.5 when overlay visible & not scrubbing (not needed in Tabletop Mode)
                     Color.black
-                        .opacity(shouldDim ? 0.5 : 0)
-                        .animation(.easeInOut(duration: 0.3), value: shouldDim)
+                        .opacity(effectiveDim ? 0.5 : 0)
+                        .animation(.easeInOut(duration: 0.3), value: effectiveDim)
                         .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
                         .contentShape(Rectangle())
                         .simultaneousGesture(isLive ? nil :
@@ -188,17 +272,33 @@ struct JellyGoPlayerView: View {
                         Text("2\u{00D7}")
                             .font(.system(size: 28, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                            .padding(.top, 60)
+                            .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity, alignment: .top)
+                            .padding(.top, tabletopFold != nil ? 20 : 60)
                             .transition(.scale.combined(with: .opacity))
                             .allowsHitTesting(false)
                     }
 
+                    // Brief pinch-to-zoom feedback pill
+                    if let zoomText = zoomBadgeText {
+                        Text(zoomText)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .glassEffect(.regular.tint(Color.black.opacity(0.25)), in: .capsule)
+                            .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity, alignment: .top)
+                            .padding(.top, tabletopFold != nil ? 16 : max(geo.safeAreaInsets.top, 16) + 12)
+                            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                            .allowsHitTesting(false)
+                    }
+
                     // Custom subtitle overlay (independent of video scale)
-                    // Hidden during PiP — engine renders subtitles in PiP window instead
+                    // Hidden during PiP — engine renders subtitles in PiP window instead.
+                    // In iPhone Duo Tabletop Mode, stays inside the top half above the hinge.
                     if !vm.isPipActive {
                         SubtitleOverlayView(manager: subtitleManager)
-                            .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
+                            .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
+                            .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
                     }
 
                     if vm.isLoading {
@@ -234,7 +334,9 @@ struct JellyGoPlayerView: View {
                             }
                             .frame(width: loadGeo.size.width, height: loadGeo.size.height)
                         }
-                        .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
+                        .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
+                        .clipped()
+                        .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
                         .allowsHitTesting(false)
                     }
 
@@ -242,27 +344,27 @@ struct JellyGoPlayerView: View {
                         errorView(message: err)
                     }
 
-                    controlsOverlay(geo: geo)
+                    controlsOverlay(geo: geo, tabletopFold: tabletopFold)
 
-                    // Brightness bar (left)
+                    // Brightness bar (left — confined above hinge in Tabletop Mode)
                     Group {
                         if adjustMode == .brightness {
                             brightnessBar
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity, alignment: .leading)
                     .padding(.leading, geo.safeAreaInsets.leading + geo.size.width * 0.10)
                     .animation(.spring(duration: 0.4, bounce: 0.15), value: adjustMode)
 
-                    // Volume bar (right)
+                    // Volume bar (right — confined above hinge in Tabletop Mode)
                     Group {
                         if adjustMode == .volume {
                             volumeBar
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity, alignment: .trailing)
                     .padding(.trailing, geo.safeAreaInsets.trailing + geo.size.width * 0.10)
                     .animation(.spring(duration: 0.4, bounce: 0.15), value: adjustMode)
 
@@ -289,28 +391,34 @@ struct JellyGoPlayerView: View {
                             .animation(.easeInOut(duration: 0.2), value: showHUD)
                     }
                 }
-                .frame(width: showEpisodeList ? max(0, geo.size.width - episodeDrawerWidth(for: geo.size.width)) : geo.size.width)
+                .frame(width: videoRegionWidth)
                 .clipShape(RoundedRectangle(cornerRadius: showEpisodeList ? 16 : 0))
 
-                // Episode list panel
+                // In Book Mode (active vertical fold), leave the physical crease gap clear
+                if showEpisodeList, let vFold = verticalFold {
+                    Color.black
+                        .frame(width: max(0, vFold.width))
+                }
+
+                // Episode list panel (snaps to right half of hinge in Book Mode)
                 if showEpisodeList {
                     episodeListPanel(geo: geo)
-                        .frame(width: episodeDrawerWidth(for: geo.size.width))
+                        .frame(width: drawerWidth)
                         .transition(.move(edge: .trailing))
                 }
             }
             .contentShape(Rectangle())
-            // 1) Pinch: aspect fill toggle (Acts during gesture, not on end)
+            // 1) Pinch: smart aspect fill toggle (clamped to prevent over-cropping on Duo / iPad)
             .simultaneousGesture(
                 MagnificationGesture()
                     .onChanged { val in
                         if val > 1.15, !isAspectFilled {
                             isAspectFilled = true
-                            applyAspectFill(true)
+                            applyAspectFill(true, in: videoAreaSize)
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         } else if val < 0.85, isAspectFilled {
                             isAspectFilled = false
-                            applyAspectFill(false)
+                            applyAspectFill(false, in: videoAreaSize)
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
                     }
@@ -319,7 +427,7 @@ struct JellyGoPlayerView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { val in
-                        guard !showEpisodeList, !isLongPressSpeed else { return }
+                        guard !showEpisodeList, !isLongPressSpeed, !isScrubbing else { return }
                         // Edge buffer: ignore swipes that start in top/bottom 60pt
                         // (avoids conflict with system swipe-to-close gestures)
                         let edgeBuffer: CGFloat = 60
@@ -333,7 +441,7 @@ struct JellyGoPlayerView: View {
                             // If boost is active, start from effective brightness (1 + boost fraction)
                             swipeStartBrightness = vm.brightnessBoost > 1.0
                                 ? 1.0 + CGFloat(vm.brightnessBoost - 1.0) / 0.5
-                                : Self.currentScreen.brightness
+                                : (Self.activeScreen?.brightness ?? brightnessValue)
                             let sysVol = AVAudioSession.sharedInstance().outputVolume
                             // If boost is active, start from effective volume (1 + boost fraction)
                             swipeStartVolume = vm.volumeBoost > 100
@@ -349,11 +457,11 @@ struct JellyGoPlayerView: View {
                             if raw <= 1 {
                                 // Normal system brightness range 0–1
                                 let bri = max(0, min(1, raw))
-                                Self.currentScreen.brightness = bri; brightnessValue = bri
+                                Self.activeScreen?.brightness = bri; brightnessValue = bri
                                 if vm.brightnessBoost > 1.0 { vm.setBrightnessBoost(1.0) }
                             } else {
                                 // Boost range: system stays at 1, VLC filter goes 1.0–1.5
-                                Self.currentScreen.brightness = 1; brightnessValue = 1
+                                Self.activeScreen?.brightness = 1; brightnessValue = 1
                                 let boost = Float(1.0 + min(0.5, max(0, (raw - 1) * 0.5)))
                                 vm.setBrightnessBoost(boost)
                             }
@@ -431,39 +539,54 @@ struct JellyGoPlayerView: View {
                 playerContainerSize = newSize
                 if isAspectFilled { videoScale = aspectFillScale }
             }
+            guard !isInline, newSize.width > 0, newSize.height > 0 else { return }
+            let unfolded = min(newSize.width, newSize.height) >= 600
+            if let previous = isUnfoldedDisplay, previous != unfolded {
+                PlayerContainerView.syncOrientationSupport(
+                    isPlayerActive: true,
+                    isUnfolded: unfolded
+                )
+            }
+            isUnfoldedDisplay = unfolded
         }
-        .focusable(!isInline)
-        .focused($isPlayerFocused)
-        .focusEffectDisabled()
-        .onAppear {
-            if !isInline { isPlayerFocused = true }
-        }
-        .onChange(of: showEpisodeList) { _, shown in
-            if !shown && !isInline { isPlayerFocused = true }
-        }
-        .onKeyPress(.space) {
-            vm.togglePlayPause()
-            showOverlay = true
-            scheduleHide()
-            return .handled
-        }
-        .onKeyPress(.leftArrow) {
-            vm.skip(seconds: -10)
-            showOverlay = true
-            scheduleHide()
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            vm.skip(seconds: 10)
-            showOverlay = true
-            scheduleHide()
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            guard !isInline else { return .ignored }
-            vm.forceStop()
-            dismiss()
-            return .handled
+        .background {
+            if !isInline {
+                // Hardware keyboard shortcuts via UIKeyCommand responder chain — avoids
+                // `.focusable()` / `@FocusState` which causes UIKit to summon the software
+                // keyboard when opening menus (e.g. the `...` options popover).
+                ZStack {
+                    Button("") {
+                        vm.togglePlayPause()
+                        showOverlay = true
+                        scheduleHide()
+                    }
+                    .keyboardShortcut(.space, modifiers: [])
+
+                    Button("") {
+                        vm.skip(seconds: -10)
+                        showOverlay = true
+                        scheduleHide()
+                    }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+
+                    Button("") {
+                        vm.skip(seconds: 10)
+                        showOverlay = true
+                        scheduleHide()
+                    }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+
+                    Button("") {
+                        vm.forceStop()
+                        dismiss()
+                    }
+                    .keyboardShortcut(.escape, modifiers: [])
+                }
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
         .animation(.spring(duration: 0.4, bounce: 0.15), value: showEpisodeList)
         .task {
@@ -493,7 +616,9 @@ struct JellyGoPlayerView: View {
         .onAppear {
             // Orientation already set before fullScreenCover presentation
             scheduleHide()
-            brightnessValue = Self.currentScreen.brightness
+            if let bri = Self.activeScreen?.brightness {
+                brightnessValue = bri
+            }
             volumeValue = AVAudioSession.sharedInstance().outputVolume
             // Init MPVolumeView off-screen in background to avoid first-tap stutter
             if mpVolView == nil {
@@ -509,49 +634,80 @@ struct JellyGoPlayerView: View {
 
     // MARK: - Controls Overlay
 
-    private func controlsOverlay(geo: GeometryProxy) -> some View {
+    @ViewBuilder
+    private func controlsOverlay(geo: GeometryProxy, tabletopFold: CGRect?) -> some View {
         let insetTop = isInline ? 0 : geo.safeAreaInsets.top
         let insetBottom = isInline ? 0 : geo.safeAreaInsets.bottom
         let insetLeading = isInline ? 0 : geo.safeAreaInsets.leading
         let insetTrailing = isInline ? 0 : geo.safeAreaInsets.trailing
         let vPad = isInline ? 0.01 : 0.03
 
-        return ZStack {
-            VStack {
+        if let fold = tabletopFold {
+            // iPhone Duo Tabletop Mode: unobstructed video plays in the top half above the hinge,
+            // while all playback controls live cleanly in the bottom touch deck below the hinge.
+            VStack(spacing: 12) {
                 sfNavigationBar
-                    .sfVisible(!isScrubbing && (showOverlay || vm.isLoading))
-                    .offset(y: (showOverlay || vm.isLoading) ? 0 : -20)
-                    .padding(.top, insetTop + geo.size.height * vPad)
-                    .padding(.leading, insetLeading + geo.size.width * 0.03)
-                    .padding(.trailing, insetTrailing + geo.size.width * 0.03)
+                    .sfVisible(!isScrubbing)
+                    .padding(.top, 12)
 
-                Spacer().allowsHitTesting(false)
+                Spacer(minLength: 4)
 
-                VStack(spacing: isInline ? 6 : 10) {
+                sfPlaybackButtons
+                    .sfVisible(!isScrubbing && !vm.isLoading)
+
+                Spacer(minLength: 4)
+
+                VStack(spacing: 10) {
                     sfActionButtons
-                        .sfVisible(!isScrubbing && showOverlay && !vm.isLoading)
+                        .sfVisible(!isScrubbing && !vm.isLoading)
 
                     sfPlaybackProgress
-                        .sfVisible(showOverlay && !vm.isLoading)
+                        .sfVisible(!vm.isLoading)
                 }
-                    .padding(.bottom, insetBottom + geo.size.height * (isInline ? 0.01 : 0.04))
-                    .padding(.leading, insetLeading + geo.size.width * 0.03)
-                    .padding(.trailing, insetTrailing + geo.size.width * 0.03)
-                    .background(alignment: .top) {
-                        Color.black
-                            .mask(LinearGradient(
-                                stops: [.init(color: .clear, location: 0),
-                                        .init(color: .black.opacity(0.5), location: 1)],
-                                startPoint: .top, endPoint: .bottom))
-                            .sfVisible(isScrubbing)
-                            .frame(height: 120)
-                    }
             }
+            .padding(.top, fold.maxY)
+            .padding(.bottom, insetBottom + 16)
+            .padding(.leading, insetLeading + 24)
+            .padding(.trailing, insetTrailing + 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            let occ = occlusionTopBarClearance(in: geo)
+            ZStack {
+                VStack {
+                    sfNavigationBar
+                        .sfVisible(!isScrubbing && (showOverlay || vm.isLoading))
+                        .offset(y: (showOverlay || vm.isLoading) ? 0 : -20)
+                        .padding(.top, insetTop + occ.top + geo.size.height * vPad)
+                        .padding(.leading, insetLeading + occ.leading + geo.size.width * 0.03)
+                        .padding(.trailing, insetTrailing + occ.trailing + geo.size.width * 0.03)
 
-            sfPlaybackButtons
-                .sfVisible(!isScrubbing && showOverlay && !vm.isLoading)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Spacer().allowsHitTesting(false)
 
+                    VStack(spacing: isInline ? 6 : 10) {
+                        sfActionButtons
+                            .sfVisible(!isScrubbing && showOverlay && !vm.isLoading)
+
+                        sfPlaybackProgress
+                            .sfVisible(showOverlay && !vm.isLoading)
+                    }
+                        .padding(.bottom, insetBottom + geo.size.height * (isInline ? 0.01 : 0.04))
+                        .padding(.leading, insetLeading + geo.size.width * 0.03)
+                        .padding(.trailing, insetTrailing + geo.size.width * 0.03)
+                        .background(alignment: .top) {
+                            Color.black
+                                .mask(LinearGradient(
+                                    stops: [.init(color: .clear, location: 0),
+                                            .init(color: .black.opacity(0.5), location: 1)],
+                                    startPoint: .top, endPoint: .bottom))
+                                .sfVisible(isScrubbing)
+                                .frame(height: 120)
+                        }
+                }
+
+                sfPlaybackButtons
+                    .sfVisible(!isScrubbing && showOverlay && !vm.isLoading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -795,7 +951,7 @@ struct JellyGoPlayerView: View {
     private var sfPlaybackProgress: some View {
         VStack(spacing: 10) {
             VStack(spacing: 5) {
-                LivePlaybackView(live: vm.live) { sfCapsuleSlider }
+                sfCapsuleSlider
                     .opacity(isLive ? 0.3 : 1)
                     .allowsHitTesting(!isLive)
                     .background(GeometryReader { g in
@@ -927,14 +1083,16 @@ struct JellyGoPlayerView: View {
     private var valueDamping: Double { isSlowScrubbing ? 0.1 : 1.0 }
 
     private var displayProgress: Double {
-        let total = max(1, vm.totalSeconds)
-        return isScrubbing
-            ? max(0, min(1, scrubbedSeconds / total))
-            : max(0, min(1, vm.currentSeconds / total))
+        if isScrubbing {
+            return max(0, min(1, scrubbedSeconds / max(1, vm.totalSeconds)))
+        }
+        return max(0, min(1, Double(vm.position)))
     }
 
     private var sfCapsuleSlider: some View {
-        JGProgressBar(progress: displayProgress, buffered: vm.bufferedPosition)
+        LivePlaybackView(live: vm.live) {
+            JGProgressBar(progress: displayProgress, buffered: vm.bufferedPosition)
+        }
             .frame(height: isScrubbing ? 20 : 10)
             .foregroundStyle(vm.isLoading ? AnyShapeStyle(Color.gray) : AnyShapeStyle(.primary))
             .background(GeometryReader { g in
@@ -943,17 +1101,22 @@ struct JellyGoPlayerView: View {
             })
             .overlay {
                 Color.clear
-                    .frame(height: sliderContentSize.height + 30)
+                    .frame(height: 44)
                     .contentShape(Rectangle())
                     .highPriorityGesture(
-                        DragGesture(coordinateSpace: .global)
+                        DragGesture(minimumDistance: 0, coordinateSpace: .local)
                             .onChanged { val in
-                                if needsSetStart {
+                                let width = max(1, sliderContentSize.width)
+                                let total = max(1, vm.totalSeconds)
+                                if !isScrubbing {
+                                    scrubbedSeconds = vm.currentSeconds
+                                    isScrubbing = true
                                     dragStartLocation = val.location
-                                    needsSetStart = false
                                     currentDamping = valueDamping
                                     currentDampingStart = val.location
-                                    currentDampingValue = isScrubbing ? scrubbedSeconds : vm.currentSeconds
+                                    currentDampingValue = vm.currentSeconds
+                                    needsSetStart = false
+                                    stopTimer()
                                 }
                                 if valueDamping != currentDamping {
                                     currentDamping = valueDamping
@@ -964,27 +1127,29 @@ struct JellyGoPlayerView: View {
                                     x: dragStartLocation.x - val.location.x,
                                     y: dragStartLocation.y - val.location.y)
                                 let dx = (currentDampingStart.x - val.location.x) * currentDamping
-                                let total = max(1, vm.totalSeconds)
-                                let newSec = currentDampingValue - (dx / sliderContentSize.width) * total
+                                let newSec = currentDampingValue - (dx / width) * total
                                 scrubbedSeconds = max(0, min(total, newSec))
                                 if scrubbedSeconds == 0 || scrubbedSeconds >= total {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 }
                             }
+                            .onEnded { val in
+                                let width = max(1, sliderContentSize.width)
+                                let total = max(1, vm.totalSeconds)
+                                let targetPos: Float
+                                if abs(val.translation.width) < 4 && abs(val.translation.height) < 4 {
+                                    // Direct tap on the progress bar: jump to tapped position
+                                    targetPos = Float(max(0, min(1, val.location.x / width)))
+                                } else {
+                                    targetPos = Float(max(0, min(1, scrubbedSeconds / total)))
+                                }
+                                vm.seek(to: targetPos)
+                                scrubTranslation = .zero
+                                isScrubbing = false
+                                needsSetStart = true
+                                pokeTimer()
+                            }
                     )
-                    .onLongPressGesture(minimumDuration: 0.01, perform: {}) { pressing in
-                        if pressing {
-                            scrubbedSeconds = vm.currentSeconds
-                            isScrubbing = true
-                            needsSetStart = true
-                            stopTimer()
-                        } else {
-                            vm.seek(to: Float(scrubbedSeconds / max(1, vm.totalSeconds)))
-                            scrubTranslation = .zero
-                            isScrubbing = false
-                            pokeTimer()
-                        }
-                    }
             }
             .frame(height: 10)
             .disabled(vm.isLoading)
@@ -1730,11 +1895,11 @@ struct JellyGoPlayerView: View {
                                 let frac = 1.0 - (val.location.y / barH)
                                 if frac <= sysZone {
                                     let bri = max(0, min(1, frac / sysZone))
-                                    Self.currentScreen.brightness = bri
+                                    Self.activeScreen?.brightness = bri
                                     brightnessValue = bri
                                     if vm.brightnessBoost > 1.0 { vm.setBrightnessBoost(1.0) }
                                 } else {
-                                    Self.currentScreen.brightness = 1
+                                    Self.activeScreen?.brightness = 1
                                     brightnessValue = 1
                                     let bf = (frac - sysZone) / boostZone
                                     vm.setBrightnessBoost(Float(1.0 + min(0.5, max(0, bf * 0.5))))
@@ -1916,20 +2081,52 @@ struct JellyGoPlayerView: View {
     // MARK: - Helpers
 
     private var aspectFillScale: CGFloat {
-        let v = vm.videoSize
-        guard v.width > 0, v.height > 0 else { return 1.33 }
-        let container = playerContainerSize.width > 0 && playerContainerSize.height > 0
-            ? playerContainerSize
-            : Self.currentScreen.bounds.size
-        guard container.width > 0, container.height > 0 else { return 1.33 }
-        let videoAR = v.width / v.height
-        let containerAR = container.width / container.height
-        return videoAR > containerAR ? videoAR / containerAR : containerAR / videoAR
+        aspectFillScale(for: playerContainerSize)
     }
 
-    private func applyAspectFill(_ fill: Bool) {
+    /// Computes a safe zoom-to-fill scale for the given video region.
+    /// On wide phones (2.17:1), 16:9 / 2.39:1 raw fill is 1.10×–1.22× (unchanged).
+    /// On squarish unfolded iPhone Duo (1.42:1) / iPad (4:3) or portrait views, raw fill can
+    /// reach 1.68×–3.40× (cutting off 41%–71% of the frame), so we cap zoom at 1.42× in
+    /// landscape and 1.30× in portrait to trim black bars without destroying framing.
+    private func aspectFillScale(for region: CGSize) -> CGFloat {
+        let v = vm.videoSize
+        guard v.width > 0, v.height > 0 else { return 1.25 }
+        let container = region.width > 0 && region.height > 0
+            ? region
+            : (Self.activeScreen?.bounds.size ?? .zero)
+        guard container.width > 0, container.height > 0 else { return 1.25 }
+        let videoAR = v.width / v.height
+        let containerAR = container.width / container.height
+        let rawFill = videoAR > containerAR ? videoAR / containerAR : containerAR / videoAR
+        let maxSafeZoom: CGFloat = container.width >= container.height ? 1.42 : 1.30
+        return min(rawFill, maxSafeZoom)
+    }
+
+    private func applyAspectFill(_ fill: Bool, in region: CGSize? = nil) {
+        let targetScale = fill ? aspectFillScale(for: region ?? playerContainerSize) : 1
         withAnimation(.easeInOut(duration: 0.2)) {
-            videoScale = fill ? aspectFillScale : 1
+            videoScale = targetScale
+        }
+        let label = fill
+            ? String(format: "%.2f\u{00D7}", targetScale)
+            : String(localized: "Fit", bundle: AppState.currentBundle)
+        showZoomBadge(label)
+    }
+
+    private func showZoomBadge(_ text: String) {
+        zoomBadgeTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            zoomBadgeText = text
+        }
+        zoomBadgeTask = Task {
+            try? await Task.sleep(for: .milliseconds(1100))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeIn(duration: 0.22)) {
+                    zoomBadgeText = nil
+                }
+            }
         }
     }
 

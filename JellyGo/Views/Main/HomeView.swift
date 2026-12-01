@@ -14,6 +14,7 @@ private enum MainTab: Hashable {
 
 struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var isUnfoldedDisplay: Bool? = nil
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var dm: DownloadManager
     @StateObject private var vm = HomeViewModel()
@@ -61,11 +62,9 @@ struct HomeView: View {
             }
 
             // Expandable iPad sidebar section with direct 1-tap access to each Jellyfin library.
-            // Gated to regular width so iPhone keeps its 4 tabs + separate round Search button
-            // instead of collapsing Search into a "More" tab. Keyed by library.id so account or
-            // library-order changes never land on the wrong tab. Excludes "livetv" since Live TV
-            // has its own dedicated tab and returns empty from LibraryView.
-            if horizontalSizeClass == .regular && !sidebarLibraries.isEmpty {
+            // Gated to iPad regular width so iPhone and iPhone Duo (which show tabs in a bottom/side
+            // bar rather than a collapsible sidebar) keep a clean, non-truncated tab bar.
+            if AppDelegate.isPad && horizontalSizeClass == .regular && !sidebarLibraries.isEmpty {
                 TabSection(String(localized: "Libraries", bundle: AppState.currentBundle)) {
                     ForEach(sidebarLibraries) { library in
                         Tab(library.name, systemImage: libraryIcon(for: library), value: MainTab.library(library.id)) {
@@ -110,6 +109,17 @@ struct HomeView: View {
             if newClass != .regular, case .library = selectedTab {
                 selectedTab = .home
             }
+        }
+        .onGeometryChange(for: Bool.self) { proxy in
+            min(proxy.size.width, proxy.size.height) >= 600
+        } action: { unfolded in
+            if let previous = isUnfoldedDisplay, previous != unfolded, !appState.isPlayerActive {
+                PlayerContainerView.syncOrientationSupport(
+                    isPlayerActive: false,
+                    isUnfolded: unfolded
+                )
+            }
+            isUnfoldedDisplay = unfolded
         }
         .onChange(of: sidebarLibraries.map(\.id)) { _, ids in
             if case .library(let id) = selectedTab, !ids.contains(id) {

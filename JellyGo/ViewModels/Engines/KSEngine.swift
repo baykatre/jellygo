@@ -40,7 +40,10 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         super.init()
         KSOptions.isAutoPlay = true
         KSOptions.isSecondOpen = true
-        KSOptions.isAccurateSeek = true
+        // Keep keyframe-aligned seeks: accurate seek decodes and discards every frame between
+        // the nearest prior keyframe and the target timestamp, which stalls 4K HEVC MKVs with
+        // wide keyframe gaps (up to ~10 s) while readThread buffers hundreds of MBs unthrottled.
+        KSOptions.isAccurateSeek = false
         // Hybrid: AVPlayer first (native HW, low CPU), KSMEPlayer fallback (broad codec)
         KSOptions.firstPlayerType = KSAVPlayer.self
         KSOptions.secondPlayerType = KSMEPlayer.self
