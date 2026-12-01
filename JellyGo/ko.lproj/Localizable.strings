@@ -467,3 +467,6 @@
 "Details" = "상세 정보";
 "Director" = "감독";
 "Video" = "비디오";
+
+"S%lld · E%lld" = "S%lld · E%lld";
+"E%lld" = "E%lld";

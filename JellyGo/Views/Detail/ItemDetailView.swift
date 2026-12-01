@@ -555,9 +555,7 @@ struct ItemDetailView: View {
                         .multilineTextAlignment(.leading)
 
                         if activeItem.isEpisode {
-                            let sLabel = activeItem.parentIndexNumber.map { "S\($0)" } ?? ""
-                            let eLabel = activeItem.indexNumber.map { "B\($0)" } ?? ""
-                            Text("\(sLabel) \u{00B7} \(eLabel) - \(activeItem.name)")
+                            Text(verbatim: "\(EpisodeLabel.tag(season: activeItem.parentIndexNumber, episode: activeItem.indexNumber)) - \(activeItem.name)")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.88))
                         }
@@ -627,9 +625,7 @@ struct ItemDetailView: View {
                     )
 
                     if activeItem.isEpisode {
-                        let sLabel = activeItem.parentIndexNumber.map { "S\($0)" } ?? ""
-                        let eLabel = activeItem.indexNumber.map { "B\($0)" } ?? ""
-                        Text("\(sLabel) \u{00B7} \(eLabel) - \(activeItem.name)")
+                        Text(verbatim: "\(EpisodeLabel.tag(season: activeItem.parentIndexNumber, episode: activeItem.indexNumber)) - \(activeItem.name)")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.white.opacity(0.85))
                             .multilineTextAlignment(.center)
@@ -1851,9 +1847,9 @@ struct ItemDetailView: View {
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
         if hours > 0 {
-            return String(format: String(localized: "%d sa. %d dk.", bundle: AppState.currentBundle), hours, minutes)
+            return String(format: AppState.currentBundle.localizedString(forKey: "%lld h %lld m", value: nil, table: nil), Int64(hours), Int64(minutes))
         } else {
-            return String(format: String(localized: "%d dk.", bundle: AppState.currentBundle), minutes)
+            return String(format: AppState.currentBundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(minutes))
         }
     }
 
@@ -2230,13 +2226,23 @@ struct CastCardView: View {
         }
         .task {
             guard !hasImage, !isOffline else { return }
-            // No image tag — trigger server-side metadata refresh
+            // No image tag yet. Jellyfin fetches person photos lazily, when the person item itself
+            // is requested; the server answers once the photo is downloaded, so reload right after.
+            let fetched = await JellyfinAPI.shared.ensurePersonMetadata(
+                serverURL: appState.serverURL,
+                personId: person.id,
+                userId: appState.userId,
+                token: appState.token
+            )
+            guard !Task.isCancelled else { return }
+            imageVersion += 1
+            guard !fetched else { return }
+            // Fallback for servers that only refresh on explicit request (administrator accounts).
             await JellyfinAPI.shared.refreshItemMetadata(
                 serverURL: appState.serverURL,
                 itemId: person.id,
                 token: appState.token
             )
-            // Wait for Jellyfin to download the image from TMDb
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             imageVersion += 1

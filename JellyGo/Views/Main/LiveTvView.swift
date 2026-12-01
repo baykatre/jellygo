@@ -94,6 +94,7 @@ struct LiveTvView: View {
             .navigationBarHidden(horizontalSizeClass != .regular)
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("")
+            .largeScreenPageTitle(String(localized: "Live TV", bundle: AppState.currentBundle))
             .toolbar {
                 if horizontalSizeClass == .regular {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -173,7 +174,7 @@ struct LiveTvView: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 4)
+        .padding(.top, PageTitleInset.top)
         .padding(.bottom, 8)
     }
 

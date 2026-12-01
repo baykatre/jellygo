@@ -1,6 +1,78 @@
 import SwiftUI
 import Combine
 
+// MARK: - Episode label
+
+/// Short "S1 · E2" style season/episode tag in the app's current language (e.g. "S1 · B2" in Turkish).
+enum EpisodeLabel {
+    static func tag(season: Int?, episode: Int?) -> String {
+        let bundle = AppState.currentBundle
+        switch (season, episode) {
+        case let (s?, e?):
+            return String(format: bundle.localizedString(forKey: "S%lld · E%lld", value: nil, table: nil), Int64(s), Int64(e))
+        case let (s?, nil):
+            return "S\(s)"
+        case let (nil, e?):
+            return String(format: bundle.localizedString(forKey: "E%lld", value: nil, table: nil), Int64(e))
+        default:
+            return ""
+        }
+    }
+}
+
+// MARK: - Page title inset
+
+/// Top padding for the floating large page titles (Home, Explore, Live TV).
+/// On screens whose status bar is not along the top edge (e.g. the iPhone Duo cover screen)
+/// the top safe area is almost zero, so the title would hug the edge; keep a minimum gap.
+enum PageTitleInset {
+    static var top: CGFloat {
+        let safeTop = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?
+            .keyWindow?.safeAreaInsets.top ?? 0
+        // Every top-status-bar device (Home-button iPhones included) has a top inset of 20pt or more
+        // and keeps the original 4pt; only screens without a top status bar get the extra gap.
+        return safeTop < 20 ? 24 : 4
+    }
+}
+
+// MARK: - Large-screen page title
+
+/// On an unfolded iPhone Duo the app is in regular width, so the compact floating page title is
+/// hidden, and the side tab bar shows icons only — the page had no visible name at all.
+/// Shows the title in the navigation bar in exactly that case; iPad (sidebar with labels) and
+/// compact iPhones (floating title) are unchanged.
+struct LargeScreenPageTitle: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    let title: String
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if horizontalSizeClass == .regular && !AppDelegate.isPad {
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .topBarLeading) { titleText }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { titleText }
+                }
+            }
+        }
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.title.bold())
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
+            .fixedSize()
+    }
+}
+
+extension View {
+    func largeScreenPageTitle(_ title: String) -> some View {
+        modifier(LargeScreenPageTitle(title: title))
+    }
+}
+
 // MARK: - Fallback Async Image
 
 struct FallbackAsyncImage<Placeholder: View>: View {
@@ -875,10 +947,11 @@ extension BackdropCardView {
         let remaining = max(totalSeconds - resumeSeconds, 0)
         let hours = Int(remaining) / 3600
         let minutes = (Int(remaining) % 3600) / 60
+        let bundle = AppState.currentBundle
         if hours > 0 {
-            return "\(hours) sa. \(minutes) dk."
+            return String(format: bundle.localizedString(forKey: "%lld h %lld m", value: nil, table: nil), Int64(hours), Int64(minutes))
         } else {
-            return "\(minutes) dk."
+            return String(format: bundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(minutes))
         }
     }
 
@@ -942,7 +1015,7 @@ extension BackdropCardView {
                     .frame(width: cardW, alignment: .leading)
 
                 if item.isEpisode, let season = item.parentIndexNumber, let ep = item.indexNumber {
-                    Text(String(localized: "S\(season) \u{00B7} B\(ep) \u{2014} \(item.name)", bundle: AppState.currentBundle))
+                    Text(verbatim: "\(EpisodeLabel.tag(season: season, episode: ep)) \u{2014} \(item.name)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

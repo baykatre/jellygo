@@ -604,6 +604,18 @@ final class JellyfinAPI {
         _ = try? await perform(req)
     }
 
+    /// Requests a person item so Jellyfin fetches its metadata and photo on demand.
+    /// Jellyfin downloads person images lazily, the first time the person item itself is requested;
+    /// this works for regular users, unlike `refreshItemMetadata` which needs an administrator.
+    func ensurePersonMetadata(serverURL: String, personId: String, userId: String, token: String) async -> Bool {
+        guard let base = URL(string: serverURL),
+              let url = try? buildURL(base, path: "Users/\(userId)/Items/\(personId)", queryItems: [
+                  URLQueryItem(name: "Fields", value: "ImageTags"),
+              ]) else { return false }
+        let req = baseRequest(url: url, token: token)
+        return (try? await perform(req)) != nil
+    }
+
     func getPersonFilmography(serverURL: String, personId: String, userId: String, token: String) async throws -> [JellyfinItem] {
         guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
         let url = try buildURL(base, path: "Users/\(userId)/Items", queryItems: [

@@ -11,7 +11,6 @@ struct ExploreView: View {
     @State private var titleOpacity: Double = 1
     @State private var isRefreshing = false
     @State private var pullTriggered = false
-    @State private var showSearch = false
 
     var body: some View {
         NavigationStack {
@@ -125,6 +124,7 @@ struct ExploreView: View {
             }
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("")
+            .largeScreenPageTitle(String(localized: "Explore", bundle: AppState.currentBundle))
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { _, offset in
@@ -164,20 +164,9 @@ struct ExploreView: View {
                             .shadow(color: .black.opacity(0.6), radius: 4, y: 2)
 
                         Spacer()
-
-                        Button {
-                            showSearch = true
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                                .font(.title2.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.6), radius: 4, y: 2)
-                                .padding(8)
-                                .background(.ultraThinMaterial, in: Circle())
-                        }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 4)
+                    .padding(.top, PageTitleInset.top)
                     .opacity(titleOpacity)
                 }
             }
@@ -199,10 +188,6 @@ struct ExploreView: View {
                 PlayerContainerView(item: item)
                     .environmentObject(appState)
                     .onAppear { appState.isPlayerActive = true }
-            }
-            .fullScreenCover(isPresented: $showSearch) {
-                SearchView()
-                    .environmentObject(appState)
             }
         }
         .task(id: appState.sessionId) {

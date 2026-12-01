@@ -471,3 +471,6 @@
 "Details" = "Detaylar";
 "Director" = "Yönetmen";
 "Video" = "Video";
+
+"S%lld · E%lld" = "S%lld · B%lld";
+"E%lld" = "B%lld";

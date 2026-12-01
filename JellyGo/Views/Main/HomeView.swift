@@ -268,6 +268,7 @@ struct HomeView: View {
             .navigationBarHidden(horizontalSizeClass != .regular)
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("")
+            .largeScreenPageTitle(String(localized: "Home", bundle: AppState.currentBundle))
             .toolbar {
                 if horizontalSizeClass == .regular {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -328,7 +329,7 @@ struct HomeView: View {
                             }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 4)
+                    .padding(.top, PageTitleInset.top)
                     .frame(minHeight: 44)
                     .opacity(showOverlay ? 1 : 0)
                     .offset(y: showOverlay ? 0 : -20)

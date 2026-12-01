@@ -234,9 +234,15 @@ struct DownloadsView: View {
     }
 
     private func seriesDetailText(seasonCount: Int, episodeCount: Int, totalSize: Int64) -> some View {
+        let bundle = AppState.currentBundle
+        func localized(_ singular: String, _ pluralKey: String, _ count: Int) -> String {
+            count == 1
+                ? bundle.localizedString(forKey: singular, value: nil, table: nil)
+                : String(format: bundle.localizedString(forKey: pluralKey, value: nil, table: nil), Int64(count))
+        }
         let parts: [String] = [
-            seasonCount > 0 ? "\(seasonCount) Sezon" : nil,
-            "\(episodeCount) B\u{00F6}l\u{00FC}m",
+            seasonCount > 0 ? localized("1 Season", "%lld Seasons", seasonCount) : nil,
+            localized("1 Episode", "%lld Episodes", episodeCount),
             totalSize > 0 ? ByteCountFormatter().string(fromByteCount: totalSize) : nil
         ].compactMap { $0 }
         return Text(parts.joined(separator: " \u{00B7} "))
@@ -252,7 +258,10 @@ struct DownloadsView: View {
                 let totalMinutes = Int(ticks / 10_000_000 / 60)
                 let hours = totalMinutes / 60
                 let mins = totalMinutes % 60
-                return hours > 0 ? "\(hours) sa. \(mins) dk." : "\(mins) dk."
+                let bundle = AppState.currentBundle
+                return hours > 0
+                    ? String(format: bundle.localizedString(forKey: "%lld h %lld m", value: nil, table: nil), Int64(hours), Int64(mins))
+                    : String(format: bundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(mins))
             },
             item.fileSize.flatMap { $0 > 0 ? ByteCountFormatter().string(fromByteCount: $0) : nil }
         ].compactMap { $0 }

@@ -467,3 +467,6 @@
 "Details" = "Подробнее";
 "Director" = "Режиссёр";
 "Video" = "Видео";
+
+"S%lld · E%lld" = "S%lld · E%lld";
+"E%lld" = "E%lld";
