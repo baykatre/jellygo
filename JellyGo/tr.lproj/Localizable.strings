@@ -474,3 +474,14 @@
 
 "S%lld · E%lld" = "S%lld · B%lld";
 "E%lld" = "B%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "Otomatik";
+"Decoder" = "Çözücü";
+"Hardware" = "Donanım";
+"Software" = "Yazılım";
+"Fallback" = "Geri dönüş";
+"ORIGINAL FILE" = "ORİJİNAL DOSYA";
+"Video copied" = "Video kopyalanıyor";
+"Audio converted" = "Ses dönüştürülüyor";
+"DIRECT STREAM" = "DOĞRUDAN AKIŞ";

@@ -470,3 +470,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "Avtomatik";
+"Decoder" = "Dekoder";
+"Hardware" = "Aparat";
+"Software" = "Proqram";
+"Fallback" = "Ehtiyat yol";
+"ORIGINAL FILE" = "ORİJİNAL FAYL";
+"Video copied" = "Video kopyalanır";
+"Audio converted" = "Səs çevrilir";
+"DIRECT STREAM" = "BİRBAŞA AXIN";

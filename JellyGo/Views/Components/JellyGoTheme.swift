@@ -17,6 +17,7 @@ nonisolated enum JGColor {
     // MARK: Status (muted; small marks only)
     static let success = Color(red: 0.373, green: 0.749, blue: 0.541)    // watched, direct play
     static let warning = Color(red: 0.851, green: 0.627, blue: 0.314)    // transcoding, buffering
+    static let info = Color(red: 0.420, green: 0.659, blue: 0.949)       // direct stream (video copied)
     static let danger = Color(red: 0.898, green: 0.282, blue: 0.302)     // delete, errors
 
     // MARK: Pro

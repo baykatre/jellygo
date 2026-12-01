@@ -329,7 +329,7 @@ struct HomeView: View {
                             }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, PageTitleInset.top)
+                    .pageTitleTopPadding()
                     .frame(minHeight: 44)
                     .opacity(showOverlay ? 1 : 0)
                     .offset(y: showOverlay ? 0 : -20)

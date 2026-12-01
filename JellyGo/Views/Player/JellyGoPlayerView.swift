@@ -761,7 +761,7 @@ struct JellyGoPlayerView: View {
                 .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.5))
             Circle()
-                .fill(vm.statsIsTranscoding ? JGColor.warning.opacity(0.7) : ((vm.selectedQuality == .direct || (localURL != nil && localQualityText == "Direct")) ? JGColor.success.opacity(0.7) : Color.white.opacity(0.3)))
+                .fill(vm.statsIsTranscoding ? JGColor.warning.opacity(0.7) : ((vm.selectedQuality == .direct || vm.selectedQuality == .auto || (localURL != nil && localQualityText == "Direct")) ? JGColor.success.opacity(0.7) : Color.white.opacity(0.3)))
                 .frame(width: 5, height: 5)
         }
         .padding(.horizontal, 12)
@@ -1194,12 +1194,61 @@ struct JellyGoPlayerView: View {
 
     // MARK: - Stats HUD
 
+    /// Hardware (VideoToolbox) or software decoding, as the engine really does it.
+    @ViewBuilder
+    private var decoderRow: some View {
+        let title = String(localized: "Decoder", bundle: Self.bundle)
+        switch vm.statsRoute.decoder {
+        case .unknown:
+            Text("\(title): —").foregroundStyle(.white.opacity(0.5))
+        case .hardware:
+            Text("\(title): \(String(localized: "Hardware", bundle: Self.bundle)) · VideoToolbox")
+                .foregroundStyle(JGColor.success)
+        case .software(let name):
+            Text("\(title): \(String(localized: "Software", bundle: Self.bundle)) · \(name)")
+                .foregroundStyle(JGColor.warning)
+        }
+    }
+
+    /// "Video copied · Audio converted: DTS → AAC" for a remux.
+    private var remuxDetailText: Text {
+        let copied = String(localized: "Video copied", bundle: Self.bundle)
+        let source = vm.statsSourceAudioCodec
+        let decoded = vm.statsAudioCodec.components(separatedBy: " ").first?.uppercased() ?? ""
+        guard !source.isEmpty, !decoded.isEmpty, decoded != "\u{2014}",
+              DeviceDecodeCapabilities.normalized(source) != DeviceDecodeCapabilities.normalized(decoded) else {
+            return Text(copied)
+        }
+        return Text("\(copied) · \(String(localized: "Audio converted", bundle: Self.bundle)): \(source) → \(decoded)")
+    }
+
+    @ViewBuilder
+    private func playMethodBadge(isLocal: Bool) -> some View {
+        switch isLocal ? .local : vm.statsPlayMethod {
+        case .local:
+            Text(String(localized: "LOCAL PLAY", bundle: Self.bundle)).foregroundStyle(Color.white.opacity(0.75)).bold()
+        case .originalFile:
+            Text(String(localized: "ORIGINAL FILE", bundle: Self.bundle)).foregroundStyle(JGColor.success).bold()
+        case .directPlay:
+            Text(String(localized: "DIRECT PLAY", bundle: Self.bundle)).foregroundStyle(JGColor.success).bold()
+        case .remux:
+            Text(String(localized: "DIRECT STREAM", bundle: Self.bundle)).foregroundStyle(JGColor.info).bold()
+        case .transcode:
+            Text(String(localized: "TRANSCODE", bundle: Self.bundle)).foregroundStyle(JGColor.warning).bold()
+        }
+    }
+
     private var statsHUD: some View {
         let isLocal = localURL != nil
         return VStack(alignment: .leading, spacing: 3) {
             // ── Engine ──
             Text(vm.statsEngineLabel)
                 .foregroundStyle(Color.white.opacity(0.75))
+            decoderRow
+            if let from = vm.statsRoute.fellBackFrom {
+                Text("\(String(localized: "Fallback", bundle: Self.bundle)): \(from) → \(vm.statsRoute.player)")
+                    .foregroundStyle(JGColor.warning.opacity(0.9))
+            }
 
             // ── Source ──
             Text(isLocal ? String(localized: "LOCAL FILE", bundle: Self.bundle) : vm.statsSourceURL)
@@ -1215,18 +1264,17 @@ struct JellyGoPlayerView: View {
 
             // ── Playback ──
             HStack(spacing: 4) {
-                if isLocal {
-                    Text(String(localized: "LOCAL PLAY", bundle: Self.bundle)).foregroundStyle(Color.white.opacity(0.75)).bold()
-                } else if vm.statsIsTranscoding {
-                    Text(String(localized: "TRANSCODE", bundle: Self.bundle)).foregroundStyle(JGColor.warning).bold()
-                } else {
-                    Text(String(localized: "DIRECT PLAY", bundle: Self.bundle)).foregroundStyle(JGColor.success).bold()
-                }
+                playMethodBadge(isLocal: isLocal)
                 if !vm.statsContainer.isEmpty && vm.statsContainer != "—" {
                     Text("· \(vm.statsContainer)").foregroundStyle(.white.opacity(0.5))
                 }
             }
-            if !isLocal && vm.statsIsTranscoding {
+            if !isLocal && vm.statsPlayMethod == .remux {
+                // Jellyfin's reasons explain why direct play failed (e.g. "video codec not
+                // supported" because the MKV profile excludes AV1); the video is copied anyway.
+                // Say what the server really does instead.
+                remuxDetailText.foregroundStyle(JGColor.info.opacity(0.9))
+            } else if !isLocal && vm.statsPlayMethod == .transcode {
                 if vm.statsIsManualQuality {
                     Text(String(localized: "Reason: Manual quality (\(vm.selectedQuality.displayName))", bundle: Self.bundle))
                         .foregroundStyle(JGColor.warning.opacity(0.9))

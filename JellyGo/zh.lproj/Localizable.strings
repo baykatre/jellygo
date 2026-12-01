@@ -470,3 +470,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "自动";
+"Decoder" = "解码器";
+"Hardware" = "硬件";
+"Software" = "软件";
+"Fallback" = "回退";
+"ORIGINAL FILE" = "原始文件";
+"Video copied" = "视频直接复制";
+"Audio converted" = "音频已转换";
+"DIRECT STREAM" = "直接串流";

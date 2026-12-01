@@ -470,3 +470,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "自動";
+"Decoder" = "デコーダ";
+"Hardware" = "ハードウェア";
+"Software" = "ソフトウェア";
+"Fallback" = "フォールバック";
+"ORIGINAL FILE" = "オリジナルファイル";
+"Video copied" = "映像はコピー";
+"Audio converted" = "音声を変換";
+"DIRECT STREAM" = "ダイレクトストリーム";

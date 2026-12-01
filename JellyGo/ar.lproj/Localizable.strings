@@ -470,3 +470,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "تلقائي";
+"Decoder" = "المفكك";
+"Hardware" = "العتاد";
+"Software" = "البرمجيات";
+"Fallback" = "بديل";
+"ORIGINAL FILE" = "الملف الأصلي";
+"Video copied" = "الفيديو منسوخ";
+"Audio converted" = "الصوت محوَّل";
+"DIRECT STREAM" = "بث مباشر";

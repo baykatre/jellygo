@@ -474,3 +474,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "Auto";
+"Decoder" = "Decoder";
+"Hardware" = "Hardware";
+"Software" = "Software";
+"Fallback" = "Fallback";
+"ORIGINAL FILE" = "ORIGINAL FILE";
+"Video copied" = "Video copied";
+"Audio converted" = "Audio converted";
+"DIRECT STREAM" = "DIRECT STREAM";

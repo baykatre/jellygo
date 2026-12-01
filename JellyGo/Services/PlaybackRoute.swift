@@ -1,0 +1,166 @@
+import Foundation
+import CoreMedia
+import VideoToolbox
+
+// MARK: - Playback route
+
+/// How the server delivers the stream we are playing.
+enum PlaybackMethod: Equatable {
+    /// "Direct" quality: the raw file, fetched without asking the server anything.
+    case originalFile
+    /// The server judged the file playable as-is.
+    case directPlay
+    /// The server only changes the container; the video stream is copied untouched.
+    case remux
+    /// The server re-encodes the video.
+    case transcode
+    /// A downloaded file on this device.
+    case local
+
+    /// Jellyfin's TranscodeReasons explain why *direct play* failed (often "VideoCodecNotSupported"
+    /// just because one DirectPlayProfile did not match); they do not say whether the HLS stream
+    /// copies the video. Only these reasons force a video encode.
+    private static let bitrateReasons: Set<String> = [
+        "ContainerBitrateExceedsLimit", "VideoBitrateNotSupported",
+    ]
+
+    /// First guess from a PlaybackInfo answer. A `.remux` guess is confirmed or corrected
+    /// once the engine reports the codec it really decodes (see `confirmed(...)`).
+    static func fromServer(transcodingURL: String?, reasons: [String], sourceExceedsBitrateCap: Bool) -> PlaybackMethod {
+        guard let transcodingURL, !transcodingURL.isEmpty else { return .directPlay }
+        let query = URLComponents(string: transcodingURL)?.queryItems ?? []
+        func value(_ name: String) -> String? {
+            query.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
+        }
+        if value("AllowVideoStreamCopy")?.lowercased() == "false" { return .transcode }
+        if sourceExceedsBitrateCap || reasons.contains(where: bitrateReasons.contains) { return .transcode }
+        // Burned-in subtitles need a video encode. (JellyGo draws subtitles itself and strips the
+        // subtitle from the stream URL, so this is only a guess until the decoder confirms it.)
+        if value("SubtitleMethod")?.caseInsensitiveCompare("Encode") == .orderedSame { return .transcode }
+        return .remux
+    }
+
+    /// A guess that only the decoded stream can settle (vs. a forced encode).
+    static func needsDecoderCheck(transcodingURL: String?, reasons: [String], sourceExceedsBitrateCap: Bool) -> Bool {
+        guard let transcodingURL, !transcodingURL.isEmpty else { return false }
+        let query = URLComponents(string: transcodingURL)?.queryItems ?? []
+        let copyOff = query.contains {
+            $0.name.caseInsensitiveCompare("AllowVideoStreamCopy") == .orderedSame && $0.value?.lowercased() == "false"
+        }
+        return !copyOff && !sourceExceedsBitrateCap && !reasons.contains(where: bitrateReasons.contains)
+    }
+
+    /// Server stream checked against what the decoder sees: the same codec at the same
+    /// size means the video was copied (remux); anything else was re-encoded.
+    static func confirmed(sourceCodec: String, sourceWidth: Int, decodedCodec: String, decodedWidth: Int) -> PlaybackMethod {
+        let same = DeviceDecodeCapabilities.normalized(sourceCodec) == DeviceDecodeCapabilities.normalized(decodedCodec)
+        let sameSize = sourceWidth == 0 || decodedWidth == 0 || abs(sourceWidth - decodedWidth) <= 8
+        return same && sameSize ? .remux : .transcode
+    }
+}
+
+/// The video decoder the engine is really using.
+enum VideoDecoderKind: Equatable {
+    case unknown
+    /// VideoToolbox (the media engine of the chip).
+    case hardware
+    /// CPU decoding; the associated value names the decoder, e.g. "dav1d".
+    case software(String)
+}
+
+/// What the engine reports about how it plays the stream.
+struct EngineRouteInfo: Equatable {
+    /// "KSPlayer" or "VLC".
+    var engine: String = ""
+    /// The player inside the engine: "AVPlayer", "FFmpeg", "libVLC".
+    var player: String = ""
+    var decoder: VideoDecoderKind = .unknown
+    /// Set when the engine gave up on its first player, e.g. "AVPlayer" when KSPlayer
+    /// could not open the stream with AVPlayer and switched to FFmpeg.
+    var fellBackFrom: String? = nil
+
+    var label: String {
+        [engine, player].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+}
+
+// MARK: - AVPlayer compatibility
+
+/// Files AVPlayer is known to reject. KSPlayer tries AVPlayer first for MP4/MOV and only falls
+/// back to FFmpeg after AVPlayer fails, which costs a few seconds; for these we start on FFmpeg.
+nonisolated enum AVPlayerCompatibility {
+    private static let audioCodecs: Set<String> = ["aac", "ac3", "eac3", "mp3", "flac", "alac", "opus", "pcm_s16le", "pcm_s24le"]
+
+    static func cannotPlay(video: JellyfinMediaStream?, audio: JellyfinMediaStream?) -> Bool {
+        if let video {
+            // Apple decodes HEVC only with the hvc1/dvh1 sample entry; hev1/dvhe is refused.
+            if let tag = video.codecTag?.lowercased(), tag == "hev1" || tag == "dvhe" { return true }
+            let codec = DeviceDecodeCapabilities.normalized(video.codec ?? "")
+            if !codec.isEmpty, !["h264", "hevc", "av1", "mpeg4"].contains(codec) { return true }
+        }
+        if let audio, let codec = audio.codec?.lowercased(), !audioCodecs.contains(codec) { return true }
+        return false
+    }
+}
+
+// MARK: - Device decode capabilities
+
+/// What the media engine of this device decodes in hardware.
+nonisolated enum DeviceDecodeCapabilities {
+    static let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+    /// A17 Pro / M3 and newer.
+    static let av1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
+    static let vp9 = VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9)
+
+    static func hardware(codecType: CMVideoCodecType) -> Bool {
+        switch codecType {
+        case kCMVideoCodecType_H264, kCMVideoCodecType_MPEG4Video: return true
+        case kCMVideoCodecType_HEVC, kCMVideoCodecType_HEVCWithAlpha, kCMVideoCodecType_DolbyVisionHEVC:
+            return hevc
+        case kCMVideoCodecType_AV1: return av1
+        case kCMVideoCodecType_VP9: return vp9
+        default: return VTIsHardwareDecodeSupported(codecType)
+        }
+    }
+
+    /// Same question by FFmpeg / Jellyfin codec name ("h264", "hevc", "av1", "vp9" ...).
+    static func hardware(codecName: String) -> Bool {
+        switch normalized(codecName) {
+        case "h264", "mpeg4": return true
+        case "hevc": return hevc
+        case "av1": return av1
+        case "vp9": return vp9
+        default: return false
+        }
+    }
+
+    /// Lowercased codec name with aliases folded ("h265" → "hevc", "avc" → "h264").
+    static func normalized(_ codecName: String) -> String {
+        let name = codecName.lowercased().components(separatedBy: " (").first ?? ""
+        switch name {
+        case "h265", "hev1", "hvc1": return "hevc"
+        case "avc", "avc1": return "h264"
+        case "av01", "libdav1d": return "av1"
+        default: return name
+        }
+    }
+}
+
+#if DEBUG
+/// Debug-only playback route log: printed and appended to Documents/route.log so it can be
+/// pulled off a device (`devicectl device copy from`) when no console is attached.
+func routeLog(_ message: String) {
+    let line = "[ROUTE] \(Date().formatted(.iso8601)) \(message)\n"
+    print(line, terminator: "")
+    guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+          let data = line.data(using: .utf8) else { return }
+    let url = dir.appendingPathComponent("route.log")
+    if let handle = try? FileHandle(forWritingTo: url) {
+        handle.seekToEndOfFile()
+        handle.write(data)
+        try? handle.close()
+    } else {
+        try? data.write(to: url)
+    }
+}
+#endif

@@ -75,7 +75,7 @@ final class VLCEngine: PlayerEngineBackend {
                     // Report engine info once
                     if !self.didReportInfo {
                         self.didReportInfo = true
-                        self.delegate?.engineInfoUpdated(self.buildEngineLabel())
+                        self.delegate?.engineRouteUpdated(self.currentRoute())
                         VLCLibrary.shared().loggers = nil
                     }
                 }
@@ -125,6 +125,11 @@ final class VLCEngine: PlayerEngineBackend {
 #endif
         tracksLoaded = false
         didDisableSubs = false
+        // Each stream picks its own decoder: listen to the log again until it is known.
+        didReportInfo = false
+        logSniffer.reset()
+        VLCLibrary.shared().loggers = [logSniffer]
+        delegate?.engineRouteUpdated(EngineRouteInfo(engine: "VLC", player: "libVLC"))
         isLiveTV = options["isLiveTV"] as? Bool ?? false
         liveURL = isLiveTV ? url : nil
         let media = VLCMedia(url: url)
@@ -324,39 +329,14 @@ final class VLCEngine: PlayerEngineBackend {
         return info
     }
 
-    private func buildEngineLabel() -> String {
-        guard let tracks = player.media?.tracksInformation as? [[String: Any]] else {
-            return "VLC \u{00B7} MobileVLCKit"
+    private func currentRoute() -> EngineRouteInfo {
+        var info = EngineRouteInfo(engine: "VLC", player: "libVLC")
+        switch logSniffer.decoderModule {
+        case nil: info.decoder = .unknown
+        case "videotoolbox"?: info.decoder = .hardware
+        case let module?: info.decoder = .software(module)
         }
-        let videoTrack = tracks.first { ($0[VLCMediaTracksInformationType] as? String) == VLCMediaTracksInformationTypeVideo }
-        guard let vt = videoTrack else { return "VLC \u{00B7} MobileVLCKit" }
-
-        var parts = ["VLC"]
-        // Codec
-        if let fourcc = vt[VLCMediaTracksInformationCodec] as? UInt32 {
-            let codecName = VLCMedia.codecName(forFourCC: fourcc, trackType: VLCMediaTracksInformationTypeVideo)
-            if !codecName.isEmpty { parts.append(codecName) }
-        }
-        // Profile & Level (skip if unavailable / -1)
-        if let profile = vt[VLCMediaTracksInformationCodecProfile] as? Int, profile > 0,
-           let level = vt[VLCMediaTracksInformationCodecLevel] as? Int, level > 0 {
-            parts.append("P\(profile)/L\(level)")
-        }
-        // Resolution
-        if let w = vt[VLCMediaTracksInformationVideoWidth] as? Int,
-           let h = vt[VLCMediaTracksInformationVideoHeight] as? Int, w > 0 {
-            parts.append("\(w)\u{00D7}\(h)")
-        }
-        // FPS
-        if let fpsNum = vt[VLCMediaTracksInformationFrameRate] as? Int,
-           let fpsDen = vt[VLCMediaTracksInformationFrameRateDenominator] as? Int, fpsDen > 0 {
-            let fps = Double(fpsNum) / Double(fpsDen)
-            parts.append(String(format: "%.2f fps", fps))
-        }
-        if logSniffer.detectedDecoder != "detecting..." {
-            parts.append(logSniffer.detectedDecoder)
-        }
-        return parts.joined(separator: " \u{00B7} ")
+        return info
     }
 
     // MARK: - Video Surface
@@ -387,50 +367,42 @@ final class VLCEngine: PlayerEngineBackend {
     var reportsTranscodeTimeRelative: Bool { false }
     var handlesBrightnessBoost: Bool { true }
     var needsContainerRemux: Bool { false }
+
+    /// VLC opens every container; its VideoToolbox decoder covers H.264 and HEVC only
+    /// (AV1 goes to dav1d on the CPU, VP9 to avcodec).
+    var directPlayProfiles: [[String: String]] {
+        [[
+            "Container": "mp4,m4v,mov,mkv,webm,ts,m2ts,mpegts,avi",
+            "Type": "Video",
+            "VideoCodec": JellyfinMediaRequestBuilder.hardwareVideoCodecs(av1: false, vp9: false),
+            "AudioCodec": JellyfinMediaRequestBuilder.ffmpegAudioCodecs,
+        ]]
+    }
 }
 
 // MARK: - Decoder Log Sniffer
 
-/// Captures VLC log output to detect which video decoder is actually being used.
+/// Reads VLC's log to learn which video decoder module it loaded. VLC announces it as
+/// `using video decoder module "videotoolbox"` (or "dav1d", "avcodec" ...). The last
+/// announcement wins: when VideoToolbox rejects a stream VLC loads another module.
 final class VLCDecoderLogSniffer: NSObject, VLCLogging {
     var level: VLCLogLevel = .debug
-    private(set) var detectedDecoder = "detecting..."
-    private var detected = false
-    private(set) var decoderModules = Set<String>()
+    // VLC logs from its own threads; the engine reads on the main thread.
+    private let lock = NSLock()
+    private var module: String?
+    var decoderModule: String? { lock.withLock { module } }
 
     func handleMessage(_ message: String, logLevel: VLCLogLevel, context: VLCLogContext?) {
-        guard !detected else { return }
-        let mod = (context?.module ?? "").lowercased()
-        let msg = message.lowercased()
-        // Collect decoder-related module names for fallback display
-        if !mod.isEmpty && (mod.contains("dec") || mod.contains("codec") || mod.contains("video") || mod.contains("vt")) {
-            decoderModules.insert(mod)
-        }
-        if mod.contains("videotoolbox") || mod.contains("vt_") || msg.contains("videotoolbox") {
-            detectedDecoder = "VideoToolbox HW"
-            detected = true
-        } else if msg.contains("hardware") && msg.contains("accel") {
-            detectedDecoder = "VideoToolbox HW"
-            detected = true
-        } else if (mod == "avcodec" || mod.contains("decoder")) && msg.contains("codec") {
-            detectedDecoder = "avcodec SW"
-            detected = true
-        } else if msg.contains("using codec module") {
-            // Extract module name from log
-            if msg.contains("videotoolbox") {
-                detectedDecoder = "VideoToolbox HW"
-            } else {
-                let cleaned = message.replacingOccurrences(of: "using codec module \"", with: "")
-                    .replacingOccurrences(of: "\"", with: "").trimmingCharacters(in: .whitespaces)
-                detectedDecoder = cleaned.isEmpty ? "avcodec" : cleaned
-            }
-            detected = true
-        }
+        let prefix = "using video decoder module \""
+        guard let start = message.range(of: prefix) else { return }
+        let rest = message[start.upperBound...]
+        guard let end = rest.firstIndex(of: "\"") else { return }
+        let name = rest[..<end].lowercased()
+        if !name.isEmpty { lock.withLock { module = name } }
     }
 
     func reset() {
-        detected = false
-        detectedDecoder = "detecting..."
+        lock.withLock { module = nil }
     }
 }
 

@@ -26,12 +26,38 @@ enum EpisodeLabel {
 /// On screens whose status bar is not along the top edge (e.g. the iPhone Duo cover screen)
 /// the top safe area is almost zero, so the title would hug the edge; keep a minimum gap.
 enum PageTitleInset {
-    static var top: CGFloat {
+    /// The top padding for the current window. Reads UIKit, so never call it while SwiftUI is
+    /// evaluating a body: doing that in build 8 forced a layout mid-update and HomeView stopped
+    /// re-rendering on iPhone (Home stuck on its skeleton). Use `.pageTitleTopPadding()`.
+    static func current() -> CGFloat {
         let safeTop = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?
-            .keyWindow?.safeAreaInsets.top ?? 0
+            .keyWindow?.safeAreaInsets.top ?? 20
         // Every top-status-bar device (Home-button iPhones included) has a top inset of 20pt or more
         // and keeps the original 4pt; only screens without a top status bar get the extra gap.
         return safeTop < 20 ? 24 : 4
+    }
+}
+
+/// Applies `PageTitleInset` after layout, outside the body update, and again whenever the
+/// view's size changes (an iPhone Duo folding or unfolding).
+struct PageTitleTopPadding: ViewModifier {
+    @State private var top: CGFloat = 4
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, top)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                DispatchQueue.main.async {
+                    let value = PageTitleInset.current()
+                    if value != top { top = value }
+                }
+            }
+    }
+}
+
+extension View {
+    func pageTitleTopPadding() -> some View {
+        modifier(PageTitleTopPadding())
     }
 }
 

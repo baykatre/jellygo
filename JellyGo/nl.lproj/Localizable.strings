@@ -470,3 +470,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "Automatisch";
+"Decoder" = "Decoder";
+"Hardware" = "Hardware";
+"Software" = "Software";
+"Fallback" = "Terugval";
+"ORIGINAL FILE" = "ORIGINEEL BESTAND";
+"Video copied" = "Video gekopieerd";
+"Audio converted" = "Audio geconverteerd";
+"DIRECT STREAM" = "DIRECTE STREAM";

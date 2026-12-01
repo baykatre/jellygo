@@ -363,7 +363,7 @@ final class JellyfinAPI {
 
     // MARK: - Playback
 
-    func getPlaybackInfo(serverURL: String, itemId: String, userId: String, token: String, startTimeTicks: Int64 = 0, maxBitrate: Int? = nil, externalSubtitles: Bool = false, audioStreamIndex: Int? = nil, mediaSourceId: String? = nil, forceTranscode: Bool = false, isLiveTV: Bool = false, videoCodecs: String = JellyfinMediaRequestBuilder.preferredTranscodingVideoCodecs) async throws -> JellyfinPlaybackInfo {
+    func getPlaybackInfo(serverURL: String, itemId: String, userId: String, token: String, startTimeTicks: Int64 = 0, maxBitrate: Int? = nil, externalSubtitles: Bool = false, audioStreamIndex: Int? = nil, mediaSourceId: String? = nil, forceTranscode: Bool = false, isLiveTV: Bool = false, videoCodecs: String = JellyfinMediaRequestBuilder.preferredTranscodingVideoCodecs, directPlayProfiles: [[String: String]]) async throws -> JellyfinPlaybackInfo {
         guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
         var queryItems: [URLQueryItem] = [URLQueryItem(name: "UserId", value: userId)]
         if startTimeTicks > 0 {
@@ -379,8 +379,9 @@ final class JellyfinAPI {
         var req = baseRequest(url: url, token: token)
         req.httpMethod = "POST"
 
-        // Manual quality explicitly requests encoding at the selected bitrate.
-        // Keep Direct as a separate choice rather than silently ignoring this one.
+        // Auto: the server picks direct play, remux or transcode from the profile below.
+        // A manual bitrate always goes through the server, which still copies the video when
+        // the source fits under the cap. `forceTranscode` (Dolby Vision) must re-encode.
         let requiresTranscode = forceTranscode || maxBitrate != nil
         // Offer ordered codec alternatives in fMP4 HLS. AV1 cannot use MPEG-TS;
         // retain the TS/H264 profile for sources requiring the compatible profile.
@@ -390,24 +391,19 @@ final class JellyfinAPI {
             "EnableDirectPlay": !requiresTranscode,
             "EnableDirectStream": !requiresTranscode,
             "EnableTranscoding": true,
-            "AllowVideoStreamCopy": !requiresTranscode,
+            "AllowVideoStreamCopy": !forceTranscode,
             "DeviceProfile": [
                 "MaxStaticBitrate": 100_000_000,
                 "MaxStreamingBitrate": maxBitrate ?? 120_000_000,
-                "DirectPlayProfiles": requiresTranscode ? [] as [[String: String]] : [
-                    [
-                        "Container": "mp4,m4v,mov,m2ts,ts,mpegts",
-                        "Type": "Video",
-                        "VideoCodec": "h264,hevc,h265,mpeg2video",
-                        "AudioCodec": "aac,mp3,ac3,eac3,flac,alac,opus,mp2"
-                    ]
-                ],
+                "DirectPlayProfiles": requiresTranscode ? [] as [[String: String]] : directPlayProfiles,
                 "TranscodingProfiles": [
                     [
                         "Container": "mp4",
                         "Type": "Video",
                         "VideoCodec": videoCodecs,
-                        "AudioCodec": "aac",
+                        // AVPlayer plays these inside fMP4 HLS, so the server copies them; AAC
+                        // stays first as the target when it must convert (DTS, TrueHD...).
+                        "AudioCodec": JellyfinMediaRequestBuilder.hlsAudioCodecs,
                         "Protocol": "hls",
                         "Context": "Streaming",
                         "MaxAudioChannels": "6",
@@ -439,7 +435,11 @@ final class JellyfinAPI {
                     ]
                 ],
                 "SubtitleProfiles": externalSubtitles
-                    ? [] as [[String: String]]   // No subtitle support → server won't burn-in any subs
+                    // JellyGo draws subtitles itself (fetched separately). An empty list made Jellyfin
+                    // refuse direct play whenever a file had a default subtitle ("SubtitleCodecNot-
+                    // Supported") and send it through an HLS stream instead. Embed = "leave it in the
+                    // file", External = "serve it as a side file": neither touches the video.
+                    ? JellyfinMediaRequestBuilder.selfRenderedSubtitleProfiles
                     : [
                         ["Format": "vtt", "Method": "Hls"],
                         ["Format": "ass", "Method": "Hls"],
@@ -460,6 +460,11 @@ final class JellyfinAPI {
         if let maxBitrate { profile["MaxStreamingBitrate"] = maxBitrate }
         // Jellyfin applies AudioStreamIndex to the matching source, not every source.
         if let mediaSourceId { profile["MediaSourceId"] = mediaSourceId }
+        // The POST body is what Jellyfin reads; the query copies above are ignored there. Without
+        // this the server picked the user's default subtitle and, with no SubtitleProfiles to
+        // deliver it, burned it into the video — re-encoding files that could be copied.
+        if externalSubtitles { profile["SubtitleStreamIndex"] = -1 }
+        if let audioStreamIndex { profile["AudioStreamIndex"] = audioStreamIndex }
         req.httpBody = try JSONSerialization.data(withJSONObject: profile)
         let data = try await perform(req)
         if isLiveTV {

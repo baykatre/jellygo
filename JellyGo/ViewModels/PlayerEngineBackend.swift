@@ -101,6 +101,11 @@ protocol PlayerEngineBackend: AnyObject {
 
     /// Whether transcodes may be AV1 for this engine (needs hardware AV1 decoding).
     var allowsAV1Transcode: Bool { get }
+
+    /// Jellyfin DirectPlayProfiles: what this engine plays as-is *and decodes in hardware*
+    /// on this device. Anything else goes through the server (remux or transcode) instead
+    /// of being decoded on the CPU.
+    var directPlayProfiles: [[String: String]] { get }
 }
 
 // MARK: - Player Engine Delegate
@@ -111,7 +116,7 @@ protocol PlayerEngineDelegate: AnyObject {
     func engineTracksUpdated(subtitles: [(Int32, String)], audio: [(Int32, String)])
     func engineVideoSizeChanged(_ size: CGSize)
     func engineStatsUpdated(_ stats: EngineStats)
-    func engineInfoUpdated(_ label: String)
+    func engineRouteUpdated(_ route: EngineRouteInfo)
 }
 
 /// Metadata read from the stream the engine is actually decoding.

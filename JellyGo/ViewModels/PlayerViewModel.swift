@@ -110,7 +110,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     @Published var isPlaying = false
     @Published var error: String?
     var position: Float { get { live.position } set { live.position = newValue } }
-    @Published var selectedQuality: VideoQuality = .direct
+    @Published var selectedQuality: VideoQuality = .auto
     @Published var playbackSpeed: Float = 1.0
 
     func setPlaybackSpeed(_ speed: Float) {
@@ -155,8 +155,16 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     @Published var statsAudioCodec: String = "\u{2014}"
     @Published var statsAudioLabel: String = ""
     @Published var statsContainer: String = "\u{2014}"
+    /// True only when the server re-encodes the video (not for a container-only remux).
     @Published var statsIsTranscoding: Bool = false
+    /// How the stream reaches us; drives the playback badge in the stats HUD.
+    @Published var statsPlayMethod: PlaybackMethod = .directPlay
+    /// Player and decoder the engine really uses (filled in once playback starts).
+    @Published var statsRoute = EngineRouteInfo()
     @Published var statsTranscodeReasons: [String] = []
+    /// Audio codec of the source file ("DTS"); compared with the decoded audio to tell
+    /// whether a server stream converts the sound.
+    @Published var statsSourceAudioCodec: String = ""
     @Published var statsIsManualQuality: Bool = false
     var statsReadBytes: Int { get { live.statsReadBytes } set { live.statsReadBytes = newValue } }
     var statsDisplayedPictures: Int32 { get { live.statsDisplayedPictures } set { live.statsDisplayedPictures = newValue } }
@@ -198,10 +206,10 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         switch pref {
         case .vlc:
             engine = VLCEngine()
-            statsEngineLabel = "VLC \u{00B7} MobileVLCKit"
+            statsEngineLabel = "VLC"
         case .ksplayer:
             engine = KSEngine()
-            statsEngineLabel = "KSPlayer \u{00B7} init"
+            statsEngineLabel = "KSPlayer"
         }
         engine.delegate = self
         engine.onPipStopped = { [weak self] in
@@ -303,6 +311,18 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     }
 
     func engineStatsUpdated(_ stats: EngineStats) {
+        // A server stream guessed as remux: the decoder now tells whether the video was copied.
+        if let check = pendingCopyCheck, let video = stats.videoInfo, !video.codec.isEmpty {
+            pendingCopyCheck = nil
+            let width = Int(video.resolution.split(separator: "×").first ?? "") ?? 0
+            let method = PlaybackMethod.confirmed(sourceCodec: check.codec, sourceWidth: check.width,
+                                                  decodedCodec: video.codec, decodedWidth: width)
+#if DEBUG
+            routeLog("decoded \(video.codec) \(video.resolution) vs source \(check.codec) \(check.width) → \(method)")
+#endif
+            if statsPlayMethod != method { statsPlayMethod = method }
+            if statsIsTranscoding != (method == .transcode) { statsIsTranscoding = method == .transcode }
+        }
         // What the player actually decodes (a transcode's AAC, not the source's TrueHD).
         if !stats.audioInfo.isEmpty && statsAudioCodec != stats.audioInfo { statsAudioCodec = stats.audioInfo }
         if let video = stats.videoInfo {
@@ -329,8 +349,12 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         }
     }
 
-    func engineInfoUpdated(_ label: String) {
-        if statsEngineLabel != label { statsEngineLabel = label }
+    func engineRouteUpdated(_ route: EngineRouteInfo) {
+#if DEBUG
+        routeLog("engine \(route.label) decoder=\(route.decoder) fellBackFrom=\(route.fellBackFrom ?? "-")")
+#endif
+        if statsRoute != route { statsRoute = route }
+        if statsEngineLabel != route.label { statsEngineLabel = route.label }
     }
 
     // MARK: - Video Surface
@@ -402,6 +426,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             self.isLocal = true
             self.live.durationMs = 0
             self.statsSourceURL = "—"
+            self.statsPlayMethod = .local
+            self.statsIsTranscoding = false
         }
 
         engine.play(url: url, startTimeMs: 0, options: [
@@ -509,6 +535,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     }
 
     private var selectedAudioStreamIndex: Int? = nil
+    /// Source video of a server stream whose remux guess still waits for the decoder's view.
+    private var pendingCopyCheck: (codec: String, width: Int)?
 
     private func startPlayback(jellyfinStartTicks: Int64, seekMs: Int32) async {
         guard let item, let appState else { return }
@@ -522,6 +550,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         didSeekToResume = false
         reachedResumePoint = false
         transcodeOffsetMs = 0
+        pendingCopyCheck = nil
 
         // Check for pure Dolby Vision before direct play — VLC renders pink on DOVI.
         // KSPlayer (FFmpeg) handles DOVI natively, so only force transcode for VLC.
@@ -542,7 +571,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             guard let directURL = JellyfinAPI.shared.streamURL(
                 serverURL: appState.serverURL,
                 itemId: item.id,
-                mediaSourceId: item.id,
+                // The version the user picked (multi-version items); single-version items
+                // use the item id as their media source id.
+                mediaSourceId: item.mediaSources?.first?.id ?? item.id,
                 token: appState.token
             ) else {
                 DispatchQueue.main.async { self.error = String(localized: "No playable source found", bundle: AppState.currentBundle); self.isLoading = false }
@@ -558,8 +589,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 self.statsVideoRange = dpVideo?.videoRangeType ?? dpVideo?.videoRange ?? "SDR"
                 self.statsAudioCodec = dpAudio?.codec?.uppercased() ?? "\u{2014}"
                 self.statsAudioLabel = dpAudio?.audioLabel ?? dpAudio?.language ?? ""
-                self.statsContainer = "\u{2014}"
+                self.statsContainer = item.mediaSources?.first?.container?.uppercased() ?? "\u{2014}"
                 self.statsIsTranscoding = false
+                self.statsPlayMethod = .originalFile
                 self.statsTranscodeReasons = []
             }
 
@@ -575,7 +607,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 "disableSubs": disableEngineSubtitlesFlag,
                 "useStartTime": seekMs > 0,
                 // Lets the engine skip AVPlayer for containers it cannot open (MKV...).
-                "container": item.mediaSources?.first?.container ?? ""
+                "container": item.mediaSources?.first?.container ?? "",
+                "avPlayerCannotPlay": AVPlayerCompatibility.cannotPlay(
+                    video: dpVideo, audio: item.mediaStreams?.first(where: { $0.isAudio && $0.isDefault == true }) ?? dpAudio)
             ])
 
             if NetworkMonitor.shared.isConnected {
@@ -609,7 +643,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 mediaSourceId: audioIdx == nil ? nil : self.mediaSourceId,
                 forceTranscode: doviNeedsTranscode,
                 isLiveTV: isLiveTV,
-                videoCodecs: JellyfinMediaRequestBuilder.transcodingVideoCodecs(allowAV1: engine.allowsAV1Transcode)
+                videoCodecs: JellyfinMediaRequestBuilder.transcodingVideoCodecs(allowAV1: engine.allowsAV1Transcode),
+                directPlayProfiles: engine.directPlayProfiles
             )
             self.playSessionId = info.playSessionId
             if isLiveTV {
@@ -629,7 +664,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             let transcodeURL = source.transcodingUrl.flatMap { path in
                 path.isEmpty ? nil : JellyfinMediaRequestBuilder.resolve(serverURL: appState.serverURL, pathOrURL: path)
             }
-            let requiresTranscode = doviNeedsTranscode || !selectedQuality.resolved.forceDirectPlay
+            // Only a manual bitrate or Dolby Vision must come back as a server stream; in
+            // Auto the server may answer with direct play (no TranscodingUrl).
+            let requiresTranscode = doviNeedsTranscode || selectedQuality.isManualBitrate
             if requiresTranscode && transcodeURL == nil {
                 // Do not silently ignore the selected bitrate by playing the original.
                 if let lsid = source.liveStreamId {
@@ -673,13 +710,16 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                    var comps = URLComponents(url: transURL, resolvingAgainstBaseURL: false) {
                     var items = comps.percentEncodedQueryItems ?? []
                     items.removeAll { $0.name == "SubtitleStreamIndex" }
+                    // Without a subtitle there is nothing to burn in, so the server can copy the video.
+                    items.removeAll { $0.name.caseInsensitiveCompare("SubtitleMethod") == .orderedSame }
                     items.append(URLQueryItem(name: "SubtitleStreamIndex", value: "-1"))
                     comps.percentEncodedQueryItems = items
                     adjusted = comps.url ?? transURL
                 }
-                // The live-open path can reset AllowVideoStreamCopy. Preserve the
-                // manual bitrate choice on the returned HLS request as well.
-                if requiresTranscode,
+                // The live-open path can reset AllowVideoStreamCopy. Dolby Vision must be
+                // re-encoded (engines cannot render it), so keep copying switched off.
+                // A manual bitrate may still copy a source that already fits the cap.
+                if doviNeedsTranscode,
                    var comps = URLComponents(url: adjusted, resolvingAgainstBaseURL: false) {
                     var items = comps.percentEncodedQueryItems ?? []
                     items.removeAll { $0.name.caseInsensitiveCompare("AllowVideoStreamCopy") == .orderedSame }
@@ -750,7 +790,26 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                     }
                 }
             }
-            let isManual = !self.selectedQuality.resolved.forceDirectPlay
+            let isManual = self.selectedQuality.isManualBitrate
+            let capBitrate = self.selectedQuality.maxBitrate
+            let exceedsCap = capBitrate.map { cap in (videoStream?.bitRate ?? 0) > cap } ?? false
+            // Judge the URL we actually play: it has the server's subtitle burn-in stripped.
+            let playedServerURL = isTranscoding ? url.absoluteString : nil
+            let method = PlaybackMethod.fromServer(transcodingURL: playedServerURL, reasons: reasons,
+                                                   sourceExceedsBitrateCap: exceedsCap)
+            pendingCopyCheck = PlaybackMethod.needsDecoderCheck(
+                transcodingURL: playedServerURL, reasons: reasons, sourceExceedsBitrateCap: exceedsCap)
+                ? (videoStream?.codec ?? "", videoStream?.width ?? 0) : nil
+#if DEBUG
+            routeLog("caps hevc=\(DeviceDecodeCapabilities.hevc) av1=\(DeviceDecodeCapabilities.av1) vp9=\(DeviceDecodeCapabilities.vp9) quality=\(self.selectedQuality.rawValue)")
+            routeLog("profiles=\(engine.directPlayProfiles)")
+            routeLog("source container=\(source.container ?? "-") video=\(videoStream?.codec ?? "-")/\(videoStream?.codecTag ?? "-") \(videoStream?.width ?? 0)x\(videoStream?.height ?? 0) \(videoStream?.bitRate ?? 0)bps range=\(videoStream?.videoRangeType ?? "-") audio=\(sourceAudio.map { $0.codec ?? "?" })")
+            routeLog("server directPlay=\(source.supportsDirectPlay ?? false) directStream=\(source.supportsDirectStream ?? false) reasons=\(reasons) guess=\(method)")
+            if let t = source.transcodingUrl { routeLog("transcodingUrl=\(JellyfinMediaRequestBuilder.masked(t))") }
+            if let played = playedServerURL { routeLog("playedUrl=\(JellyfinMediaRequestBuilder.masked(played))") }
+#endif
+            // Remux copies the video, so the source's video metadata is what gets decoded.
+            let videoReencoded = method == .transcode
             let vProfile = videoStream?.profile ?? ""
             let vBitDepth = videoStream?.bitDepth.map { "\($0)-bit" } ?? ""
             let vRange = videoStream?.videoRangeType ?? videoStream?.videoRange ?? "SDR"
@@ -758,11 +817,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             DispatchQueue.main.async {
                 // PlaybackInfo describes the original file, not the encoded output.
                 // Wait for decoder metadata instead of displaying source HDR/codec as output.
-                self.statsVideoCodec = isTranscoding ? "\u{2014}" : (videoStream?.codec?.uppercased() ?? "\u{2014}")
-                self.statsVideoProfile = isTranscoding ? "" : vProfile
-                self.statsVideoResolution = isTranscoding ? "" : displayRes
-                self.statsVideoBitDepth = isTranscoding ? "" : vBitDepth
-                self.statsVideoRange = isTranscoding ? "" : vRange
+                self.statsVideoCodec = videoReencoded ? "\u{2014}" : (videoStream?.codec?.uppercased() ?? "\u{2014}")
+                self.statsVideoProfile = videoReencoded ? "" : vProfile
+                self.statsVideoResolution = videoReencoded ? "" : displayRes
+                self.statsVideoBitDepth = videoReencoded ? "" : vBitDepth
+                self.statsVideoRange = videoReencoded ? "" : vRange
                 // Transcoded audio is re-encoded: show the decoder's codec once known, and drop
                 // source-only details like "(Atmos)" from the label.
                 self.statsAudioCodec = isTranscoding ? "\u{2014}" : (audioStream?.codec?.uppercased() ?? "\u{2014}")
@@ -770,8 +829,10 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                     ? (audioStream?.languageName ?? audioStream?.displayTitle ?? audioStream?.language ?? "")
                     : aLabel
                 self.statsContainer = source.container?.uppercased() ?? "\u{2014}"
-                self.statsIsTranscoding = isTranscoding
+                self.statsIsTranscoding = videoReencoded
+                self.statsPlayMethod = method
                 self.statsTranscodeReasons = reasons
+                self.statsSourceAudioCodec = audioStream?.codec?.uppercased() ?? ""
                 self.statsIsManualQuality = isManual
             }
 
@@ -795,7 +856,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 "isTranscoding": isTranscoding,
                 "isLiveTV": isLiveTV,
                 // Lets the engine skip AVPlayer for containers it cannot open (MKV...).
-                "container": isTranscoding ? "" : (source.container ?? "")
+                "container": isTranscoding ? "" : (source.container ?? ""),
+                // ...and for files AVPlayer rejects anyway (hev1 HEVC, DTS audio...).
+                "avPlayerCannotPlay": !isTranscoding && AVPlayerCompatibility.cannotPlay(video: videoStream, audio: audioStream)
             ])
         } catch {
             print("[LIVETV] PlaybackInfo error: \(error)")
@@ -848,6 +911,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         await MainActor.run {
             self.statsSourceURL = LiveTvURLMasker.mask(playback.url.absoluteString)
             self.statsIsTranscoding = false
+            self.statsPlayMethod = .directPlay
             self.statsTranscodeReasons = []
         }
 

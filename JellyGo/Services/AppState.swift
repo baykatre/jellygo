@@ -36,6 +36,10 @@ enum PlayerEngine: String, CaseIterable, Identifiable {
 }
 
 enum VideoQuality: String, CaseIterable, Identifiable {
+    /// The server decides: direct play, container change (remux) or transcode, based on
+    /// what this device and engine decode (see `JellyfinAPI.getPlaybackInfo`).
+    case auto   = "Auto"
+    /// The original file as-is, without asking the server anything.
     case direct = "Direct"
     case p1080  = "1080p"
     case p720   = "720p"
@@ -52,6 +56,7 @@ enum VideoQuality: String, CaseIterable, Identifiable {
         case "720p": return "4 Mbps"
         case "480p": return "2 Mbps"
         case "360p": return "1 Mbps"
+        case "Auto": return String(localized: "Auto", bundle: AppState.currentBundle)
         default: return storedValue
         }
     }
@@ -59,7 +64,7 @@ enum VideoQuality: String, CaseIterable, Identifiable {
     /// nil = no limit (Jellyfin decides). Direct uses the raw stream URL.
     var maxBitrate: Int? {
         switch self {
-        case .direct: return nil
+        case .auto, .direct: return nil
         case .p1080:  return 8_000_000
         case .p720:   return 4_000_000
         case .p480:   return 2_000_000
@@ -68,6 +73,9 @@ enum VideoQuality: String, CaseIterable, Identifiable {
 
     /// Direct play: skip PlaybackInfo entirely, stream the file as-is.
     var forceDirectPlay: Bool { self == .direct }
+
+    /// A bitrate cap the user picked; the server re-encodes only when the source exceeds it.
+    var isManualBitrate: Bool { maxBitrate != nil }
 
     /// No longer needs resolution — always returns self.
     var resolved: VideoQuality { self }
@@ -154,7 +162,7 @@ final class AppState: ObservableObject {
 
     @Published var defaultVideoQuality: VideoQuality = VideoQuality(
         rawValue: UserDefaults.standard.string(forKey: "jellygo.defaultQuality") ?? ""
-    ) ?? .direct {
+    ) ?? .auto {
         didSet { UserDefaults.standard.set(defaultVideoQuality.rawValue, forKey: "jellygo.defaultQuality") }
     }
 

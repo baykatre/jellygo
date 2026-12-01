@@ -901,15 +901,16 @@ struct ItemDetailView: View {
                     ForEach(Array(VideoQuality.allCases.enumerated()), id: \.element.id) { idx, q in
                         if idx > 0 { Divider() }
                         let isDirect = q == .direct
+                        let isAuto = q == .auto
                         Button {
                             showPlayQualityDialog = false
                             playLongPressed = false
                             Task { await startPlayback(quality: q) }
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: isDirect ? "bolt.fill" : "play.rectangle.fill")
+                                Image(systemName: isAuto ? "wand.and.stars" : (isDirect ? "bolt.fill" : "play.rectangle.fill"))
                                     .font(.system(size: 15))
-                                    .foregroundStyle(isDirect ? JGColor.success : .secondary)
+                                    .foregroundStyle(isAuto ? Color.accentColor : (isDirect ? JGColor.success : .secondary))
                                     .frame(width: 24)
                                 Text(isDirect ? String(localized: "Direct Stream", bundle: AppState.currentBundle) : q.displayName)
                                     .font(.subheadline.weight(.medium))

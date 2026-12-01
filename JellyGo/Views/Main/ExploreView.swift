@@ -166,7 +166,7 @@ struct ExploreView: View {
                         Spacer()
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, PageTitleInset.top)
+                    .pageTitleTopPadding()
                     .opacity(titleOpacity)
                 }
             }

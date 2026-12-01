@@ -470,3 +470,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "Авто";
+"Decoder" = "Декодер";
+"Hardware" = "Апаратний";
+"Software" = "Програмний";
+"Fallback" = "Резервний шлях";
+"ORIGINAL FILE" = "ОРИГІНАЛЬНИЙ ФАЙЛ";
+"Video copied" = "Відео копіюється";
+"Audio converted" = "Звук перетворюється";
+"DIRECT STREAM" = "ПРЯМА ТРАНСЛЯЦІЯ";

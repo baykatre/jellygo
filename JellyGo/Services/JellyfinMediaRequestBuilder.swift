@@ -17,18 +17,49 @@ import VideoToolbox
 nonisolated enum JellyfinMediaRequestBuilder {
 
     /// AV1 decodes in hardware only on A17 Pro / M3 and newer; elsewhere it is software.
-    static let deviceDecodesAV1InHardware: Bool = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
+    static var deviceDecodesAV1InHardware: Bool { DeviceDecodeCapabilities.av1 }
 
-    /// Ordered output codecs to ask Jellyfin to transcode to (it picks using its encoding
-    /// settings; HEVC and H.265 are the same codec). AV1 is offered only when this device
-    /// decodes it in hardware and the engine can use that: VLCKit's VideoToolbox decoder has
-    /// no AV1 (VLC 3.0.x and VLC 4 alike), so VLC would decode it in software (~50 % CPU).
+    /// Output codecs for HLS transcodes, in order. Jellyfin copies the video when the source
+    /// codec is in this list and otherwise encodes to the first codec its settings allow
+    /// (HEVC needs "Allow encoding in HEVC", else it falls back to H.264). AV1 is listed only
+    /// so an AV1 source can be *copied* on devices that decode it in hardware; it is never
+    /// first, because encoding 4K to AV1 is far heavier for the server than HEVC.
+    /// VLCKit's VideoToolbox decoder has no AV1, so VLC never gets it.
     static func transcodingVideoCodecs(allowAV1: Bool) -> String {
-        allowAV1 && deviceDecodesAV1InHardware ? "av1,hevc,h264" : "hevc,h264"
+        allowAV1 && deviceDecodesAV1InHardware ? "hevc,av1,h264" : "hevc,h264"
     }
 
     /// Default for the KSPlayer engine (AVPlayer/VideoToolbox decode AV1 in hardware).
     static var preferredTranscodingVideoCodecs: String { transcodingVideoCodecs(allowAV1: true) }
+
+    /// Subtitle profiles when JellyGo renders subtitles itself: every format may stay inside the
+    /// file, text formats may also be fetched as a side file. Nothing is burned into the video.
+    static let selfRenderedSubtitleProfiles: [[String: String]] = {
+        let all = ["srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "ttml",
+                   "pgssub", "pgs", "dvdsub", "dvbsub", "sub", "vobsub"]
+        let text = ["srt", "subrip", "ass", "ssa", "vtt", "webvtt"]
+        return all.map { ["Format": $0, "Method": "Embed"] }
+            + text.map { ["Format": $0, "Method": "External"] }
+    }()
+
+    /// Audio codecs the server may copy into fMP4 HLS segments (AVPlayer plays them all,
+    /// E-AC-3 with Atmos included). The first is what Jellyfin converts to otherwise.
+    static let hlsAudioCodecs = "aac,eac3,ac3,flac,alac,mp3"
+
+    /// Audio codecs AVPlayer plays natively.
+    static let avPlayerAudioCodecs = "aac,mp3,ac3,eac3,flac,alac,opus"
+    /// Audio codecs FFmpeg (KSPlayer) and VLC decode.
+    static let ffmpegAudioCodecs = "aac,mp3,mp2,ac3,eac3,flac,alac,opus,vorbis,dts,truehd,pcm_s16le,pcm_s24le"
+
+    /// Video codecs the given player decodes in hardware on this device, as a Jellyfin list.
+    /// `av1` says whether that player can hand AV1 to VideoToolbox at all.
+    static func hardwareVideoCodecs(av1: Bool, vp9: Bool) -> String {
+        var codecs = ["h264"]
+        if DeviceDecodeCapabilities.hevc { codecs.append("hevc") }
+        if av1 && DeviceDecodeCapabilities.av1 { codecs.append("av1") }
+        if vp9 && DeviceDecodeCapabilities.vp9 { codecs.append("vp9") }
+        return codecs.joined(separator: ",")
+    }
 
     /// Query parameter Jellyfin 12 reads without legacy authorization.
     static let tokenQueryName = "ApiKey"

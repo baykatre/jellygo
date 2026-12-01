@@ -345,6 +345,8 @@ struct JellyfinMediaStream: Codable, Hashable {
     let colorSpace: String?
     let colorTransfer: String?
     let profile: String?
+    /// Sample-entry tag of the stream ("hvc1", "hev1", "avc1" ...).
+    let codecTag: String?
 
     enum CodingKeys: String, CodingKey {
         case type = "Type"
@@ -366,6 +368,7 @@ struct JellyfinMediaStream: Codable, Hashable {
         case colorSpace = "ColorSpace"
         case colorTransfer = "ColorTransfer"
         case profile = "Profile"
+        case codecTag = "CodecTag"
     }
 
     var isAudio: Bool { type == "Audio" }

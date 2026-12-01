@@ -470,3 +470,14 @@
 
 "S%lld · E%lld" = "S%lld · E%lld";
 "E%lld" = "E%lld";
+
+/* Playback route (stats HUD) */
+"Auto" = "خودکار";
+"Decoder" = "رمزگشا";
+"Hardware" = "سخت‌افزار";
+"Software" = "نرم‌افزار";
+"Fallback" = "جایگزین";
+"ORIGINAL FILE" = "فایل اصلی";
+"Video copied" = "ویدیو کپی می‌شود";
+"Audio converted" = "صدا تبدیل می‌شود";
+"DIRECT STREAM" = "پخش جریانی مستقیم";
