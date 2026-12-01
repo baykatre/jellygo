@@ -178,7 +178,10 @@ struct OfflineView: View {
 
     // MARK: - Body
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var selectedTab: Int = 0
+    @State private var viewportSize: CGSize = .zero
+    @State private var showIPadSettings = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -189,6 +192,7 @@ struct OfflineView: View {
                 DownloadsView()
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .zoomScope()
     }
 
@@ -211,6 +215,7 @@ struct OfflineView: View {
                                     items: featuredItems,
                                     serverURL: appState.serverURL,
                                     pullDown: heroPullDown,
+                                    viewportSize: viewportSize,
                                     onPlay: { item in
                                         offlinePath.append(item)
                                     },
@@ -234,7 +239,13 @@ struct OfflineView: View {
                         }
                     }
                     .ignoresSafeArea(edges: .top)
-                    .scrollEdgeEffectStyle(.none, for: .top)
+                    .scrollEdgeEffectHidden(true, for: .top)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                        if newSize.width > 0, newSize.height > 0,
+                           abs(newSize.width - viewportSize.width) > 1 || abs(newSize.height - viewportSize.height) > 1 {
+                            viewportSize = newSize
+                        }
+                    }
                     .onScrollGeometryChange(for: CGFloat.self) { geo in
                         geo.contentOffset.y + geo.contentInsets.top
                     } action: { old, offset in
@@ -253,21 +264,30 @@ struct OfflineView: View {
             .navigationBarHidden(true)
             .overlay(alignment: .top) {
                 HStack {
-                    Text(String(localized: "Home", bundle: AppState.currentBundle))
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
+                    if horizontalSizeClass != .regular {
+                        Text(String(localized: "Home", bundle: AppState.currentBundle))
+                            .font(.largeTitle.bold())
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
+                    }
 
                     Spacer()
 
                     offlineBadge
-                        .onTapGesture { showSettings = true }
+                        .onTapGesture {
+                            if horizontalSizeClass == .regular { showIPadSettings = true } else { showSettings = true }
+                        }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
+                .padding(.top, horizontalSizeClass == .regular ? 8 : 4)
                 .frame(minHeight: 44)
                 .opacity(showOverlay ? 1 : 0)
                 .offset(y: showOverlay ? 0 : -20)
+            }
+            .sheet(isPresented: $showIPadSettings) {
+                IPadSettingsSheetView()
+                    .environmentObject(appState)
+                    .environmentObject(dm)
             }
             .navigationDestination(isPresented: $showSettings) {
                 SettingsView()
@@ -398,7 +418,7 @@ struct OfflineView: View {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
-                            PosterCardView(item: item, serverURL: appState.serverURL, width: 120)
+                            PosterCardView(item: item, serverURL: appState.serverURL)
                         }
                         .buttonStyle(.plain)
                     }

@@ -231,13 +231,18 @@ struct LibraryBrowseView: View {
 // MARK: - Favorites View
 
 struct FavoritesView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @State private var items: [JellyfinItem] = []
     @State private var isLoading = false
     @State private var totalCount = 0
 
     private let pageSize = 50
-    private let gridColumns = [GridItem(.adaptive(minimum: 100, maximum: 140), spacing: 12)]
+    private var gridColumns: [GridItem] {
+        horizontalSizeClass == .regular
+            ? [GridItem(.adaptive(minimum: 156, maximum: 190), spacing: 18)]
+            : [GridItem(.adaptive(minimum: 100, maximum: 140), spacing: 12)]
+    }
 
     var body: some View {
         Group {

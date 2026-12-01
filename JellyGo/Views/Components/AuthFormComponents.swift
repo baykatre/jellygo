@@ -120,18 +120,24 @@ struct AuthPrimaryButton: View {
 
 /// Sizes a bottom sheet to its content instead of opening it full screen, and gives it the
 /// raised sheet surface. Re-measures when the content changes (e.g. server step → login).
+/// Keeps a single view identity across size-class changes so text fields and focus survive
+/// Split View / Stage Manager resizes on iPad.
 private struct FittedSheet: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var height: CGFloat = 320
 
     func body(content: Content) -> some View {
+        let isRegular = horizontalSizeClass == .regular
         content
+            .frame(minWidth: isRegular ? 440 : nil, maxWidth: isRegular ? 500 : nil)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
                 if abs(new - height) > 1 { height = new }
             }
-            .presentationDetents([.height(height)])
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(32)
+            .presentationDetents(isRegular ? [.large] : [.height(height)])
+            .presentationSizing(.fitted)
+            .presentationDragIndicator(isRegular ? .hidden : .visible)
+            .presentationCornerRadius(isRegular ? 28 : 32)
             .presentationBackground(JGColor.sheet)
     }
 }

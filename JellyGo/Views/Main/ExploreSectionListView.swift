@@ -2,15 +2,18 @@ import SwiftUI
 
 struct ExploreSectionListView: View {
     let destination: ExploreBrowseDestination
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @State private var items: [JellyfinItem] = []
     @State private var totalItems: Int = 0
     @State private var isLoading = true
     @State private var isLoadingMore = false
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14)
-    ]
+    private var columns: [GridItem] {
+        horizontalSizeClass == .regular
+            ? [GridItem(.adaptive(minimum: 156, maximum: 190), spacing: 18)]
+            : [GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14)]
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {

@@ -13,8 +13,9 @@ struct PlayerContainerView: View {
             .environmentObject(appState)
     }
 
-    /// Requests a device orientation change.
+    /// Requests a device orientation change (iPhone only — iPad respects user orientation & multitasking).
     static func rotate(to orientation: UIInterfaceOrientation) {
+        guard !AppDelegate.isPad else { return }
         guard let windowScene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first else { return }
         let mask: UIInterfaceOrientationMask = orientation == .portrait ? .portrait : .landscapeRight

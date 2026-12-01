@@ -463,3 +463,7 @@
 "Subtle" = "弱";
 "Strong" = "強";
 "Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "動画の横の黒帯を映像の端の色で満たします。動画を画面に合わせて表示しているときに表示されます。";
+
+"Details" = "詳細";
+"Director" = "監督";
+"Video" = "ビデオ";

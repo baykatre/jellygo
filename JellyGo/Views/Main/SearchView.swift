@@ -3,6 +3,7 @@ import SwiftUI
 struct SearchView: View {
     /// true when hosted as the tab bar's search tab (no close button, system-placed field).
     var isTab = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appState: AppState
     @StateObject private var vm = SearchViewModel()
@@ -10,7 +11,11 @@ struct SearchView: View {
     @State private var isSearchFocused = false
     @State private var hasAppeared = false
 
-    private let columns = [GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14)]
+    private var columns: [GridItem] {
+        horizontalSizeClass == .regular
+            ? [GridItem(.adaptive(minimum: 156, maximum: 190), spacing: 18)]
+            : [GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14)]
+    }
 
     var body: some View {
         NavigationStack {
@@ -31,8 +36,8 @@ struct SearchView: View {
             }
         }
         .brandPage()
-        .navigationTitle(String(localized: "Search", bundle: AppState.currentBundle))
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle(isTab && horizontalSizeClass == .regular ? "" : String(localized: "Search", bundle: AppState.currentBundle))
+        .navigationBarTitleDisplayMode(isTab && horizontalSizeClass == .regular ? .inline : .large)
         .searchable(text: $query, isPresented: $isSearchFocused,
                     placement: searchPlacement,
                     prompt: String(localized: "Movies, series...", bundle: AppState.currentBundle))
@@ -66,10 +71,11 @@ struct SearchView: View {
         }
     }
 
-    /// As the search tab the system places the field (it morphs out of the tab bar button);
-    /// in the full-screen cover it stays pinned under the title.
+    /// As the search tab on iPhone the system morphs the field out of the tab bar button;
+    /// on iPad (and in the full-screen cover) keep the search field directly visible to avoid
+    /// a duplicate toolbar magnifying glass icon next to the floating tab bar's search button.
     private var searchPlacement: SearchFieldPlacement {
-        isTab ? .automatic : .navigationBarDrawer(displayMode: .always)
+        (isTab && horizontalSizeClass != .regular) ? .automatic : .navigationBarDrawer(displayMode: .always)
     }
 
     // MARK: - Filter Menu
@@ -105,7 +111,7 @@ struct SearchView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 16)
 
                 LazyVGrid(columns: columns, spacing: 20) {
                     ForEach(vm.recentItems) { hint in
@@ -115,7 +121,7 @@ struct SearchView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 16)
             }
             .padding(.top, 12)
             .padding(.bottom, 32)
@@ -135,7 +141,7 @@ struct SearchView: View {
                     .simultaneousGesture(TapGesture().onEnded { vm.addToRecent(hint) })
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 16)
             .padding(.top, 12)
             .padding(.bottom, 32)
         }
@@ -154,6 +160,28 @@ struct SearchView: View {
             Text(String(localized: "Start typing the name", bundle: AppState.currentBundle))
                 .font(.subheadline)
                 .foregroundStyle(.tertiary)
+
+            if horizontalSizeClass == .regular {
+                HStack(spacing: 8) {
+                    ForEach(SearchViewModel.SearchFilter.allCases, id: \.self) { filter in
+                        let selected = vm.filter == filter
+                        Button {
+                            withAnimation(.spring(duration: 0.25)) { vm.filter = filter }
+                        } label: {
+                            Label(LocalizedStringKey(filter.rawValue), systemImage: filter.icon)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(selected ? .white : .secondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(selected ? JGColor.brand : Color.white.opacity(0.08), in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.12), lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                    }
+                }
+                .padding(.top, 8)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

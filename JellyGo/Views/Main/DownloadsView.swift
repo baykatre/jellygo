@@ -14,6 +14,7 @@ struct DownloadsView: View {
     /// true when pushed onto the Home stack (Settings → Download Settings → Downloads)
     /// instead of owning its own NavigationStack as a tab.
     var embedded = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var dm: DownloadManager
     @State private var showDeleteSeriesConfirm: String? = nil
@@ -59,9 +60,11 @@ struct DownloadsView: View {
             .overlay(alignment: .top) {
                 if !embedded {
                 HStack {
-                    Text(String(localized: "Downloads", bundle: AppState.currentBundle))
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.primary)
+                    if horizontalSizeClass != .regular {
+                        Text(String(localized: "Downloads", bundle: AppState.currentBundle))
+                            .font(.largeTitle.bold())
+                            .foregroundStyle(.primary)
+                    }
 
                     Spacer()
 
@@ -77,8 +80,8 @@ struct DownloadsView: View {
                         .background(.ultraThinMaterial, in: Capsule())
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
+                .padding(.top, horizontalSizeClass == .regular ? 8 : 4)
                 .opacity(max(0.0, 1.0 - (scrollOffset / 100.0)))
                 }
             }

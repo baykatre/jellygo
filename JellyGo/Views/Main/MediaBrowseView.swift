@@ -3,11 +3,13 @@ import SwiftUI
 struct MediaBrowseView: View {
     let category: String
     var embedded: Bool = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @StateObject private var vm = MediaBrowseViewModel()
     @State private var selectedGenre: String?
     @State private var heroPlayItem: JellyfinItem?
     @State private var heroPullDown: CGFloat = 0
+    @State private var viewportSize: CGSize = .zero
     @State private var scrollOffset: CGFloat = 0
     @State private var isRefreshing = false
     @State private var pullTriggered = false
@@ -37,19 +39,24 @@ struct MediaBrowseView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         // Hero Banner
                         if vm.isLoading {
-                            HeroBannerPlaceholder()
+                            HeroBannerPlaceholder(viewportSize: viewportSize)
                         } else if !vm.featuredItems.isEmpty {
                             HeroBannerView(
                                 items: vm.featuredItems,
                                 serverURL: vm.serverURL,
                                 pullDown: heroPullDown,
+                                viewportSize: viewportSize,
                                 onPlay: { item in
                                     if item.isMovie || item.isEpisode {
-                                        AppDelegate.orientationLock = .landscape
-                                        PlayerContainerView.rotate(to: .landscapeRight)
-                                        Task {
-                                            try? await Task.sleep(for: .milliseconds(300))
+                                        if AppDelegate.isPad {
                                             heroPlayItem = item
+                                        } else {
+                                            AppDelegate.orientationLock = .landscape
+                                            PlayerContainerView.rotate(to: .landscapeRight)
+                                            Task {
+                                                try? await Task.sleep(for: .milliseconds(300))
+                                                heroPlayItem = item
+                                            }
                                         }
                                     }
                                 },
@@ -94,6 +101,12 @@ struct MediaBrowseView: View {
                         }
                         .padding(.top, 28)
                         .padding(.bottom, 40)
+                    }
+                }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                    if newSize.width > 0, newSize.height > 0,
+                       abs(newSize.width - viewportSize.width) > 1 || abs(newSize.height - viewportSize.height) > 1 {
+                        viewportSize = newSize
                     }
                 }
                 .onScrollGeometryChange(for: CGFloat.self) { geo in
@@ -249,9 +262,11 @@ struct MediaBrowseView: View {
 
     // MARK: - All Items Grid
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14)
-    ]
+    private var columns: [GridItem] {
+        horizontalSizeClass == .regular
+            ? [GridItem(.adaptive(minimum: 156, maximum: 190), spacing: 18)]
+            : [GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14)]
+    }
 
     private var allItemsGrid: some View {
         VStack(alignment: .leading, spacing: 12) {

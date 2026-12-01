@@ -23,6 +23,8 @@ struct PaywallView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 200)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .background(JGColor.canvas.ignoresSafeArea())
@@ -30,6 +32,8 @@ struct PaywallView: View {
                 purchaseSection
                     .padding(.horizontal, 20)
                     .padding(.bottom, 12)
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity)
                     .background(
                         Rectangle()
                             .fill(.regularMaterial)

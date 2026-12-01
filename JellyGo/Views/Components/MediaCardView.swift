@@ -53,26 +53,43 @@ struct FallbackAsyncImage<Placeholder: View>: View {
 
 // MARK: - Hero Banner
 
-let bannerSize: CGSize = {
-    let screen = UIApplication.shared.connectedScenes
-        .compactMap { $0 as? UIWindowScene }
-        .first?.screen.bounds.size ?? CGSize(width: 390, height: 844)
-    return CGSize(width: screen.width, height: 680)
-}()
-
-/// Image occupies top portion; bottom fills with dominant color
-private var bannerImageHeight: CGFloat { 590 }
+enum HeroBannerLayout {
+    /// Unified responsive sizing driven by `horizontalSizeClass` and the container's measured
+    /// viewport size (updated reactively on rotation, Split View, and Stage Manager resize).
+    static func metrics(
+        isRegular: Bool,
+        containerWidth: CGFloat,
+        viewportHeight: CGFloat
+    ) -> (size: CGSize, imageHeight: CGFloat, isWide: Bool) {
+        let width = max(containerWidth, 320)
+        if isRegular {
+            let widthBased = min(max(width * 0.52, 480), 650)
+            let heightCap = viewportHeight > 0 ? viewportHeight * 0.58 : 600
+            // At least 460pt so editorial copy never crowds the top floating tab bar
+            // even on iPad mini landscape or large Dynamic Type sizes.
+            let height = max(min(widthBased, heightCap), 460)
+            return (CGSize(width: width, height: height), height, true)
+        }
+        return (CGSize(width: width, height: 680), 590, false)
+    }
+}
 
 struct HeroBannerView: View {
     let items: [JellyfinItem]
     let serverURL: String
     var pullDown: CGFloat = 0
     var scrollOffset: CGFloat = 0
+    /// Measured size of the hosting scroll viewport (width & height) for live Stage Manager /
+    /// Split View / rotation adaptation without reading `UIScreen` or deprecated `coordinateSpace`.
+    var viewportSize: CGSize = .zero
     var onPlay: (JellyfinItem) -> Void = { _ in }
     var onTap: ((JellyfinItem) -> Void)? = nil
     /// Fades the bottom of the artwork to transparent so it melts into the page background
     /// instead of ending in a hard edge.
     var fadesIntoBackground = true
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var measuredWidth: CGFloat = 0
 
     // Two stable layers: A and B. One is "current", the other is "next".
     // On commit we toggle which is current — NO AsyncImage URL changes at snap time.
@@ -90,8 +107,22 @@ struct HeroBannerView: View {
 
     private let autoTimer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
 
+    private var effectiveWidth: CGFloat {
+        if viewportSize.width > 0 { return viewportSize.width }
+        if measuredWidth > 0 { return measuredWidth }
+        return horizontalSizeClass == .regular ? 820 : 390
+    }
+
+    private var layoutMetrics: (size: CGSize, imageHeight: CGFloat, isWide: Bool) {
+        HeroBannerLayout.metrics(
+            isRegular: horizontalSizeClass == .regular,
+            containerWidth: effectiveWidth,
+            viewportHeight: viewportSize.height
+        )
+    }
+
     private var progress: CGFloat {
-        let size = bannerSize
+        let size = layoutMetrics.size
         guard size.width > 0 else { return 0 }
         return dragOffset / size.width
     }
@@ -99,7 +130,10 @@ struct HeroBannerView: View {
     private var currentItemIndex: Int { aIsCurrent ? indexA : indexB }
 
     var body: some View {
-        let size = bannerSize
+        let metrics = layoutMetrics
+        let size = metrics.size
+        let imageHeight = metrics.imageHeight
+        let isWide = metrics.isWide
         // Normalized progress: -1 (full right swipe) to +1 (full left swipe)
         let norm = min(max(progress, -1), 1)
         // Crossfade: starts at 15% drag, fully swapped by 55%
@@ -122,23 +156,23 @@ struct HeroBannerView: View {
         ZStack(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 // Layer A — backdrop
-                backdropLayer(item: items[indexA], size: size,
+                backdropLayer(item: items[indexA], size: size, imageHeight: imageHeight, isWide: isWide,
                               parallaxOffset: aIsCurrent ? outBg : inBg)
                     .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
 
                 // Layer B — backdrop
-                backdropLayer(item: items[indexB], size: size,
+                backdropLayer(item: items[indexB], size: size, imageHeight: imageHeight, isWide: isWide,
                               parallaxOffset: aIsCurrent ? inBg : outBg)
                     .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
 
                 // Progressive blur + subtle gradient
-                gradientOverlay(size: size)
+                gradientOverlay(size: size, isWide: isWide)
             }
             .mask {
                 // Artwork (not the logo/buttons on top) dissolves into the page background.
                 LinearGradient(
                     stops: fadesIntoBackground
-                        ? [.init(color: .white, location: 0), .init(color: .white, location: 0.66),
+                        ? [.init(color: .white, location: 0), .init(color: .white, location: isWide ? 0.72 : 0.66),
                            .init(color: .clear, location: 1)]
                         : [.init(color: .white, location: 0), .init(color: .white, location: 1)],
                     startPoint: .top, endPoint: .bottom
@@ -146,31 +180,39 @@ struct HeroBannerView: View {
             }
 
             // Content A
-            contentOverlay(item: items[indexA], size: size,
+            contentOverlay(item: items[indexA], size: size, isWide: isWide,
                            logoOffset: aIsCurrent ? outLogo : inLogo,
                            btnOffset: aIsCurrent ? outBtn : inBtn)
                 .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
 
             // Content B
-            contentOverlay(item: items[indexB], size: size,
+            contentOverlay(item: items[indexB], size: size, isWide: isWide,
                            logoOffset: aIsCurrent ? inLogo : outLogo,
                            btnOffset: aIsCurrent ? inBtn : outBtn)
                 .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
 
             // Dot indicator
             if items.count > 1 {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     ForEach(items.indices, id: \.self) { i in
                         Capsule()
                             .fill(i == currentItemIndex ? Color.white : Color.white.opacity(0.35))
-                            .frame(width: i == currentItemIndex ? 20 : 5, height: 5)
+                            .frame(width: i == currentItemIndex ? (isWide ? 24 : 20) : (isWide ? 6 : 5), height: isWide ? 6 : 5)
                     }
                 }
                 .animation(.spring(duration: 0.3), value: currentItemIndex)
-                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity, alignment: isWide ? .trailing : .center)
+                .padding(.horizontal, isWide ? 36 : 0)
+                .padding(.bottom, isWide ? 44 : 18)
             }
         }
-        .frame(width: size.width, height: size.height + pullDown)
+        .frame(maxWidth: .infinity)
+        .frame(height: size.height + pullDown)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
+            if newWidth > 0, abs(newWidth - measuredWidth) > 1 {
+                measuredWidth = newWidth
+            }
+        }
         .offset(y: -pullDown)
         .padding(.bottom, -pullDown)
         .contentShape(Rectangle())
@@ -292,7 +334,7 @@ struct HeroBannerView: View {
     // MARK: - Extracted Layers
 
     @ViewBuilder
-    private func backdropLayer(item: JellyfinItem, size: CGSize, parallaxOffset: CGFloat = 0) -> some View {
+    private func backdropLayer(item: JellyfinItem, size: CGSize, imageHeight: CGFloat, isWide: Bool, parallaxOffset: CGFloat = 0) -> some View {
         // Scroll parallax: image moves at 40% of scroll speed → feels sticky
         let scrollParallax = scrollOffset * 0.4
         let imgView = FallbackAsyncImage(
@@ -303,98 +345,224 @@ struct HeroBannerView: View {
         .offset(x: parallaxOffset, y: scrollParallax)
 
         GeometryReader { geo in
-            // Reflection
-            imgView
-                .frame(width: geo.size.width, height: bannerImageHeight)
-                .clipped()
-                .scaleEffect(y: -1)
-                .offset(y: bannerImageHeight + pullDown)
+            if isWide {
+                // Full-bleed widescreen artwork on iPad (no mirrored reflection strip)
+                imgView
+                    .frame(width: geo.size.width, height: size.height + pullDown)
+                    .clipped()
+            } else {
+                // Reflection
+                imgView
+                    .frame(width: geo.size.width, height: imageHeight)
+                    .clipped()
+                    .scaleEffect(y: -1)
+                    .offset(y: imageHeight + pullDown)
 
-            // Original
-            imgView
-                .frame(width: geo.size.width, height: bannerImageHeight + pullDown)
-                .clipped()
+                // Original
+                imgView
+                    .frame(width: geo.size.width, height: imageHeight + pullDown)
+                    .clipped()
+            }
         }
-        .frame(width: size.width, height: size.height + pullDown)
+        .frame(maxWidth: .infinity)
+        .frame(height: size.height + pullDown)
         .clipped()
     }
 
     @ViewBuilder
-    private func gradientOverlay(size: CGSize) -> some View {
+    private func gradientOverlay(size: CGSize, isWide: Bool) -> some View {
         ZStack(alignment: .bottom) {
-            // Camsı blur — force dark scheme so it stays cinematic in light mode
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.48),
-                            .init(color: .white, location: 0.75),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+            if isWide {
+                // Editorial left + bottom vignette so left-aligned hero copy stays crisp on any backdrop
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.72), location: 0.0),
+                        .init(color: .black.opacity(0.35), location: 0.38),
+                        .init(color: .clear, location: 0.68),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
                 )
 
-            // Hafif siyah fade (alttan)
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.65),
-                    .init(color: .black.opacity(0.4), location: 0.82),
-                    .init(color: .black.opacity(0.6), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .clear, location: 0.50),
+                        .init(color: .black.opacity(0.55), location: 0.84),
+                        .init(color: .black.opacity(0.85), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                // Camsı blur — force dark scheme so it stays cinematic in light mode
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.48),
+                                .init(color: .white, location: 0.75),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                // Hafif siyah fade (alttan)
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.65),
+                        .init(color: .black.opacity(0.4), location: 0.82),
+                        .init(color: .black.opacity(0.6), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
         }
-        .frame(width: size.width, height: size.height + pullDown)
+        .frame(maxWidth: .infinity)
+        .frame(height: size.height + pullDown)
         .allowsHitTesting(false)
     }
 
     @ViewBuilder
-    private func contentOverlay(item: JellyfinItem, size: CGSize,
+    private func contentOverlay(item: JellyfinItem, size: CGSize, isWide: Bool,
                                 logoOffset: CGFloat = 0, btnOffset: CGFloat = 0) -> some View {
-        VStack(alignment: .center, spacing: 10) {
-            LogoTitleView(
-                title: item.name,
-                logoURL: bannerLogoURL(item: item)
-            )
-            .frame(maxWidth: 280, alignment: .center)
-            .multilineTextAlignment(.center)
-            .offset(x: logoOffset)
-
-            // Genre line: Type · Genre1 · Genre2
-            genreLine(item: item)
+        if isWide {
+            // Apple TV+ / Disney+ editorial bottom-leading layout on iPad
+            VStack(alignment: .leading, spacing: 12) {
+                LogoTitleView(
+                    title: item.name,
+                    logoURL: bannerLogoURL(item: item),
+                    alignment: .leading
+                )
+                .frame(maxWidth: 420, alignment: .leading)
+                .multilineTextAlignment(.leading)
                 .offset(x: logoOffset)
 
-            HStack(spacing: 10) {
-                Button {
-                    ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
-                    onPlay(item)
-                } label: { bannerPlayLabel }
+                wideMetaLine(item: item)
+                    .offset(x: logoOffset)
 
-                Button {
-                    ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
-                    // Info opens the detail page (same as tapping the banner); only where a
-                    // screen gives no detail action does it fall back to the play action.
-                    if let onTap { onTap(item) } else { onPlay(item) }
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 48, height: 48)
-                        .background(.ultraThinMaterial, in: Circle())
-                        // The detail page grows out of this button and shrinks back into it.
-                        .zoomSource("hero-info-" + item.id)
+                if let overview = item.overview, !overview.isEmpty {
+                    Text(overview)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(2)
+                        .lineSpacing(3)
+                        .frame(maxWidth: 480, alignment: .leading)
+                        .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
+                        .offset(x: logoOffset)
                 }
-                .buttonStyle(.plain)
+
+                HStack(spacing: 12) {
+                    Button {
+                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
+                        onPlay(item)
+                    } label: {
+                        Label(String(localized: "Play", bundle: AppState.currentBundle), systemImage: "play.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 36)
+                            .padding(.vertical, 14)
+                            .background(.white, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.lift)
+
+                    Button {
+                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
+                        if let onTap { onTap(item) } else { onPlay(item) }
+                    } label: {
+                        Label(String(localized: "Details", bundle: AppState.currentBundle), systemImage: "info.circle")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 14)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
+                            .zoomSource("hero-info-" + item.id)
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.lift)
+                }
+                .padding(.top, 4)
+                .offset(x: btnOffset)
             }
-            .offset(x: btnOffset)
+            .padding(.top, 76)
+            .padding(.horizontal, 36)
+            .padding(.bottom, 36)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .center, spacing: 10) {
+                LogoTitleView(
+                    title: item.name,
+                    logoURL: bannerLogoURL(item: item)
+                )
+                .frame(maxWidth: 280, alignment: .center)
+                .multilineTextAlignment(.center)
+                .offset(x: logoOffset)
+
+                // Genre line: Type · Genre1 · Genre2
+                genreLine(item: item)
+                    .offset(x: logoOffset)
+
+                HStack(spacing: 10) {
+                    Button {
+                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
+                        onPlay(item)
+                    } label: { bannerPlayLabel }
+
+                    Button {
+                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
+                        // Info opens the detail page (same as tapping the banner); only where a
+                        // screen gives no detail action does it fall back to the play action.
+                        if let onTap { onTap(item) } else { onPlay(item) }
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 48)
+                            .background(.ultraThinMaterial, in: Circle())
+                            // The detail page grows out of this button and shrinks back into it.
+                            .zoomSource("hero-info-" + item.id)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .offset(x: btnOffset)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 38)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 38)
-        .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    private func wideMetaText(for item: JellyfinItem) -> String {
+        var parts: [String] = []
+        if item.isMovie {
+            parts.append(String(localized: "Movie", bundle: AppState.currentBundle))
+        } else if item.isEpisode {
+            parts.append(String(localized: "Episode", bundle: AppState.currentBundle))
+        } else if item.isSeries {
+            parts.append(String(localized: "Series", bundle: AppState.currentBundle))
+        }
+        parts.append(contentsOf: (item.genres ?? []).prefix(2))
+        if let year = item.productionYear { parts.append(String(year)) }
+        if let rating = item.communityRating { parts.append(String(format: "★ %.1f", rating)) }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    @ViewBuilder
+    private func wideMetaLine(item: JellyfinItem) -> some View {
+        let meta = wideMetaText(for: item)
+        if !meta.isEmpty {
+            Text(meta)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+                .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder
@@ -458,7 +626,10 @@ struct HeroBannerView: View {
             ?? DownloadManager.localPosterURL(itemId: item.id) {
             return local
         }
-        return JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: item.id, maxWidth: 1280)
+        // Driven by size class (not live pixel width) so Split View never double-downloads
+        // the same backdrop at both 1920px and 1280px during initial layout.
+        let maxW = horizontalSizeClass == .regular ? 1920 : 1280
+        return JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: item.id, maxWidth: maxW)
     }
 
     private func bannerPrimaryURL(item: JellyfinItem) -> URL? {
@@ -506,10 +677,18 @@ private struct CachedBackdropImage: View {
 
 // Skeleton placeholder while loading
 struct HeroBannerPlaceholder: View {
+    var viewportSize: CGSize = .zero
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var shimmer = false
+    @State private var measuredWidth: CGFloat = 0
 
     var body: some View {
-        let size = bannerSize
+        let width = viewportSize.width > 0 ? viewportSize.width : (measuredWidth > 0 ? measuredWidth : (horizontalSizeClass == .regular ? 820 : 390))
+        let size = HeroBannerLayout.metrics(
+            isRegular: horizontalSizeClass == .regular,
+            containerWidth: width,
+            viewportHeight: viewportSize.height
+        ).size
         ZStack(alignment: .bottom) {
             LinearGradient(
                 colors: [JGColor.placeholder, JGColor.canvas],
@@ -538,7 +717,13 @@ struct HeroBannerPlaceholder: View {
             .frame(maxWidth: .infinity)
             .padding(.bottom, 38)
         }
-        .frame(width: size.width, height: size.height)
+        .frame(maxWidth: .infinity)
+        .frame(height: size.height)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
+            if newWidth > 0, abs(newWidth - measuredWidth) > 1 {
+                measuredWidth = newWidth
+            }
+        }
         .onAppear {
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
                 shimmer = true
@@ -553,17 +738,26 @@ struct HeroBannerPlaceholder: View {
 struct PosterCardView: View {
     let item: JellyfinItem
     let serverURL: String
-    var width: CGFloat = 120
+    var width: CGFloat? = nil
     var showYear: Bool = true
     var showShadow: Bool = true
 
-    var height: CGFloat { width * 3 / 2 }
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+    private var resolvedWidth: CGFloat {
+        width ?? (horizontalSizeClass == .regular ? 156 : 120)
+    }
+
+    var height: CGFloat { resolvedWidth * 3 / 2 }
+
+    @ViewBuilder
     var body: some View {
+        let cardW = resolvedWidth
+        let cardH = height
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .bottom) {
                 posterImage
-                    .frame(width: width, height: height)
+                    .frame(width: cardW, height: cardH)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .zoomSource(item.id)
 
@@ -585,13 +779,13 @@ struct PosterCardView: View {
                             .padding(.horizontal, 6)
                     }
                     Text(displayName)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: horizontalSizeClass == .regular ? 13 : 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .padding(.horizontal, 7)
                         .padding(.bottom, 6)
                 }
-                .frame(width: width, height: height)
+                .frame(width: cardW, height: cardH)
             }
             .shadow(color: showShadow ? .black.opacity(0.3) : .clear, radius: 6, y: 3)
 
@@ -601,7 +795,9 @@ struct PosterCardView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: width)
+        .frame(width: cardW)
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .hoverEffect(.lift)
     }
 
     // For episodes in Latest Shows, show the parent series poster + name
@@ -617,7 +813,7 @@ struct PosterCardView: View {
     private var posterImage: some View {
         FallbackAsyncImage(
             primaryURL: DownloadManager.localPosterURL(itemId: displayId)
-                ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: displayId, imageType: "Primary", maxWidth: Int(width * 2)),
+                ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: displayId, imageType: "Primary", maxWidth: Int(resolvedWidth * 2)),
             fallbackURL: nil,
             placeholder: RoundedRectangle(cornerRadius: 10)
                 .fill(.quaternary)
@@ -635,15 +831,21 @@ struct PosterCardView: View {
 struct BackdropCardView<MenuContent: View>: View {
     let item: JellyfinItem
     let serverURL: String
-    var width: CGFloat = 280
+    var width: CGFloat? = nil
     var showPlayOverlay: Bool = false
     var overlayMenu: (() -> MenuContent)?
 
-    var height: CGFloat { width * 9 / 16 }
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var resolvedWidth: CGFloat {
+        width ?? (horizontalSizeClass == .regular ? 340 : 280)
+    }
+
+    var height: CGFloat { resolvedWidth * 9 / 16 }
 }
 
 extension BackdropCardView where MenuContent == EmptyView {
-    init(item: JellyfinItem, serverURL: String, width: CGFloat = 280, showPlayOverlay: Bool = false) {
+    init(item: JellyfinItem, serverURL: String, width: CGFloat? = nil, showPlayOverlay: Bool = false) {
         self.item = item
         self.serverURL = serverURL
         self.width = width
@@ -677,11 +879,14 @@ extension BackdropCardView {
         }
     }
 
+    @ViewBuilder
     var body: some View {
+        let cardW = resolvedWidth
+        let cardH = height
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .bottom) {
                 backdropImage
-                    .frame(width: width, height: height)
+                    .frame(width: cardW, height: cardH)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .zoomSource(item.id)
                     .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
@@ -706,7 +911,7 @@ extension BackdropCardView {
                                 .padding(.horizontal, 8)
                                 .padding(.bottom, 6)
                         }
-                        .frame(width: width, height: height)
+                        .frame(width: cardW, height: cardH)
                     }
                 }
 
@@ -723,7 +928,7 @@ extension BackdropCardView {
                         }
                         Spacer()
                     }
-                    .frame(width: width, height: height)
+                    .frame(width: cardW, height: cardH)
                 }
             }
 
@@ -731,7 +936,7 @@ extension BackdropCardView {
                 Text(item.isEpisode ? (item.seriesName ?? item.name) : item.name)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
-                    .frame(width: width, alignment: .leading)
+                    .frame(width: cardW, alignment: .leading)
 
                 if item.isEpisode, let season = item.parentIndexNumber, let ep = item.indexNumber {
                     Text(String(localized: "S\(season) \u{00B7} B\(ep) \u{2014} \(item.name)", bundle: AppState.currentBundle))
@@ -748,12 +953,14 @@ extension BackdropCardView {
     }
 
     private var playOverlay: some View {
-        VStack {
+        let cardW = resolvedWidth
+        let cardH = height
+        return VStack {
             Spacer()
 
             // Blur background with fade
             VariableBlurView(startPoint: 0, endPoint: 0.5, style: .systemUltraThinMaterialDark)
-                .frame(width: width, height: 44)
+                .frame(width: cardW, height: 44)
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
                 .overlay(alignment: .bottom) {
                     // Content — pinned to bottom of blur
@@ -792,7 +999,7 @@ extension BackdropCardView {
                     .padding(.bottom, 6)
                 }
         }
-        .frame(width: width, height: height)
+        .frame(width: cardW, height: cardH)
     }
 
     private var backdropPrimaryURL: URL? {
@@ -801,20 +1008,22 @@ extension BackdropCardView {
             ?? DownloadManager.localPosterURL(itemId: item.id) {
             return local
         }
+        let maxW = Int(resolvedWidth * 2)
         if item.isEpisode {
             // Episode thumbnail = "Thumb" image type in Jellyfin
-            return JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, imageType: "Thumb", maxWidth: Int(width * 2))
+            return JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, imageType: "Thumb", maxWidth: maxW)
         }
-        return JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: item.id, maxWidth: Int(width * 2))
-            ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, maxWidth: Int(width * 2))
+        return JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: item.id, maxWidth: maxW)
+            ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, maxWidth: maxW)
     }
 
     private var backdropFallbackURL: URL? {
+        let maxW = Int(resolvedWidth * 2)
         if item.isEpisode {
             // Fallback: try Primary, then series backdrop
-            return JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, imageType: "Primary", maxWidth: Int(width * 2))
+            return JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, imageType: "Primary", maxWidth: maxW)
         }
-        return JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, maxWidth: Int(width * 2))
+        return JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: item.id, maxWidth: maxW)
     }
 
     private var backdropImage: some View {
@@ -875,6 +1084,7 @@ struct LibraryCardView: View {
 struct SectionHeaderView: View {
     let title: LocalizedStringKey
     var action: (() -> Void)? = nil
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         HStack {
@@ -893,6 +1103,6 @@ struct SectionHeaderView: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
     }
 }

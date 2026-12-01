@@ -270,14 +270,16 @@ final class SubtitleManager: ObservableObject {
 struct SubtitleOverlayView: View {
     @ObservedObject var manager: SubtitleManager
     @EnvironmentObject private var appState: AppState
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var fontSize: CGFloat {
-        switch appState.subtitleFontSize {
-        case 25: return 14   // Small
-        case 15: return 22   // Large
-        case 10: return 28   // Extra Large
-        default: return 18   // Medium (20)
+        let base: CGFloat = switch appState.subtitleFontSize {
+        case 25: 14   // Small
+        case 15: 22   // Large
+        case 10: 28   // Extra Large
+        default: 18   // Medium (20)
         }
+        return horizontalSizeClass == .regular ? (base * 1.3).rounded() : base
     }
 
     private var textColor: Color {
@@ -318,6 +320,7 @@ struct SubtitleOverlayView: View {
                             : Color.clear
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity)
                     .padding(.bottom, appState.subtitleBottomPadding)
                     .padding(.horizontal, 60)
             }

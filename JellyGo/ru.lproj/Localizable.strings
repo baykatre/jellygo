@@ -463,3 +463,7 @@
 "Subtle" = "Слабая";
 "Strong" = "Сильная";
 "Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Заполняет чёрные полосы по бокам видео цветами краёв изображения. Работает, когда видео вписано в экран.";
+
+"Details" = "Подробнее";
+"Director" = "Режиссёр";
+"Video" = "Видео";

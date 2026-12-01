@@ -1,11 +1,13 @@
 import SwiftUI
 
 struct ExploreView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @ObservedObject var vm: ExploreViewModel
     @State private var heroPlayItem: JellyfinItem?
     @State private var heroDetailItem: JellyfinItem?
     @State private var heroPullDown: CGFloat = 0
+    @State private var viewportSize: CGSize = .zero
     @State private var titleOpacity: Double = 1
     @State private var isRefreshing = false
     @State private var pullTriggered = false
@@ -17,19 +19,24 @@ struct ExploreView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     // Hero Banner
                     if vm.isLoading {
-                        HeroBannerPlaceholder()
+                        HeroBannerPlaceholder(viewportSize: viewportSize)
                     } else if !vm.featuredItems.isEmpty {
                         HeroBannerView(
                             items: vm.featuredItems,
                             serverURL: vm.serverURL,
                             pullDown: heroPullDown,
+                            viewportSize: viewportSize,
                             onPlay: { item in
                                 if item.isMovie || item.isEpisode {
-                                    AppDelegate.orientationLock = .landscape
-                                    PlayerContainerView.rotate(to: .landscapeRight)
-                                    Task {
-                                        try? await Task.sleep(for: .milliseconds(300))
+                                    if AppDelegate.isPad {
                                         heroPlayItem = item
+                                    } else {
+                                        AppDelegate.orientationLock = .landscape
+                                        PlayerContainerView.rotate(to: .landscapeRight)
+                                        Task {
+                                            try? await Task.sleep(for: .milliseconds(300))
+                                            heroPlayItem = item
+                                        }
                                     }
                                 } else {
                                     // Series: no single episode to direct-play — open detail
@@ -109,7 +116,13 @@ struct ExploreView: View {
                 }
             }
             .ignoresSafeArea(edges: .top)
-            .scrollEdgeEffectStyle(.none, for: .top)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                if newSize.width > 0, newSize.height > 0,
+                   abs(newSize.width - viewportSize.width) > 1 || abs(newSize.height - viewportSize.height) > 1 {
+                    viewportSize = newSize
+                }
+            }
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("")
             .onScrollGeometryChange(for: CGFloat.self) { geo in
@@ -143,28 +156,30 @@ struct ExploreView: View {
             }
             .animation(.easeInOut(duration: 0.25), value: isRefreshing)
             .overlay(alignment: .top) {
-                HStack {
-                    Text(String(localized: "Explore", bundle: AppState.currentBundle))
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 4, y: 2)
-
-                    Spacer()
-
-                    Button {
-                        showSearch = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.title2.weight(.semibold))
+                if horizontalSizeClass != .regular {
+                    HStack {
+                        Text(String(localized: "Explore", bundle: AppState.currentBundle))
+                            .font(.largeTitle.bold())
                             .foregroundStyle(.white)
                             .shadow(color: .black.opacity(0.6), radius: 4, y: 2)
-                            .padding(8)
-                            .background(.ultraThinMaterial, in: Circle())
+
+                        Spacer()
+
+                        Button {
+                            showSearch = true
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                                .font(.title2.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.6), radius: 4, y: 2)
+                                .padding(8)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .opacity(titleOpacity)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .opacity(titleOpacity)
             }
             .ambientPage()
             .navigationDestination(for: JellyfinItem.self) { item in
@@ -215,14 +230,14 @@ struct ExploreView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
                 }
                 .buttonStyle(.plain)
             } else {
                 SectionHeaderView(title: title)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 16 : 12) {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
                             PosterCardView(item: item, serverURL: vm.serverURL)
@@ -230,7 +245,7 @@ struct ExploreView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
         }
     }

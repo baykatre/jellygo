@@ -463,3 +463,7 @@
 "Subtle" = "Dezent";
 "Strong" = "Stark";
 "Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Füllt die schwarzen Balken neben dem Video mit den Farben am Bildrand. Sichtbar, wenn das Video an den Bildschirm angepasst ist.";
+
+"Details" = "Details";
+"Director" = "Regie";
+"Video" = "Video";

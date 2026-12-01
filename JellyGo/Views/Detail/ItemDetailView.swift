@@ -35,8 +35,20 @@ struct ItemDetailView: View {
     @State private var episodeDeleteTarget: JellyfinItem? = nil
     @State private var pendingQuality: (label: String, bitrate: Int?)? = nil
     @State private var selectedAudioStreamIndex: Int? = nil
-    private let backdropHeight: CGFloat = 680
-    private let imageHeight: CGFloat = 520
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var viewportSize: CGSize = .zero
+    private var isWide: Bool { horizontalSizeClass == .regular }
+    private var sectionInset: CGFloat { isWide ? 36 : 16 }
+    private var backdropHeight: CGFloat {
+        guard isWide else { return 680 }
+        let width = viewportSize.width > 0 ? viewportSize.width : 820
+        let widthBased = min(max(width * 0.50, 480), 620)
+        let heightCap = viewportSize.height > 0 ? viewportSize.height * 0.58 : 600
+        return max(min(widthBased, heightCap), 460)
+    }
+    private var imageHeight: CGFloat {
+        isWide ? backdropHeight : 520
+    }
     @State private var backdropDominantColor: Color = JGColor.placeholder
     @State private var ambientPalette: AmbientPalette?
     @State private var ambientOwner = UUID()
@@ -71,6 +83,12 @@ struct ItemDetailView: View {
     var body: some View {
         ScrollViewReader { scrollProxy in
         detailScrollView
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+            if newSize.width > 0, newSize.height > 0,
+               abs(newSize.width - viewportSize.width) > 1 || abs(newSize.height - viewportSize.height) > 1 {
+                viewportSize = newSize
+            }
+        }
         .overlay {
             if overviewExpanded, let overview = activeItem.overview ?? displayItem.overview {
                 overviewPopup(overview)
@@ -326,7 +344,7 @@ struct ItemDetailView: View {
         }
         .coordinateSpace(name: "detailScroll")
         .ignoresSafeArea(edges: .top)
-        .scrollEdgeEffectStyle(.none, for: .top)
+        .scrollEdgeEffectHidden(true, for: .top)
         .ambientPage()
         .zoomDestination(zoomSourceId)
         .onAppear {
@@ -340,7 +358,6 @@ struct ItemDetailView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationTitle("")
         .toolbar { detailToolbarContent }
-        //.toolbar(.hidden, for: .tabBar)
     }
 
     // MARK: - Scroll Content
@@ -350,25 +367,35 @@ struct ItemDetailView: View {
             Color.clear.frame(height: 0).id("detailTop")
             ZStack(alignment: .bottom) {
                 ZStack(alignment: .bottom) {
-                // Reflection (behind original, bottom area)
-                GeometryReader { geo in
-                    backdropImage
-                        .frame(width: geo.size.width, height: imageHeight)
-                        .clipped()
-                        .scaleEffect(y: -1)
-                        .offset(y: imageHeight)
-                }
-                .frame(height: backdropHeight)
-                .clipped()
+                if isWide {
+                    // Full-bleed widescreen backdrop on iPad (no mirrored reflection strip)
+                    GeometryReader { geo in
+                        backdropImage
+                            .frame(width: geo.size.width, height: backdropHeight)
+                            .clipped()
+                    }
+                    .frame(height: backdropHeight)
+                } else {
+                    // Reflection (behind original, bottom area)
+                    GeometryReader { geo in
+                        backdropImage
+                            .frame(width: geo.size.width, height: imageHeight)
+                            .clipped()
+                            .scaleEffect(y: -1)
+                            .offset(y: imageHeight)
+                    }
+                    .frame(height: backdropHeight)
+                    .clipped()
 
-                // Original — moves with the page, no parallax and no pull-down stretch
-                GeometryReader { geo in
-                    backdropImage
-                        .frame(width: geo.size.width, height: imageHeight)
-                        .clipped()
+                    // Original — moves with the page, no parallax and no pull-down stretch
+                    GeometryReader { geo in
+                        backdropImage
+                            .frame(width: geo.size.width, height: imageHeight)
+                            .clipped()
+                    }
+                    .frame(height: imageHeight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
-                .frame(height: imageHeight)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                 backdropScrim
                 }
@@ -377,7 +404,7 @@ struct ItemDetailView: View {
                     // Same recipe as the Home hero: picture, mirrored strip, blur and dark
                     // fade dissolve into the page background together (title/buttons stay solid).
                     LinearGradient(
-                        stops: [.init(color: .white, location: 0), .init(color: .white, location: 0.66),
+                        stops: [.init(color: .white, location: 0), .init(color: .white, location: isWide ? 0.72 : 0.66),
                                 .init(color: .clear, location: 1)],
                         startPoint: .top, endPoint: .bottom
                     )
@@ -387,7 +414,7 @@ struct ItemDetailView: View {
                 backdropOverlayContent
             }
             .frame(height: backdropHeight)
-            Color.clear.frame(height: 24)
+            Color.clear.frame(height: isWide ? 28 : 24)
             mainContent
             Color.clear.frame(height: 100)
         }
@@ -397,8 +424,9 @@ struct ItemDetailView: View {
 
     private var backdropImage: some View {
         let backdropId = activeItem.isEpisode ? (activeItem.seriesId ?? activeItem.id) : activeItem.id
+        let maxW = isWide ? 1920 : 1280
         let url = DownloadManager.localBackdropURL(itemId: backdropId)
-            ?? JellyfinAPI.shared.backdropURL(serverURL: appState.serverURL, itemId: backdropId, maxWidth: 1280)
+            ?? JellyfinAPI.shared.backdropURL(serverURL: appState.serverURL, itemId: backdropId, maxWidth: maxW)
         return Group {
             if let backdropUIImage {
                 Image(uiImage: backdropUIImage).resizable().aspectRatio(contentMode: .fill)
@@ -452,74 +480,203 @@ struct ItemDetailView: View {
     /// Progressive blur + dark fade over the lower part of the artwork (Home hero values).
     private var backdropScrim: some View {
         ZStack(alignment: .bottom) {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.48),
-                            .init(color: .white, location: 0.75),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+            if isWide {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.55), location: 0.0),
+                        .init(color: .black.opacity(0.22), location: 0.45),
+                        .init(color: .black.opacity(0.48), location: 1.0),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
                 )
 
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.65),
-                    .init(color: .black.opacity(0.4), location: 0.82),
-                    .init(color: .black.opacity(0.6), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .clear, location: 0.40),
+                        .init(color: .black.opacity(0.68), location: 0.72),
+                        .init(color: .black.opacity(0.92), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.48),
+                                .init(color: .white, location: 0.75),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.65),
+                        .init(color: .black.opacity(0.4), location: 0.82),
+                        .init(color: .black.opacity(0.6), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
         }
         .frame(height: backdropHeight)
         .allowsHitTesting(false)
     }
 
     private var backdropOverlayContent: some View {
-        ZStack(alignment: .bottom) {
-            VStack(alignment: .center, spacing: 10) {
-                let logoItemId = activeItem.isEpisode ? (activeItem.seriesId ?? activeItem.id) : activeItem.id
-                LogoTitleView(
-                    title: activeItem.isEpisode ? (activeItem.seriesName ?? activeItem.name) : activeItem.name,
-                    logoURL: DownloadManager.localLogoURL(itemId: logoItemId)
-                        ?? JellyfinAPI.shared.logoURL(serverURL: appState.serverURL, itemId: logoItemId)
-                )
+        let logoItemId = activeItem.isEpisode ? (activeItem.seriesId ?? activeItem.id) : activeItem.id
+        let logoTitle = activeItem.isEpisode ? (activeItem.seriesName ?? activeItem.name) : activeItem.name
+        let logoURL = DownloadManager.localLogoURL(itemId: logoItemId)
+            ?? JellyfinAPI.shared.logoURL(serverURL: appState.serverURL, itemId: logoItemId)
 
-                if activeItem.isEpisode {
-                    let sLabel = activeItem.parentIndexNumber.map { "S\($0)" } ?? ""
-                    let eLabel = activeItem.indexNumber.map { "B\($0)" } ?? ""
-                    Text("\(sLabel) \u{00B7} \(eLabel) - \(activeItem.name)")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .multilineTextAlignment(.center)
+        return ZStack(alignment: .bottom) {
+            if isWide {
+                // Apple TV+ / Infuse editorial 2-column bottom header on iPad
+                HStack(alignment: .bottom, spacing: 44) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        LogoTitleView(
+                            title: logoTitle,
+                            logoURL: logoURL,
+                            alignment: .leading
+                        )
+                        .multilineTextAlignment(.leading)
+
+                        if activeItem.isEpisode {
+                            let sLabel = activeItem.parentIndexNumber.map { "S\($0)" } ?? ""
+                            let eLabel = activeItem.indexNumber.map { "B\($0)" } ?? ""
+                            Text("\(sLabel) \u{00B7} \(eLabel) - \(activeItem.name)")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.88))
+                        }
+
+                        overlayGenreLine
+
+                        wideMetaBadges
+
+                        actionButtons
+                            .padding(.top, 6)
+                    }
+                    .frame(maxWidth: 480, alignment: .leading)
+
+                    Spacer(minLength: 16)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let overview = activeItem.overview ?? displayItem.overview, !overview.isEmpty {
+                            let needsExpand = overview.count > 220
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(overview)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .lineSpacing(4)
+                                    .lineLimit(4)
+                                    .multilineTextAlignment(.leading)
+                                    .shadow(color: .black.opacity(0.6), radius: 4, y: 1)
+                                if needsExpand {
+                                    Text(String(localized: "MORE", bundle: AppState.currentBundle))
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 3)
+                                        .background(.ultraThinMaterial, in: Capsule())
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                withAnimation(.easeInOut(duration: 0.25)) {
+                                    overviewExpanded = true
+                                }
+                            }
+                        }
+
+                        if let director = displayItem.people?.first(where: { $0.type == "Director" })?.name {
+                            HStack(spacing: 6) {
+                                Text(String(localized: "Director", bundle: AppState.currentBundle))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                Text(director)
+                                    .foregroundStyle(.white.opacity(0.95))
+                            }
+                            .font(.caption.weight(.semibold))
+                            .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                        }
+                    }
+                    .frame(maxWidth: 440, alignment: .leading)
+                    .padding(.bottom, 6)
                 }
+                .padding(.top, 76)
+                .padding(.horizontal, sectionInset)
+                .padding(.bottom, 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .center, spacing: 10) {
+                    LogoTitleView(
+                        title: logoTitle,
+                        logoURL: logoURL
+                    )
 
-                // Genre line: Type · Genre1 · Genre2
-                overlayGenreLine
+                    if activeItem.isEpisode {
+                        let sLabel = activeItem.parentIndexNumber.map { "S\($0)" } ?? ""
+                        let eLabel = activeItem.indexNumber.map { "B\($0)" } ?? ""
+                        Text("\(sLabel) \u{00B7} \(eLabel) - \(activeItem.name)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .multilineTextAlignment(.center)
+                    }
 
-                actionButtons
-                    .padding(.vertical, 6)
+                    // Genre line: Type · Genre1 · Genre2
+                    overlayGenreLine
 
-                // Overview (moved from mainContent)
-                overlayOverview
+                    actionButtons
+                        .padding(.vertical, 6)
 
-                // Compact meta + badge line
-                overlayMetaBadgeLine
+                    // Overview (moved from mainContent)
+                    overlayOverview
+
+                    // Compact meta + badge line
+                    overlayMetaBadgeLine
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 20)
-            .frame(maxWidth: .infinity, alignment: .center)
         }
         // Pinned to the bottom of the artwork block. (The blur layers that used to fill this
         // stack moved to backdropScrim; without an explicit alignment the text floated up
         // to the middle.)
         .frame(maxWidth: .infinity)
         .frame(height: backdropHeight, alignment: .bottom)
+    }
+
+    @ViewBuilder
+    private var wideMetaBadges: some View {
+        let parts = buildCompactMetaParts()
+        if !parts.isEmpty {
+            FlowLayout(spacing: 6) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    let isTech = ["4K", "FHD", "HD", "Dolby Vision", "HDR10+", "HDR10", "HLG", "HDR", "Atmos", "DD+", "DD", "DTS"].contains(part)
+                    Text(part)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isTech ? .white : .white.opacity(0.85))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            isTech ? Color.white.opacity(0.18) : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(.white.opacity(isTech ? 0.22 : 0.1), lineWidth: 0.5)
+                        )
+                }
+            }
+        }
     }
 
     // MARK: - Overlay Genre Line
@@ -1321,15 +1478,18 @@ struct ItemDetailView: View {
                     }
                 }
                 .overlay {
-                    Text(text)
-                        .font(.subheadline)
-                        .foregroundStyle(Color(.label))
-                        .lineSpacing(5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(JGColor.canvas.opacity(0.95), in: RoundedRectangle(cornerRadius: 14))
-                        .padding(.horizontal, 24)
-                        .frame(maxHeight: geo.size.height * 0.4, alignment: .center)
+                    ScrollView {
+                        Text(text)
+                            .font(.subheadline)
+                            .foregroundStyle(Color(.label))
+                            .lineSpacing(5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .padding(18)
+                    .background(JGColor.canvas.opacity(0.95), in: RoundedRectangle(cornerRadius: 16))
+                    .frame(maxWidth: 620, maxHeight: geo.size.height * 0.45)
+                    .padding(.horizontal, 24)
                 }
         }
     }
@@ -1338,8 +1498,30 @@ struct ItemDetailView: View {
 
     private var episodeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Season selector: dropdown Menu
-            if vm.seasons.count > 1 {
+            // Season selector: horizontal pill strip on iPad (up to 8 seasons), dropdown Menu on iPhone / many seasons
+            if vm.seasons.count > 1 && horizontalSizeClass == .regular && vm.seasons.count <= 8 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(vm.seasons) { season in
+                            let selected = selectedSeason?.id == season.id
+                            Button {
+                                withAnimation(.spring(duration: 0.25)) { selectedSeason = season }
+                            } label: {
+                                Text(season.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(selected ? .white : .secondary)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(selected ? JGColor.brand : Color.white.opacity(0.08), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.12), lineWidth: 0.5))
+                            }
+                            .buttonStyle(.plain)
+                            .hoverEffect(.highlight)
+                        }
+                    }
+                    .padding(.horizontal, sectionInset)
+                }
+            } else if vm.seasons.count > 1 {
                 Menu {
                     ForEach(vm.seasons) { season in
                         Button { selectedSeason = season } label: {
@@ -1362,11 +1544,11 @@ struct ItemDetailView: View {
                     .padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, sectionInset)
             } else if let name = selectedSeason?.name {
                 Text(name)
                     .font(.title3.bold())
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, sectionInset)
             }
 
             // Episode horizontal scroll
@@ -1374,7 +1556,7 @@ struct ItemDetailView: View {
                 let highlightId = currentHighlightId(seasonId: seasonId)
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 12) {
+                        LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 18 : 12) {
                             ForEach(eps) { episode in
                                 Button {
                                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -1401,7 +1583,7 @@ struct ItemDetailView: View {
                                 .id(episode.id)
                             }
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, sectionInset)
                         .padding(.vertical, 6)
                     }
                     .scrollClipDisabled()
@@ -1474,54 +1656,111 @@ struct ItemDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(String(localized: "Media Info", bundle: AppState.currentBundle))
                     .font(.title3.bold())
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, sectionInset)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    if let path = source?.path {
-                        let fileName = URL(fileURLWithPath: path).lastPathComponent
-                        if !fileName.isEmpty {
-                            Text(fileName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                    if let size = source?.size {
-                        let gb = Double(size) / 1_073_741_824
-                        let sizeStr = gb >= 1
-                            ? String(format: "%.2f GB", gb)
-                            : String(format: "%.0f MB", Double(size) / 1_048_576)
-                        Text(sizeStr)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let video = videoStream {
-                        let res = video.height.map { "\($0)p" } ?? ""
-                        let codec = (video.codec ?? "").uppercased()
-                        let brStr = (video.bitRate ?? 0) > 0 ? String(format: "%.1f Mbps", Double(video.bitRate ?? 0) / 1_000_000) : nil
-                        let parts = ([codec, res] + [brStr].compactMap { $0 }).filter { !$0.isEmpty }
-                        if !parts.isEmpty {
-                            Text(parts.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    if let audio = audioStream {
-                        let parts = [audio.codec?.uppercased(), audio.displayTitle]
-                            .compactMap { s -> String? in
-                                guard let s, !s.isEmpty else { return nil }
-                                return s
+                if horizontalSizeClass == .regular {
+                    // Structured glass spec cards on iPad
+                    HStack(alignment: .top, spacing: 12) {
+                        if let video = videoStream {
+                            let res = video.height.map { "\($0)p" } ?? ""
+                            let codec = (video.codec ?? "").uppercased()
+                            let brStr = (video.bitRate ?? 0) > 0 ? String(format: "%.1f Mbps", Double(video.bitRate ?? 0) / 1_000_000) : nil
+                            let parts = ([codec, res] + [brStr].compactMap { $0 }).filter { !$0.isEmpty }
+                            if !parts.isEmpty {
+                                mediaSpecCard(icon: "film",
+                                              title: String(localized: "Video", bundle: AppState.currentBundle),
+                                              detail: parts.joined(separator: " · "))
                             }
-                        if !parts.isEmpty {
-                            Text(parts.joined(separator: " · "))
+                        }
+                        if let audio = audioStream {
+                            let parts = [audio.codec?.uppercased(), audio.displayTitle]
+                                .compactMap { s -> String? in (s?.isEmpty == false) ? s : nil }
+                            if !parts.isEmpty {
+                                mediaSpecCard(icon: "speaker.wave.2",
+                                              title: String(localized: "Audio", bundle: AppState.currentBundle),
+                                              detail: parts.joined(separator: " · "))
+                            }
+                        }
+                        if let source {
+                            let fileName = source.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+                            let sizeStr: String? = source.size.map { size in
+                                let gb = Double(size) / 1_073_741_824
+                                return gb >= 1 ? String(format: "%.2f GB", gb) : String(format: "%.0f MB", Double(size) / 1_048_576)
+                            }
+                            let detail = [sizeStr, fileName.isEmpty ? nil : fileName].compactMap { $0 }.joined(separator: " · ")
+                            if !detail.isEmpty {
+                                mediaSpecCard(icon: "doc",
+                                              title: String(localized: "File", bundle: AppState.currentBundle),
+                                              detail: detail)
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, sectionInset)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let path = source?.path {
+                            let fileName = URL(fileURLWithPath: path).lastPathComponent
+                            if !fileName.isEmpty {
+                                Text(fileName)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        if let size = source?.size {
+                            let gb = Double(size) / 1_073_741_824
+                            let sizeStr = gb >= 1
+                                ? String(format: "%.2f GB", gb)
+                                : String(format: "%.0f MB", Double(size) / 1_048_576)
+                            Text(sizeStr)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                        if let video = videoStream {
+                            let res = video.height.map { "\($0)p" } ?? ""
+                            let codec = (video.codec ?? "").uppercased()
+                            let brStr = (video.bitRate ?? 0) > 0 ? String(format: "%.1f Mbps", Double(video.bitRate ?? 0) / 1_000_000) : nil
+                            let parts = ([codec, res] + [brStr].compactMap { $0 }).filter { !$0.isEmpty }
+                            if !parts.isEmpty {
+                                Text(parts.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let audio = audioStream {
+                            let parts = [audio.codec?.uppercased(), audio.displayTitle]
+                                .compactMap { s -> String? in
+                                    guard let s, !s.isEmpty else { return nil }
+                                    return s
+                                }
+                            if !parts.isEmpty {
+                                Text(parts.joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
+                    .padding(.horizontal, sectionInset)
                 }
-                .padding(.horizontal, 16)
             }
         }
+    }
+
+    private func mediaSpecCard(icon: String, title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(detail)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(14)
+        .glassCard(cornerRadius: 16, bordered: false)
     }
 
     // MARK: - Playback
@@ -1541,16 +1780,18 @@ struct ItemDetailView: View {
             target = nil
         }
         guard let target else { return }
-        // Scroll to top before rotating so content isn't mid-scroll when landscape kicks in
-        withAnimation(.easeOut(duration: 0.2)) {
-            detailScrollProxy?.scrollTo("detailTop", anchor: .top)
+        if !AppDelegate.isPad {
+            // Scroll to top before rotating so content isn't mid-scroll when landscape kicks in
+            withAnimation(.easeOut(duration: 0.2)) {
+                detailScrollProxy?.scrollTo("detailTop", anchor: .top)
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            // Rotate to landscape BEFORE presenting the fullScreenCover
+            // to avoid visible portrait→landscape jank during presentation.
+            AppDelegate.orientationLock = .landscape
+            PlayerContainerView.rotate(to: .landscapeRight)
+            try? await Task.sleep(for: .milliseconds(300))
         }
-        try? await Task.sleep(for: .milliseconds(250))
-        // Rotate to landscape BEFORE presenting the fullScreenCover
-        // to avoid visible portrait→landscape jank during presentation.
-        AppDelegate.orientationLock = .landscape
-        PlayerContainerView.rotate(to: .landscapeRight)
-        try? await Task.sleep(for: .milliseconds(300))
         playRequest = PlayRequest(item: target, quality: quality)
     }
 
@@ -1638,7 +1879,7 @@ struct ItemDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "Recommendations", bundle: AppState.currentBundle))
                 .font(.title3.bold())
-                .padding(.horizontal, 16)
+                .padding(.horizontal, sectionInset)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) {
@@ -1690,7 +1931,7 @@ struct ItemDetailView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, sectionInset)
                 .padding(.vertical, 8)
             }
         }
@@ -1722,15 +1963,15 @@ struct ItemDetailView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(String(localized: "Cast & Crew", bundle: AppState.currentBundle))
                 .font(.title3.bold())
-                .padding(.horizontal, 16)
+                .padding(.horizontal, sectionInset)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 18 : 14) {
                     ForEach(people.prefix(15)) { person in
                         CastCardView(person: person, serverURL: appState.serverURL)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, sectionInset)
             }
         }
     }
@@ -1751,7 +1992,9 @@ struct EpisodeThumbnailView: View {
     let serverURL: String
     let isCurrent: Bool
 
-    private let cardWidth: CGFloat = 160
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var cardWidth: CGFloat { horizontalSizeClass == .regular ? 260 : 160 }
     private var cardHeight: CGFloat { cardWidth * 9 / 16 }
 
     var body: some View {
@@ -1760,7 +2003,7 @@ struct EpisodeThumbnailView: View {
                 FallbackAsyncImage(
                     primaryURL: DownloadManager.localPosterURL(itemId: episode.id)
                         ?? DownloadManager.localBackdropURL(itemId: episode.id)
-                        ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: episode.id, imageType: "Primary", maxWidth: 320),
+                        ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: episode.id, imageType: "Primary", maxWidth: Int(cardWidth * 2)),
                     fallbackURL: episode.seriesId.flatMap { sid in
                         DownloadManager.localBackdropURL(itemId: sid)
                             ?? JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: sid, maxWidth: 640)
@@ -1806,13 +2049,31 @@ struct EpisodeThumbnailView: View {
             )
 
             if let ep = episode.indexNumber {
-                Text("\(ep). \(episode.name)")
-                    .font(.caption.weight(isCurrent ? .semibold : .regular))
-                    .foregroundStyle(isCurrent ? .primary : .secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(ep). \(episode.name)")
+                        .font((horizontalSizeClass == .regular ? Font.subheadline : Font.caption).weight(isCurrent ? .semibold : .medium))
+                        .foregroundStyle(isCurrent ? .primary : .secondary)
+                        .lineLimit(horizontalSizeClass == .regular ? 1 : 2)
+                    if horizontalSizeClass == .regular, let mins = episode.runtimeMinutes, mins > 0 {
+                        Spacer(minLength: 4)
+                        Text(String(format: AppState.currentBundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(mins)))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .frame(width: cardWidth, alignment: .leading)
+            }
+
+            if horizontalSizeClass == .regular, let overview = episode.overview, !overview.isEmpty {
+                Text(overview)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .frame(width: cardWidth, alignment: .leading)
             }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .hoverEffect(.lift)
     }
 }
 
@@ -1821,19 +2082,23 @@ struct EpisodeThumbnailView: View {
 struct LogoTitleView: View {
     let title: String
     let logoURL: URL?
+    var alignment: Alignment = .center
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var logoImage: UIImage?
     @State private var logoFailed = false
     @State private var loadedURL: URL?
 
     var body: some View {
+        let maxW: CGFloat = horizontalSizeClass == .regular ? 380 : 260
+        let maxH: CGFloat = horizontalSizeClass == .regular ? 115 : 100
         Group {
             if !logoFailed, logoURL != nil {
                 if let uiImage = logoImage {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
-                        .frame(maxWidth: 260, maxHeight: 100)
+                        .frame(maxWidth: maxW, maxHeight: maxH, alignment: alignment)
                         .shadow(color: .black.opacity(0.6), radius: 6)
                 } else {
                     fallbackText.opacity(0)
@@ -1894,6 +2159,7 @@ struct LogoTitleView: View {
 struct CastCardView: View {
     let person: JellyfinPerson
     let serverURL: String
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @State private var showDetail = false
     @State private var imageVersion = 0
@@ -1932,7 +2198,7 @@ struct CastCardView: View {
                     fallbackURL: nil,
                     placeholder: placeholder
                 )
-                .frame(width: 88, height: 88)
+                .frame(width: horizontalSizeClass == .regular ? 100 : 88, height: horizontalSizeClass == .regular ? 100 : 88)
                 .clipShape(Circle())
 
                 VStack(spacing: 2) {
@@ -1948,10 +2214,11 @@ struct CastCardView: View {
                             .lineLimit(1)
                     }
                 }
-                .frame(width: 96)
+                .frame(width: horizontalSizeClass == .regular ? 108 : 96)
             }
         }
         .buttonStyle(.plain)
+        .hoverEffect(.lift)
         .sheet(isPresented: $showDetail) {
             PersonDetailView(person: person)
                 .environmentObject(appState)

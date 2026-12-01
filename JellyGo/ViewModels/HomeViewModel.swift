@@ -86,8 +86,9 @@ final class HomeViewModel: ObservableObject {
         buildFeatured()
 
         // Preload hero banner images so swiping between slides never hits the network.
+        let heroMaxWidth = AppDelegate.isPad ? 1920 : 1280
         let heroWarming = ImageCache.shared.warm(featuredItems.flatMap {
-            [JellyfinAPI.shared.backdropURL(serverURL: url, itemId: $0.id, maxWidth: 1280),
+            [JellyfinAPI.shared.backdropURL(serverURL: url, itemId: $0.id, maxWidth: heroMaxWidth),
              JellyfinAPI.shared.logoURL(serverURL: url, itemId: $0.id)]
         })
 

@@ -46,6 +46,8 @@ struct JellyGoPlayerView: View {
     // Aspect fill — inline (externalVM) starts fit, fullscreen starts fill
     @State private var isAspectFilled: Bool
     @State private var videoScale: CGFloat = 1
+    @State private var playerContainerSize: CGSize = .zero
+    @FocusState private var isPlayerFocused: Bool
 
     // Brightness / Volume swipe
     @State private var isSwipeActive = false
@@ -287,13 +289,13 @@ struct JellyGoPlayerView: View {
                             .animation(.easeInOut(duration: 0.2), value: showHUD)
                     }
                 }
-                .frame(width: showEpisodeList ? geo.size.width * 0.6 : geo.size.width)
+                .frame(width: showEpisodeList ? max(0, geo.size.width - episodeDrawerWidth(for: geo.size.width)) : geo.size.width)
                 .clipShape(RoundedRectangle(cornerRadius: showEpisodeList ? 16 : 0))
 
                 // Episode list panel
                 if showEpisodeList {
                     episodeListPanel(geo: geo)
-                        .frame(width: geo.size.width * 0.4)
+                        .frame(width: episodeDrawerWidth(for: geo.size.width))
                         .transition(.move(edge: .trailing))
                 }
             }
@@ -424,6 +426,45 @@ struct JellyGoPlayerView: View {
             }
         }
         .background(Color.black.modifier(SafeAreaIgnoreModifier(enabled: !isInline)))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+            if newSize != playerContainerSize {
+                playerContainerSize = newSize
+                if isAspectFilled { videoScale = aspectFillScale }
+            }
+        }
+        .focusable(!isInline)
+        .focused($isPlayerFocused)
+        .focusEffectDisabled()
+        .onAppear {
+            if !isInline { isPlayerFocused = true }
+        }
+        .onChange(of: showEpisodeList) { _, shown in
+            if !shown && !isInline { isPlayerFocused = true }
+        }
+        .onKeyPress(.space) {
+            vm.togglePlayPause()
+            showOverlay = true
+            scheduleHide()
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            vm.skip(seconds: -10)
+            showOverlay = true
+            scheduleHide()
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            vm.skip(seconds: 10)
+            showOverlay = true
+            scheduleHide()
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            guard !isInline else { return .ignored }
+            vm.forceStop()
+            dismiss()
+            return .handled
+        }
         .animation(.spring(duration: 0.4, bounce: 0.15), value: showEpisodeList)
         .task {
             if !externalVM {
@@ -615,6 +656,7 @@ struct JellyGoPlayerView: View {
         }
         .glassEffect(.clear.interactive(), in: .circle)
         .buttonStyle(.plain)
+        .hoverEffect(.highlight)
     }
 
     /// Standalone nav bar button
@@ -1184,6 +1226,10 @@ struct JellyGoPlayerView: View {
     }
 
     // MARK: - Episode List Panel
+
+    private func episodeDrawerWidth(for containerWidth: CGFloat) -> CGFloat {
+        containerWidth >= 760 ? min(max(containerWidth * 0.32, 300), 380) : containerWidth * 0.42
+    }
 
     private func episodeListPanel(geo: GeometryProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1872,15 +1918,13 @@ struct JellyGoPlayerView: View {
     private var aspectFillScale: CGFloat {
         let v = vm.videoSize
         guard v.width > 0, v.height > 0 else { return 1.33 }
-        let screen = Self.currentScreen.bounds.size
-        let sw = max(screen.width, screen.height)
-        let sh = min(screen.width, screen.height)
-        guard sh > 0 else { return 1.33 }
-        let vw = max(v.width, v.height)
-        let vh = min(v.width, v.height)
-        let videoAR = vw / vh
-        let screenAR = sw / sh
-        return videoAR > screenAR ? videoAR / screenAR : screenAR / videoAR
+        let container = playerContainerSize.width > 0 && playerContainerSize.height > 0
+            ? playerContainerSize
+            : Self.currentScreen.bounds.size
+        guard container.width > 0, container.height > 0 else { return 1.33 }
+        let videoAR = v.width / v.height
+        let containerAR = container.width / container.height
+        return videoAR > containerAR ? videoAR / containerAR : containerAR / videoAR
     }
 
     private func applyAspectFill(_ fill: Bool) {

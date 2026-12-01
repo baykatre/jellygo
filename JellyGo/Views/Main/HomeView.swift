@@ -7,7 +7,13 @@ enum SettingsRoute: Hashable {
     case settings, downloadSettings, downloads
 }
 
+private enum MainTab: Hashable {
+    case home, explore, liveTv, downloads, search
+    case library(String)
+}
+
 struct HomeView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var dm: DownloadManager
     @StateObject private var vm = HomeViewModel()
@@ -18,40 +24,61 @@ struct HomeView: View {
     @State private var autoPlayItem: JellyfinItem?
     @State private var downloadBanner: PausedDownload?
     @State private var bannerTask: Task<Void, Never>?
-    @State private var selectedTab: Int = 0
+    @State private var selectedTab: MainTab = .home
     @State private var homePath = NavigationPath()
     @State private var heroPullDown: CGFloat = 0
     @State private var heroScrollOffset: CGFloat = 0
+    @State private var homeViewportSize: CGSize = .zero
     @State private var showOverlay = true
     @State private var badgeBounce = false
+    @State private var showIPadSettings = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            Tab(String(localized: "Home", bundle: AppState.currentBundle), systemImage: "house.fill", value: 0) {
+            Tab(String(localized: "Home", bundle: AppState.currentBundle), systemImage: "house.fill", value: MainTab.home) {
                 mainTab
             }
 
-            Tab(String(localized: "Explore", bundle: AppState.currentBundle), systemImage: "safari.fill", value: 1) {
+            Tab(String(localized: "Explore", bundle: AppState.currentBundle), systemImage: "safari.fill", value: MainTab.explore) {
                 ExploreView(vm: exploreVM)
             }
 
             if appState.experimentalLiveTv {
-                Tab(String(localized: "Live TV", bundle: AppState.currentBundle), systemImage: "tv", value: 2) {
+                Tab(String(localized: "Live TV", bundle: AppState.currentBundle), systemImage: "tv", value: MainTab.liveTv) {
                     LiveTvView(vm: liveTvVM, playerVM: liveTvPlayerVM)
                 }
             }
 
             if appState.showDownloadsTab {
-                Tab(String(localized: "Downloads", bundle: AppState.currentBundle), systemImage: "tray.and.arrow.down.fill", value: 3) {
+                Tab(String(localized: "Downloads", bundle: AppState.currentBundle), systemImage: "tray.and.arrow.down.fill", value: MainTab.downloads) {
                     DownloadsView()
                 }
             }
 
             // System search tab: separate round button that expands into the search field.
-            Tab(String(localized: "Search", bundle: AppState.currentBundle), systemImage: "magnifyingglass", value: 4, role: .search) {
+            Tab(String(localized: "Search", bundle: AppState.currentBundle), systemImage: "magnifyingglass", value: MainTab.search, role: .search) {
                 SearchView(isTab: true)
             }
+
+            // Expandable iPad sidebar section with direct 1-tap access to each Jellyfin library.
+            // Gated to regular width so iPhone keeps its 4 tabs + separate round Search button
+            // instead of collapsing Search into a "More" tab. Keyed by library.id so account or
+            // library-order changes never land on the wrong tab. Excludes "livetv" since Live TV
+            // has its own dedicated tab and returns empty from LibraryView.
+            if horizontalSizeClass == .regular && !sidebarLibraries.isEmpty {
+                TabSection(String(localized: "Libraries", bundle: AppState.currentBundle)) {
+                    ForEach(sidebarLibraries) { library in
+                        Tab(library.name, systemImage: libraryIcon(for: library), value: MainTab.library(library.id)) {
+                            NavigationStack {
+                                LibraryView(library: library)
+                            }
+                        }
+                    }
+                }
+                .tabPlacement(.sidebarOnly)
+            }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .zoomScope()
         // Selecting the search tab activates the field (and cancel returns to the previous tab).
         // On iOS 27 this is also what makes the search tab get the separate prominent slot.
@@ -64,20 +91,38 @@ struct HomeView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: downloadBanner?.id)
-        .sheet(isPresented: $appState.showPaywall) {
+        .sheet(isPresented: Binding(
+            get: { appState.showPaywall && !showIPadSettings },
+            set: { appState.showPaywall = $0 }
+        )) {
             PaywallView()
                 .environmentObject(appState)
         }
         .onChange(of: appState.showDownloadsTab) { _, shown in
-            if !shown && selectedTab == 3 { selectedTab = 0 }
+            if !shown && selectedTab == .downloads { selectedTab = .home }
+        }
+        .onChange(of: appState.experimentalLiveTv) { _, shown in
+            if !shown && selectedTab == .liveTv { selectedTab = .home }
+        }
+        .onChange(of: horizontalSizeClass) { _, newClass in
+            // Narrowing into compact Split View removes the sidebar-only library tabs:
+            // fall back to Home so the user never sees an empty tab.
+            if newClass != .regular, case .library = selectedTab {
+                selectedTab = .home
+            }
+        }
+        .onChange(of: sidebarLibraries.map(\.id)) { _, ids in
+            if case .library(let id) = selectedTab, !ids.contains(id) {
+                selectedTab = .home
+            }
         }
         .onChange(of: selectedTab) { oldTab, newTab in
             // Leaving Live TV → start PiP if playing
-            if oldTab == 2 && newTab != 2 && liveTvPlayerVM.isPlaying && liveTvPlayerVM.isPipSupported {
+            if oldTab == .liveTv && newTab != .liveTv && liveTvPlayerVM.isPlaying && liveTvPlayerVM.isPipSupported {
                 liveTvPlayerVM.togglePip()
             }
             // Returning to Live TV → stop PiP, video returns to inline
-            if newTab == 2 && liveTvPlayerVM.isPipActive {
+            if newTab == .liveTv && liveTvPlayerVM.isPipActive {
                 liveTvPlayerVM.togglePip()
             }
         }
@@ -109,7 +154,7 @@ struct HomeView: View {
         Button {
             withAnimation { downloadBanner = nil }
             bannerTask?.cancel()
-            if appState.showDownloadsTab { selectedTab = 3 } else { selectedTab = 0; homePath.append(SettingsRoute.downloads) }
+            if appState.showDownloadsTab { selectedTab = .downloads } else { selectedTab = .home; homePath.append(SettingsRoute.downloads) }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle.fill")
@@ -133,6 +178,7 @@ struct HomeView: View {
             .padding(.vertical, 14)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             .shadow(color: .black.opacity(0.15), radius: 10, y: 4)
+            .frame(maxWidth: 480)
             .padding(.horizontal, 16)
             .padding(.top, 8)
         }
@@ -148,13 +194,14 @@ struct HomeView: View {
 
                     // Hero Banner
                     if vm.isLoading {
-                        HeroBannerPlaceholder()
+                        HeroBannerPlaceholder(viewportSize: homeViewportSize)
                     } else if !vm.featuredItems.isEmpty {
                         HeroBannerView(
                             items: vm.featuredItems,
                             serverURL: vm.serverURL,
                             pullDown: heroPullDown,
                             scrollOffset: heroScrollOffset,
+                            viewportSize: homeViewportSize,
                             onPlay: { item in
                                 homePath.append(item)
                             },
@@ -185,7 +232,13 @@ struct HomeView: View {
                 }
             }
             .ignoresSafeArea(edges: .top)
-            .scrollEdgeEffectStyle(.none, for: .top)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                if newSize.width > 0, newSize.height > 0,
+                   abs(newSize.width - homeViewportSize.width) > 1 || abs(newSize.height - homeViewportSize.height) > 1 {
+                    homeViewportSize = newSize
+                }
+            }
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { old, offset in
@@ -202,35 +255,79 @@ struct HomeView: View {
             // navigation container so it stays put while pages slide.
             .ambientPage()
             .coordinateSpace(name: "homeScroll")
-            .navigationBarHidden(true)
-            .overlay(alignment: .top) {
-                HStack {
-                    Text(String(localized: "Home", bundle: AppState.currentBundle))
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-
-                    Spacer()
-
-                    serverBadge
-                        .scaleEffect(badgeBounce ? 0.85 : 1.0)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.4), value: badgeBounce)
-                        .onTapGesture { homePath.append(SettingsRoute.settings) }
-                        .onLongPressGesture(minimumDuration: 0.5, pressing: { pressing in
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                badgeBounce = pressing
+            .navigationBarHidden(horizontalSizeClass != .regular)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .navigationTitle("")
+            .toolbar {
+                if horizontalSizeClass == .regular {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showIPadSettings = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text(appState.username)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                avatarCircle(size: 28)
                             }
-                        }) {
-                            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-                            switchToNextAccount()
-                            badgeBounce = false
+                            .padding(.leading, 6)
                         }
+                        .contextMenu {
+                            Button {
+                                showIPadSettings = true
+                            } label: {
+                                Label(String(localized: "Settings", bundle: AppState.currentBundle), systemImage: "gearshape")
+                            }
+                            if appState.savedAccounts.count > 1 {
+                                Divider()
+                                ForEach(appState.savedAccounts) { account in
+                                    Button {
+                                        _ = appState.switchAccount(account)
+                                    } label: {
+                                        Label("\(account.username) · \(account.displayLabel)",
+                                              systemImage: account.id == "\(appState.userId)@\(appState.serverURL)" ? "checkmark.circle.fill" : "person.circle")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .frame(minHeight: 44)
-                .opacity(showOverlay ? 1 : 0)
-                .offset(y: showOverlay ? 0 : -20)
+            }
+            .overlay(alignment: .top) {
+                if horizontalSizeClass != .regular {
+                    HStack {
+                        Text(String(localized: "Home", bundle: AppState.currentBundle))
+                            .font(.largeTitle.bold())
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
+
+                        Spacer()
+
+                        serverBadge
+                            .scaleEffect(badgeBounce ? 0.85 : 1.0)
+                            .animation(.spring(response: 0.3, dampingFraction: 0.4), value: badgeBounce)
+                            .onTapGesture { homePath.append(SettingsRoute.settings) }
+                            .onLongPressGesture(minimumDuration: 0.5, pressing: { pressing in
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    badgeBounce = pressing
+                                }
+                            }) {
+                                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                switchToNextAccount()
+                                badgeBounce = false
+                            }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .frame(minHeight: 44)
+                    .opacity(showOverlay ? 1 : 0)
+                    .offset(y: showOverlay ? 0 : -20)
+                }
+            }
+            .sheet(isPresented: $showIPadSettings) {
+                IPadSettingsSheetView()
+                    .environmentObject(appState)
+                    .environmentObject(dm)
             }
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
@@ -280,7 +377,22 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Server Badge (top-left, over hero)
+    // MARK: - Server Badge (top-trailing, over hero)
+
+    private var sidebarLibraries: [JellyfinLibrary] {
+        vm.libraries.filter { $0.collectionType != "livetv" }
+    }
+
+    private func libraryIcon(for library: JellyfinLibrary) -> String {
+        switch library.collectionType {
+        case "movies":  return "film.stack"
+        case "tvshows": return "tv"
+        case "music":   return "music.note"
+        case "photos":  return "photo.on.rectangle"
+        case "books":   return "book"
+        default:        return "folder"
+        }
+    }
 
     private var serverBadge: some View {
         HStack(spacing: 10) {
@@ -299,12 +411,12 @@ struct HomeView: View {
                     .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
             }
 
-            avatarCircle
+            avatarCircle(size: 48)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var avatarCircle: some View {
+    private func avatarCircle(size: CGFloat) -> some View {
         let url: URL? = {
             if let local = DownloadManager.localUserAvatarURL(userId: appState.userId) { return local }
             guard !appState.manualOffline else { return nil }
@@ -319,15 +431,15 @@ struct HomeView: View {
             case .success(let img):
                 img.resizable()
                    .scaledToFill()
-                   .frame(width: 48, height: 48)
+                   .frame(width: size, height: size)
                    .clipShape(Circle())
             default:
                 Circle()
                     .fill(.white.opacity(0.25))
-                    .frame(width: 48, height: 48)
+                    .frame(width: size, height: size)
                     .overlay {
                         Text(appState.username.prefix(1).uppercased())
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.system(size: size * 0.42, weight: .semibold))
                             .foregroundStyle(.white)
                     }
             }
@@ -360,12 +472,12 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeaderView(title: "\(String(localized: "Continue Watching", bundle: AppState.currentBundle))")
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 14) {
+                LazyHStack(spacing: horizontalSizeClass == .regular ? 18 : 14) {
                     ForEach(vm.continueWatching) { item in
                         Button {
                             autoPlayItem = item
                         } label: {
-                            BackdropCardView(item: item, serverURL: vm.serverURL, width: 280, showPlayOverlay: true, overlayMenu: { cardContextMenu(item: item) })
+                            BackdropCardView(item: item, serverURL: vm.serverURL, showPlayOverlay: true, overlayMenu: { cardContextMenu(item: item) })
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -376,7 +488,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
         }
     }
@@ -385,12 +497,12 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeaderView(title: "\(String(localized: "Next Up", bundle: AppState.currentBundle))")
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 14) {
+                LazyHStack(spacing: horizontalSizeClass == .regular ? 18 : 14) {
                     ForEach(vm.nextUp) { item in
                         Button {
                             autoPlayItem = item
                         } label: {
-                            BackdropCardView(item: item, serverURL: vm.serverURL, width: 280, showPlayOverlay: true, overlayMenu: { cardContextMenu(item: item) })
+                            BackdropCardView(item: item, serverURL: vm.serverURL, showPlayOverlay: true, overlayMenu: { cardContextMenu(item: item) })
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -401,7 +513,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
         }
     }
@@ -454,7 +566,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeaderView(title: "\(String(localized: "Latest Movies", bundle: AppState.currentBundle))")
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 16 : 12) {
                     ForEach(vm.latestMovies) { item in
                         NavigationLink(value: item) {
                             PosterCardView(item: item, serverURL: vm.serverURL)
@@ -462,7 +574,7 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
         }
     }
@@ -471,7 +583,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeaderView(title: "\(String(localized: "Latest TV Shows", bundle: AppState.currentBundle))")
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 16 : 12) {
                     ForEach(vm.latestShows) { item in
                         NavigationLink(value: item) {
                             PosterCardView(item: item, serverURL: vm.serverURL)
@@ -479,7 +591,7 @@ struct HomeView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
         }
     }
@@ -549,6 +661,270 @@ struct ShimmerRowView: View {
             }
             .disabled(true)
         }
+    }
+}
+
+// MARK: - iPad Split-View Settings Sheet
+
+private enum IPadSettingsPane: String, Identifiable, Hashable {
+    case playback, audioSubtitles, downloads, liveTv, homeScreen, appLanguage, about
+    var id: String { rawValue }
+}
+
+struct IPadSettingsSheetView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var dm: DownloadManager
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selectedPane: IPadSettingsPane? = .playback
+    @State private var showAddAccountSheet = false
+    @State private var showLocalPaywall = false
+    @State private var showQuickConnect = false
+    @State private var showQuickConnectOff = false
+    @State private var quickConnectAvailable = false
+    @State private var showLogoutAlert = false
+
+    private func loc(_ key: String.LocalizationValue) -> String {
+        String(localized: key, bundle: AppState.currentBundle)
+    }
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+    }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            List(selection: $selectedPane) {
+                Section {
+                    HStack(spacing: 12) {
+                        Text(appState.username.prefix(1).uppercased())
+                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(JGColor.brandGradient, in: Circle())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(appState.username)
+                                    .font(.headline)
+                                    .lineLimit(1)
+                                if appState.isPro {
+                                    Text("PRO")
+                                        .font(.system(size: 9, weight: .heavy))
+                                        .foregroundStyle(.black)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(JGColor.goldGradient, in: Capsule())
+                                }
+                            }
+                            Text(appState.serverName.isEmpty
+                                 ? (URL(string: appState.serverURL)?.host ?? appState.serverURL)
+                                 : appState.serverName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Button {
+                            if !appState.isPro && !appState.savedAccounts.isEmpty {
+                                showLocalPaywall = true
+                            } else {
+                                showAddAccountSheet = true
+                            }
+                        } label: {
+                            Image(systemName: "person.badge.plus")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.vertical, 4)
+
+                    if appState.savedAccounts.count > 1 {
+                        ForEach(appState.savedAccounts) { account in
+                            let isCurrent = account.id == "\(appState.userId)@\(appState.serverURL)"
+                            Button {
+                                _ = appState.switchAccount(account)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(account.username).font(.subheadline)
+                                        Text(account.displayLabel).font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if isCurrent {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(JGColor.brand)
+                                    }
+                                }
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    }
+
+                    if !appState.isPro {
+                        Button {
+                            showLocalPaywall = true
+                        } label: {
+                            Label(loc("Upgrade to Pro"), systemImage: "crown.fill")
+                                .foregroundStyle(JGColor.goldTop)
+                                .fontWeight(.semibold)
+                        }
+                    }
+                }
+
+                Section(loc("Watching")) {
+                    sidebarRow(.playback, title: "Playback", icon: "play.fill")
+                    sidebarRow(.audioSubtitles, title: "Audio & Subtitles", icon: "captions.bubble.fill")
+                    sidebarRow(.downloads, title: "Download Settings", icon: "arrow.down.to.line")
+                    sidebarRow(.liveTv, title: "Live TV", icon: "tv.fill")
+                }
+
+                Section(loc("Connection")) {
+                    Button {
+                        if quickConnectAvailable { showQuickConnect = true } else { showQuickConnectOff = true }
+                    } label: {
+                        Label {
+                            Text(loc("Quick Connect")).foregroundStyle(.primary)
+                        } icon: {
+                            sidebarBadge("bolt.fill")
+                        }
+                    }
+                    Toggle(isOn: $appState.manualOffline) {
+                        Label {
+                            Text(loc("Offline"))
+                        } icon: {
+                            sidebarBadge("wifi.slash")
+                        }
+                    }
+                    .tint(JGColor.brand)
+                }
+
+                Section(loc("App")) {
+                    sidebarRow(.homeScreen, title: "Home Screen", icon: "house.fill")
+                    sidebarRow(.appLanguage, title: "App Language", icon: "globe")
+                    sidebarRow(.about, title: "About", icon: "info", muted: true)
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        showLogoutAlert = true
+                    } label: {
+                        Label(loc("Sign Out"), systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                } footer: {
+                    Text("JellyGo \(appVersion)")
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationTitle(loc("Settings"))
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationSplitViewColumnWidth(min: 270, ideal: 290, max: 320)
+        } detail: {
+            NavigationStack {
+                Group {
+                    switch selectedPane ?? .playback {
+                    case .playback:
+                        PlaybackSettingsView().environmentObject(appState)
+                    case .audioSubtitles:
+                        AudioSubtitleSettingsView().environmentObject(appState)
+                    case .downloads:
+                        StorageSettingsView(showsDownloadsLink: false).environmentObject(appState).environmentObject(dm)
+                    case .liveTv:
+                        LiveTvSettingsView().environmentObject(appState)
+                    case .homeScreen:
+                        HomeSectionsSettingsView().environmentObject(appState)
+                    case .appLanguage:
+                        AppSettingsView().environmentObject(appState)
+                    case .about:
+                        AboutSettingsView()
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .presentationSizing(.page)
+        .presentationCornerRadius(28)
+        .task {
+            quickConnectAvailable = (try? await JellyfinAPI.shared.quickConnectEnabled(serverURL: appState.serverURL)) ?? false
+        }
+        .sheet(isPresented: $showLocalPaywall) {
+            PaywallView()
+                .environmentObject(appState)
+        }
+        .onChange(of: appState.showPaywall) { _, shown in
+            // If a child view inside this settings sheet requests the paywall, present it here
+            // instead of silently failing on the already-presenting root TabView.
+            if shown {
+                appState.showPaywall = false
+                showLocalPaywall = true
+            }
+        }
+        .sheet(isPresented: $showAddAccountSheet) {
+            ServerView(compact: true)
+                .environmentObject(appState)
+                .fittedSheet()
+                .onAppear { appState.isAddingAccount = true }
+                .onDisappear { appState.isAddingAccount = false }
+        }
+        .sheet(isPresented: $showQuickConnect) {
+            QuickConnectView(asSheet: true)
+                .environmentObject(appState)
+                .fittedSheet()
+        }
+        .onChange(of: appState.savedAccounts.count) { _, _ in
+            if showAddAccountSheet { showAddAccountSheet = false }
+        }
+        .onChange(of: appState.closeAddAccountSheet) { _, close in
+            if close {
+                showAddAccountSheet = false
+                appState.closeAddAccountSheet = false
+            }
+        }
+        .alert(loc("Quick Connect"), isPresented: $showQuickConnectOff) {
+            Button(loc("OK"), role: .cancel) {}
+        } message: {
+            Text(loc("Quick Connect is turned off on this server."))
+        }
+        .alert(String(localized: "Sign Out", bundle: AppState.currentBundle), isPresented: $showLogoutAlert) {
+            Button(String(localized: "Sign Out", bundle: AppState.currentBundle), role: .destructive) {
+                dismiss()
+                appState.logout()
+            }
+            Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
+        } message: {
+            Text(String(format: String(localized: "Sign out of %@?", bundle: AppState.currentBundle), appState.username))
+        }
+    }
+
+    private func sidebarBadge(_ icon: String, muted: Bool = false) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 26, height: 26)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+                if muted { shape.fill(Color.white.opacity(0.16)) } else { shape.fill(JGColor.brandGradient) }
+            }
+    }
+
+    private func sidebarRow(_ pane: IPadSettingsPane, title: String.LocalizationValue, icon: String, muted: Bool = false) -> some View {
+        Label {
+            Text(loc(title))
+                .foregroundStyle(.primary)
+        } icon: {
+            sidebarBadge(icon, muted: muted)
+        }
+        .tag(pane)
     }
 }
 

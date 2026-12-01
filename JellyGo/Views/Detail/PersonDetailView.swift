@@ -18,6 +18,8 @@ struct PersonDetailView: View {
                         .padding(.top, 24)
                         .padding(.bottom, 60)
                 }
+                .frame(maxWidth: 820)
+                .frame(maxWidth: .infinity)
             }
             .ambientPage()
             .navigationBarTitleDisplayMode(.inline)
@@ -230,7 +232,7 @@ struct PersonDetailView: View {
 
 // MARK: - Flow Layout (wrapping horizontal chips)
 
-private struct FlowLayout: Layout {
+struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

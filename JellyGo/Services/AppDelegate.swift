@@ -3,7 +3,8 @@ import AVFoundation
 import MobileVLCKit
 
 class AppDelegate: NSObject, UIApplicationDelegate {
-    static var orientationLock: UIInterfaceOrientationMask = .portrait
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    static var orientationLock: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait
 
     func application(
         _ application: UIApplication,
@@ -35,7 +36,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        AppDelegate.orientationLock
+        Self.isPad ? .all : AppDelegate.orientationLock
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {

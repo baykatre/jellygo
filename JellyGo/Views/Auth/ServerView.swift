@@ -247,12 +247,15 @@ struct ServerView: View {
                     if showLogin {
                         Spacer()
                         loginContent
+                            .frame(maxWidth: 480)
                         Spacer()
                     } else {
-                        Spacer().frame(height: 200)
+                        Spacer().frame(height: geo.size.width >= 600 ? 120 : 200)
                         serverContent
+                            .frame(maxWidth: 480)
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, showLogin ? 0 : geo.safeAreaInsets.bottom)
                 .frame(height: showLogin ? screenH : nil)
                 .background(
