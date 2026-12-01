@@ -147,6 +147,13 @@ final class AppState: ObservableObject {
     @Published var closeAddAccountSheet: Bool = false  // set true to dismiss the sheet from anywhere
 
     // MARK: Playback
+    /// KSPlayer only: send everything AVPlayer can play to AVPlayer (MKV/TS remuxed by the
+    /// server). Off = MKV/TS H.264/HEVC direct-play in FFmpeg; only AV1 and Dolby Vision go to
+    /// AVPlayer. See `KSEngine.codecProfiles`.
+    @Published var preferAVPlayer: Bool = UserDefaults.standard.object(forKey: "jellygo.preferAVPlayer") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(preferAVPlayer, forKey: "jellygo.preferAVPlayer") }
+    }
+
     @Published var playerEngine: PlayerEngine = PlayerEngine(
         rawValue: UserDefaults.standard.string(forKey: "jellygo.playerEngine") ?? ""
     ) ?? .ksplayer {

@@ -24,6 +24,10 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
     /// The player KSPlayer was told to try first for the current stream (AVPlayer for files
     /// it can open). If playback ends up on KSMEPlayer instead, KSPlayer fell back.
     private var firstPlayerIsAVPlayer = false
+    /// The HLS master playlist's PQ variant carries Dolby Vision (SUPPLEMENTAL-CODECS dvh1/dav1).
+    /// AVPlayer reports such a stream as plain HDR10; this tells the stats it is DV.
+    private var hlsPQVariantIsDolbyVision = false
+    private var hlsPlaylistTask: Task<Void, Never>?
     /// Last route reported to the delegate.
     private var route = EngineRouteInfo(engine: "KSPlayer")
     private var liveURL: URL?
@@ -101,6 +105,7 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
             let avPlayerCannotOpen: Set<String> = ["mkv", "webm", "avi", "wmv", "asf", "flv", "ogg", "ogm", "ogv", "rm", "rmvb", "divx", "vob"]
             let skipAVPlayer = container.split(separator: ",").contains { avPlayerCannotOpen.contains(String($0)) }
                 || options["avPlayerCannotPlay"] as? Bool == true
+                || Self.isMatroskaFile(url)
             KSOptions.firstPlayerType = skipAVPlayer ? KSMEPlayer.self : KSAVPlayer.self
             KSOptions.secondPlayerType = KSMEPlayer.self
             firstPlayerIsAVPlayer = !skipAVPlayer
@@ -122,6 +127,15 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         shouldDisableSubs = options["disableSubs"] as? Bool ?? false
         currentOptions = ksOptions
         reportRoute(EngineRouteInfo(engine: "KSPlayer"))
+        hlsPlaylistTask?.cancel()
+        hlsPQVariantIsDolbyVision = false
+        if url.path.lowercased().hasSuffix(".m3u8"), !isLiveTV {
+            hlsPlaylistTask = Task { [weak self] in
+                let isDV = await Self.masterPlaylistHasDolbyVisionPQ(url)
+                guard !Task.isCancelled else { return }
+                self?.hlsPQVariantIsDolbyVision = isDV
+            }
+        }
 
         let layer = KSPlayerLayer(url: url, options: ksOptions, delegate: self)
         self.playerLayer = layer
@@ -512,7 +526,9 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
 
     // MARK: - Capabilities
 
-    var needsDoviTranscode: Bool { true }  // DOVI RPU tone mapping not implemented
+    /// AVPlayer renders every Dolby Vision profile (5 included) natively, and `codecProfiles`
+    /// keeps DV away from FFmpeg, so DV is copied to AVPlayer instead of re-encoded.
+    var needsDoviTranscode: Bool { false }
     /// KSMEPlayer opens directly at `startPlayTime`; KSAVPlayer ignores it and needs a seek.
     var needsManualResumeSeek: Bool {
         !(playerLayer?.player is KSMEPlayer && (currentOptions?.startPlayTime ?? 0) > 0)
@@ -526,18 +542,90 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
     /// AVPlayer opens MP4/MOV and decodes H.264/HEVC/AV1 in hardware. KSPlayer's FFmpeg opens
     /// everything else and hands H.264/HEVC/VP9 to VideoToolbox, but not AV1 (libdav1d,
     /// CPU) — so AV1 in MKV is remuxed by the server to fMP4 for AVPlayer instead.
+    /// Which player gets what, chosen by Settings → "Prefer Apple Player" (`preferAVPlayer`).
+    ///
+    /// On (default, chosen 2026-12-02): whatever AVPlayer can play goes to it — directly for
+    /// MP4/MOV, and for other containers (MKV, TS...) through a server remux (video copied into
+    /// fMP4 HLS). FFmpeg only direct-plays what AVPlayer cannot decode: VP9, MPEG-2, VC-1,
+    /// MPEG-4 Part 2 (Xvid/DivX) and 10-bit H.264. Lower CPU in the app (part of it is only
+    /// moved into iOS media daemons, which the in-app CPU figure does not count), native
+    /// HDR10+/Dolby Vision; costs a server remux per play, slower seeking, DTS/TrueHD → AAC and
+    /// one audio track per stream.
+    ///
+    /// Off: MKV/TS H.264/HEVC direct-play in FFmpeg (VideoToolbox hardware decode, all audio
+    /// kept, no server work, instant seeking). Only what FFmpeg cannot do well goes to AVPlayer:
+    /// AV1 (FFmpeg decodes it on the CPU) and Dolby Vision (FFmpeg shows only the base layer).
+    ///
+    /// Either way AVPlayer refuses HEVC with the hev1/dvhe sample entry, so such MP4/MOV files
+    /// are remuxed (the server writes an Apple tag) when they must reach AVPlayer.
+    /// Live TV, "Direct" quality and downloaded MKV files always use FFmpeg; they never ask the server.
+    private var preferAVPlayer: Bool { AppState.shared?.preferAVPlayer ?? true }
+
+    private static let ffmpegContainers = "mkv,webm,ts,m2ts,mpegts,avi"
+
+    var codecProfiles: [[String: Any]] {
+        let hev1Refused: [[String: Any]] = [
+            ["Condition": "NotEquals", "Property": "VideoCodecTag", "Value": "hev1", "IsRequired": false],
+            ["Condition": "NotEquals", "Property": "VideoCodecTag", "Value": "dvhe", "IsRequired": false],
+        ]
+        if preferAVPlayer {
+            return [
+                // H.264 in FFmpeg's containers only when AVPlayer cannot decode it (10-bit, Hi10P).
+                [
+                    "Type": "Video",
+                    "Codec": "h264",
+                    "Container": Self.ffmpegContainers,
+                    "Conditions": [
+                        ["Condition": "GreaterThanEqual", "Property": "VideoBitDepth", "Value": "10", "IsRequired": false],
+                    ],
+                ],
+                ["Type": "Video", "Codec": "hevc", "Container": "mp4,m4v,mov", "Conditions": hev1Refused],
+            ]
+        }
+        return [
+            // HEVC in FFmpeg's containers only without Dolby Vision; DV goes to AVPlayer.
+            [
+                "Type": "Video",
+                "Codec": "hevc",
+                "Container": Self.ffmpegContainers,
+                "Conditions": [
+                    ["Condition": "EqualsAny", "Property": "VideoRangeType",
+                     "Value": "SDR|HDR10|HLG|HDR10Plus|Unknown", "IsRequired": false],
+                ],
+            ],
+            // DV in MP4/MOV must reach AVPlayer, so hev1/dvhe DV is remuxed; other hev1 files
+            // direct-play in FFmpeg (the engine skips AVPlayer for them).
+            [
+                "Type": "Video",
+                "Codec": "hevc",
+                "Container": "mp4,m4v,mov",
+                "ApplyConditions": [
+                    ["Condition": "EqualsAny", "Property": "VideoRangeType",
+                     "Value": JellyfinMediaRequestBuilder.dolbyVisionRangeTypes, "IsRequired": false],
+                ],
+                "Conditions": hev1Refused,
+            ],
+        ]
+    }
+
     var directPlayProfiles: [[String: String]] {
-        [
+        var ffmpegCodecs = ["h264", "mpeg2video", "vc1", "mpeg4", "msmpeg4v3"]
+        if !preferAVPlayer, DeviceDecodeCapabilities.hevc { ffmpegCodecs.insert("hevc", at: 1) }
+        if DeviceDecodeCapabilities.vp9 { ffmpegCodecs.append("vp9") }
+        return [
+            // AVPlayer: decodes H.264/HEVC (and AV1 on A17 Pro/M3+) in hardware.
             [
                 "Container": "mp4,m4v,mov",
                 "Type": "Video",
                 "VideoCodec": JellyfinMediaRequestBuilder.hardwareVideoCodecs(av1: true, vp9: false),
                 "AudioCodec": JellyfinMediaRequestBuilder.avPlayerAudioCodecs,
             ],
+            // FFmpeg: H.264/HEVC only when Apple Player is not preferred (10-bit H.264 always),
+            // plus codecs AVPlayer cannot play. Never AV1: FFmpeg decodes it on the CPU.
             [
-                "Container": "mkv,webm,ts,m2ts,mpegts",
+                "Container": Self.ffmpegContainers,
                 "Type": "Video",
-                "VideoCodec": JellyfinMediaRequestBuilder.hardwareVideoCodecs(av1: false, vp9: true),
+                "VideoCodec": ffmpegCodecs.joined(separator: ","),
                 "AudioCodec": JellyfinMediaRequestBuilder.ffmpegAudioCodecs,
             ],
         ]
@@ -643,17 +731,20 @@ extension KSEngine: KSPlayerLayerDelegate {
         stats.audioInfo = decodedAudioInfo(layer: layer)
         stats.bufferedSeconds = layer.player.playableTime
         if let info = layer.player.dynamicInfo {
-            // KSMEPlayer path — full stats from FFmpeg
-            stats.inputBitrateMbps = Double(info.videoBitrate + info.audioBitrate) / 1_000_000
+            // KSMEPlayer path — full stats from FFmpeg. videoBitrate/audioBitrate are measured
+            // from the demuxed packets, i.e. the stream's own bitrate (no network figure here).
+            stats.demuxBitrateMbps = Double(info.videoBitrate + info.audioBitrate) / 1_000_000
             stats.readBytes = Int(info.bytesRead)
             stats.droppedFrames = Int32(info.droppedVideoFrameCount)
             stats.fps = info.displayFPS
         } else if let avPlayer = (layer.player as? KSAVPlayer)?.player,
                   let event = avPlayer.currentItem?.accessLog()?.events.last {
-            // KSAVPlayer path — stats from AVPlayer accessLog
-            stats.inputBitrateMbps = event.observedBitrate / 1_000_000
+            // KSAVPlayer path — stats from AVPlayer accessLog. observedBitrate is the download
+            // speed (hundreds of Mbps while filling the buffer), not the stream's bitrate.
+            stats.inputBitrateMbps = max(0, event.observedBitrate) / 1_000_000
+            let media = max(0, event.averageVideoBitrate) + max(0, event.averageAudioBitrate)
+            stats.demuxBitrateMbps = (media > 0 ? media : max(0, event.indicatedBitrate)) / 1_000_000
             stats.readBytes = Int(event.numberOfBytesTransferred)
-            stats.fps = event.indicatedBitrate > 0 ? 0 : 0  // no FPS from accessLog
         }
         delegate?.engineStatsUpdated(stats)
     }
@@ -720,13 +811,24 @@ extension KSEngine: KSPlayerLayerDelegate {
         let size = layer.player.naturalSize
         let resolution = size.width > 0 && size.height > 0
             ? "\(Int(size.width))×\(Int(size.height))" : ""
-        let range: String
+        var range: String
         switch track.dynamicRange {
         case .sdr?: range = "SDR"
         case .hdr10?: range = "HDR10"
         case .hlg?: range = "HLG"
         case .dolbyVision?: range = "DOVI"
         default: range = ""
+        }
+        // AVPlayer reports DV profile 8 as its HDR10 base. Over HLS it picked the PQ variant,
+        // which the master playlist marks as Dolby Vision: AVPlayer renders the DV layer.
+        if layer.player is KSAVPlayer, range == "HDR10", hlsPQVariantIsDolbyVision {
+            range = "DOVI"
+        }
+        // Files: the DV configuration box in the sample description.
+        if layer.player is KSAVPlayer, range != "DOVI", let desc = track.formatDescription,
+           let atoms = CMFormatDescriptionGetExtension(desc, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any],
+           atoms.keys.contains(where: { ["dvcC", "dvvC", "dvwC"].contains($0) }) {
+            range = "DOVI"
         }
         return EngineVideoInfo(codec: codec, resolution: resolution,
                                bitDepth: track.bitDepth > 0 ? "\(track.bitDepth)-bit" : "", range: range)
@@ -738,6 +840,26 @@ extension KSEngine: KSPlayerLayerDelegate {
         guard newRoute != route else { return }
         route = newRoute
         delegate?.engineRouteUpdated(newRoute)
+    }
+
+    /// Downloads are all saved as `{id}.mp4`, even an original-quality MKV, so the extension
+    /// cannot be trusted. Matroska/WebM files start with the EBML magic 1A 45 DF A3.
+    private static func isMatroskaFile(_ url: URL) -> Bool {
+        guard url.isFileURL, let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 4)) ?? Data()
+        return head == Data([0x1A, 0x45, 0xDF, 0xA3])
+    }
+
+    /// Reads an HLS master playlist and says whether its PQ variant is Dolby Vision. Jellyfin
+    /// writes DV profile 8 as `VIDEO-RANGE=PQ … SUPPLEMENTAL-CODECS="dvh1.08.06/db1p"`.
+    private static func masterPlaylistHasDolbyVisionPQ(_ url: URL) async -> Bool {
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        return text.split(separator: "\n").contains { line in
+            line.hasPrefix("#EXT-X-STREAM-INF") && line.contains("VIDEO-RANGE=PQ")
+                && (line.contains("dvh1") || line.contains("dvhe") || line.contains("dav1"))
+        }
     }
 
     /// Video decoders FFmpeg 6.1 in KSPlayer's FFmpegKit can hand to VideoToolbox
@@ -803,7 +925,7 @@ extension KSEngine: KSPlayerLayerDelegate {
         stats.audioInfo = decodedAudioInfo(layer: layer)
         stats.bufferedSeconds = layer.player.playableTime
         if let info = layer.player.dynamicInfo {
-            stats.inputBitrateMbps = Double(info.videoBitrate + info.audioBitrate) / 1_000_000
+            stats.demuxBitrateMbps = Double(info.videoBitrate + info.audioBitrate) / 1_000_000
             stats.readBytes = Int(info.bytesRead)
             stats.droppedFrames = Int32(info.droppedVideoFrameCount)
             stats.fps = info.displayFPS
@@ -994,6 +1116,7 @@ final class KSEngine: NSObject, PlayerEngineBackend {
 
     var needsDoviTranscode: Bool { true }  // DOVI RPU tone mapping not implemented
     var needsManualResumeSeek: Bool { true }
+    var codecProfiles: [[String: Any]] { JellyfinMediaRequestBuilder.noDolbyVisionCodecProfiles }
     var resumeSeekTimeoutMs: Int { 5000 }
     var resumeSeekSettleDelay: TimeInterval { 0 }
     var reportsTranscodeTimeRelative: Bool { true }

@@ -480,4 +480,10 @@
 "ORIGINAL FILE" = "ОРИГІНАЛЬНИЙ ФАЙЛ";
 "Video copied" = "Відео копіюється";
 "Audio converted" = "Звук перетворюється";
-"DIRECT STREAM" = "ПРЯМА ТРАНСЛЯЦІЯ";
+"DIRECT STREAM" = "ПРЯМИЙ ПОТІК";
+"Fit" = "За розміром";
+"No Audio" = "Без звуку";
+"No Subtitles" = "Без субтитрів";
+"≈ %.1f GB/h" = "≈ %.1f ГБ/год";
+"Prefer Apple Player" = "Віддавати перевагу плеєру Apple";
+"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, native Dolby Vision and HDR10+, but slower seeking and DTS/TrueHD audio becomes AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "Увімк.: усе, що може відтворити плеєр Apple, передається йому; сервер перепаковує файли MKV без перекодування відео. Менше навантаження на процесор у застосунку, нативні Dolby Vision і HDR10+, але перемотування повільніше, а звук DTS/TrueHD перетворюється на AAC. Вимк.: файли MKV відтворюються напряму, з усіма звуковими доріжками та миттєвим перемотуванням.";

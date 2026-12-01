@@ -165,6 +165,10 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     /// Audio codec of the source file ("DTS"); compared with the decoded audio to tell
     /// whether a server stream converts the sound.
     @Published var statsSourceAudioCodec: String = ""
+    /// Bitrate of the source file (video + audio), from PlaybackInfo.
+    var statsSourceBitrateMbps: Double = 0
+    /// Bit depth of the source video ("10-bit"), from PlaybackInfo.
+    var statsSourceBitDepth: String = ""
     @Published var statsIsManualQuality: Bool = false
     var statsReadBytes: Int { get { live.statsReadBytes } set { live.statsReadBytes = newValue } }
     var statsDisplayedPictures: Int32 { get { live.statsDisplayedPictures } set { live.statsDisplayedPictures = newValue } }
@@ -331,11 +335,19 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             if !video.resolution.isEmpty && statsVideoResolution != video.resolution {
                 statsVideoResolution = video.resolution
             }
-            if statsVideoBitDepth != video.bitDepth { statsVideoBitDepth = video.bitDepth }
+            // A copied stream has the source's bit depth; AVPlayer's track reports 8-bit for
+            // 10-bit HEVC, so trust PlaybackInfo unless the server re-encoded the video.
+            let bitDepth = statsPlayMethod != .transcode && !statsSourceBitDepth.isEmpty
+                ? statsSourceBitDepth : video.bitDepth
+            if statsVideoBitDepth != bitDepth { statsVideoBitDepth = bitDepth }
             if statsVideoRange != video.range { statsVideoRange = video.range }
         }
         if abs(statsBitrateMbps - stats.inputBitrateMbps) > 0.01 { statsBitrateMbps = stats.inputBitrateMbps }
-        if abs(statsDemuxBitrateMbps - stats.demuxBitrateMbps) > 0.01 { statsDemuxBitrateMbps = stats.demuxBitrateMbps }
+        // The stream's bitrate; until the engine measures it, use the file's own bitrate for
+        // streams the server does not re-encode.
+        let mediaMbps = stats.demuxBitrateMbps > 0 ? stats.demuxBitrateMbps
+            : (statsPlayMethod == .transcode ? 0 : statsSourceBitrateMbps)
+        if abs(statsDemuxBitrateMbps - mediaMbps) > 0.01 { statsDemuxBitrateMbps = mediaMbps }
         if statsReadBytes != stats.readBytes { statsReadBytes = stats.readBytes }
         if statsDroppedFrames != stats.droppedFrames { statsDroppedFrames = stats.droppedFrames }
         if statsDecodedFrames != stats.decodedFrames { statsDecodedFrames = stats.decodedFrames }
@@ -552,21 +564,19 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         transcodeOffsetMs = 0
         pendingCopyCheck = nil
 
-        // Check for pure Dolby Vision before direct play — VLC renders pink on DOVI.
-        // KSPlayer (FFmpeg) handles DOVI natively, so only force transcode for VLC.
+        // Pure Dolby Vision (profile 5) has no fallback layer: a raw file in FFmpeg or VLC shows
+        // wrong colours. VLC needs the server to re-encode it; KSPlayer lets the server copy it
+        // to AVPlayer, which renders DV. Either way it must go through PlaybackInfo, even in Direct.
         let doviRange = item.mediaStreams?.first(where: { $0.isVideo })?.videoRangeType
             ?? item.mediaSources?.first?.mediaStreams?.first(where: { $0.isVideo })?.videoRangeType
-        let doviNeedsTranscode = doviRange == "DOVI" && engine.needsDoviTranscode
-        if doviNeedsTranscode && selectedQuality.resolved.forceDirectPlay {
-            // Override to use PlaybackInfo with forceTranscode instead of direct play
-            // Fall through to PlaybackInfo path below
-        }
+        let pureDolbyVision = doviRange == "DOVI"
+        let doviNeedsTranscode = pureDolbyVision && engine.needsDoviTranscode
 
         let isLiveTV = item.isChannel
 
         // Direct mode: skip PlaybackInfo, stream the file as-is
         // Live TV always uses PlaybackInfo (needs AutoOpenLiveStream)
-        if selectedQuality.resolved.forceDirectPlay && !doviNeedsTranscode && !isLiveTV {
+        if selectedQuality.resolved.forceDirectPlay && !pureDolbyVision && !isLiveTV {
             usesServerAudioTracks = false
             guard let directURL = JellyfinAPI.shared.streamURL(
                 serverURL: appState.serverURL,
@@ -644,7 +654,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 forceTranscode: doviNeedsTranscode,
                 isLiveTV: isLiveTV,
                 videoCodecs: JellyfinMediaRequestBuilder.transcodingVideoCodecs(allowAV1: engine.allowsAV1Transcode),
-                directPlayProfiles: engine.directPlayProfiles
+                directPlayProfiles: engine.directPlayProfiles,
+                codecProfiles: engine.codecProfiles
             )
             self.playSessionId = info.playSessionId
             if isLiveTV {
@@ -807,6 +818,19 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             routeLog("server directPlay=\(source.supportsDirectPlay ?? false) directStream=\(source.supportsDirectStream ?? false) reasons=\(reasons) guess=\(method)")
             if let t = source.transcodingUrl { routeLog("transcodingUrl=\(JellyfinMediaRequestBuilder.masked(t))") }
             if let played = playedServerURL { routeLog("playedUrl=\(JellyfinMediaRequestBuilder.masked(played))") }
+            if isTranscoding {
+                // The master playlist's variant lines say what the server really sends
+                // (CODECS, VIDEO-RANGE, SUPPLEMENTAL-CODECS for Dolby Vision). URI lines carry
+                // the token and are not logged.
+                let playlistURL = url
+                Task.detached {
+                    guard let (data, _) = try? await URLSession.shared.data(from: playlistURL),
+                          let text = String(data: data, encoding: .utf8) else { return }
+                    for line in text.split(separator: "\n") where line.hasPrefix("#EXT-X-STREAM-INF") {
+                        await MainActor.run { routeLog("playlist \(line)") }
+                    }
+                }
+            }
 #endif
             // Remux copies the video, so the source's video metadata is what gets decoded.
             let videoReencoded = method == .transcode
@@ -833,6 +857,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 self.statsPlayMethod = method
                 self.statsTranscodeReasons = reasons
                 self.statsSourceAudioCodec = audioStream?.codec?.uppercased() ?? ""
+                self.statsSourceBitrateMbps = Double((videoStream?.bitRate ?? 0) + (audioStream?.bitRate ?? 0)) / 1_000_000
+                self.statsSourceBitDepth = vBitDepth
                 self.statsIsManualQuality = isManual
             }
 

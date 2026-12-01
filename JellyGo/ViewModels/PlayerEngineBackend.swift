@@ -106,6 +106,9 @@ protocol PlayerEngineBackend: AnyObject {
     /// on this device. Anything else goes through the server (remux or transcode) instead
     /// of being decoded on the CPU.
     var directPlayProfiles: [[String: String]] { get }
+
+    /// Jellyfin CodecProfiles: extra conditions per codec/container (Dolby Vision routing).
+    var codecProfiles: [[String: Any]] { get }
 }
 
 // MARK: - Player Engine Delegate
@@ -133,7 +136,9 @@ struct EngineStats {
     /// Audio actually being decoded, e.g. "AAC 2.0" (empty when unknown). For transcodes this
     /// differs from the source file's track that PlaybackInfo describes.
     var audioInfo: String = ""
+    /// Network throughput: how fast bytes arrive (can far exceed the stream while buffering).
     var inputBitrateMbps: Double = 0
+    /// The stream's own bitrate: what the video + audio being played actually use.
     var demuxBitrateMbps: Double = 0
     var readBytes: Int = 0
     var decodedFrames: Int32 = 0

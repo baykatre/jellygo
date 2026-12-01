@@ -352,7 +352,10 @@ final class DownloadManager: NSObject, ObservableObject {
               !isQueued(item.id), !isPaused(item.id) else { return }
 
         let isDirect = qualityLabel == "Direct"
-        let isTranscoding = !isDirect
+        // An AV1 remux is produced by the server on the fly like a transcode: no Content-Length,
+        // no byte-range resume, and it counts against the concurrent-transcode limit.
+        let isAV1Remux = isDirect && Self.needsAV1Remux(item)
+        let isTranscoding = !isDirect || isAV1Remux
         let fileName = "\(item.id).mp4"
         let meta = DownloadedItem(
             id: item.id, name: item.name, type: item.type,
@@ -372,6 +375,8 @@ final class DownloadManager: NSObject, ObservableObject {
         let estimatedBytes: Int64
         if isTranscoding, let ticks = item.runTimeTicks, let bitrate = bitrateForLabel(qualityLabel) {
             estimatedBytes = Int64(Double(ticks) / 10_000_000 * Double(bitrate) / 8)
+        } else if isAV1Remux, let size = item.mediaSources?.first?.size {
+            estimatedBytes = size   // video copied: about the source file's size
         } else {
             estimatedBytes = 0
         }
@@ -508,6 +513,9 @@ final class DownloadManager: NSObject, ObservableObject {
         if paused.isTranscoding, let ticks = paused.meta.runTimeTicks,
            let bitrate = bitrateForLabel(paused.meta.quality) {
             estimatedBytes = Int64(Double(ticks) / 10_000_000 * Double(bitrate) / 8)
+        } else if paused.isTranscoding, paused.isDirect,
+                  let size = Self.loadItemDetails(itemId: paused.id)?.mediaSources?.first?.size {
+            estimatedBytes = size   // AV1 remux: about the source file's size
         } else {
             estimatedBytes = 0
         }
@@ -538,7 +546,8 @@ final class DownloadManager: NSObject, ObservableObject {
 
     private func rebuildURL(meta: DownloadedItem, serverURL: String, token: String) -> URL? {
         if meta.quality == "Direct" {
-            return Self.directURL(itemId: meta.id, serverURL: serverURL, token: token)
+            return Self.directURL(itemId: meta.id, item: Self.loadItemDetails(itemId: meta.id),
+                                  serverURL: serverURL, token: token)
         } else if let bitrate = bitrateForLabel(meta.quality) {
             return Self.transcodedURL(itemId: meta.id, serverURL: serverURL,
                                       token: token, maxBitrate: bitrate)
@@ -853,11 +862,51 @@ final class DownloadManager: NSObject, ObservableObject {
     // URL loading system may manage itself. Keeping the token in the URL also lets
     // `resumeDownload` detect and refresh stale credentials from `originalURLString`.
 
-    static func directURL(itemId: String, serverURL: String, token: String) -> URL? {
-        JellyfinMediaRequestBuilder.mediaURL(
+    /// Original-quality download. AV1 in MKV/WebM is fetched remuxed to MP4 (see `needsAV1Remux`).
+    static func directURL(itemId: String, item: JellyfinItem? = nil, serverURL: String, token: String) -> URL? {
+        if let item, needsAV1Remux(item) {
+            return av1RemuxURL(item: item, serverURL: serverURL, token: token)
+        }
+        return JellyfinMediaRequestBuilder.mediaURL(
             serverURL: serverURL, path: "Videos/\(itemId)/stream",
             queryItems: [URLQueryItem(name: "static", value: "true")],
             token: token)
+    }
+
+    /// A downloaded file plays without the server, so it cannot be remuxed on the fly. AV1 in
+    /// MKV would go to KSPlayer's FFmpeg, which decodes AV1 on the CPU (libdav1d, ~300% for 4K60).
+    /// When this device decodes AV1 in hardware, fetch it in MP4 instead: same AV1 video (copied,
+    /// same size), played by AVPlayer in hardware. VLC has no AV1 hardware path either way.
+    static func needsAV1Remux(_ item: JellyfinItem) -> Bool {
+        guard AppState.shared?.playerEngine != .vlc, DeviceDecodeCapabilities.av1 else { return false }
+        let source = item.mediaSources?.first
+        let video = (source?.mediaStreams ?? item.mediaStreams)?.first(where: \.isVideo)
+        guard DeviceDecodeCapabilities.normalized(video?.codec ?? "") == "av1" else { return false }
+        let containers = (source?.container ?? "").lowercased().split(separator: ",").map(String.init)
+        return !containers.contains { ["mp4", "m4v", "mov"].contains($0) }
+    }
+
+    /// Progressive MP4 with the video copied. The default audio track is copied when AVPlayer
+    /// plays it, otherwise (DTS, TrueHD...) converted to 5.1 AAC.
+    private static func av1RemuxURL(item: JellyfinItem, serverURL: String, token: String) -> URL? {
+        let source = item.mediaSources?.first
+        let streams = source?.mediaStreams ?? item.mediaStreams ?? []
+        let audio = streams.first { $0.isAudio && $0.isDefault == true } ?? streams.first(where: \.isAudio)
+        let copyAudio = ["aac", "ac3", "eac3", "mp3", "alac"].contains(audio?.codec?.lowercased() ?? "")
+        var items = [
+            URLQueryItem(name: "Container", value: "mp4"),
+            URLQueryItem(name: "VideoCodec", value: "copy"),
+            URLQueryItem(name: "AudioCodec", value: copyAudio ? "copy" : "aac"),
+            URLQueryItem(name: "Static", value: "false"),
+        ]
+        if !copyAudio {
+            items.append(URLQueryItem(name: "AudioBitrate", value: "640000"))
+            items.append(URLQueryItem(name: "MaxAudioChannels", value: "6"))
+        }
+        if let id = source?.id { items.append(URLQueryItem(name: "MediaSourceId", value: id)) }
+        if let index = audio?.index { items.append(URLQueryItem(name: "AudioStreamIndex", value: "\(index)")) }
+        return JellyfinMediaRequestBuilder.mediaURL(
+            serverURL: serverURL, path: "Videos/\(item.id)/stream.mp4", queryItems: items, token: token)
     }
 
     /// Subtitle file URL **without** a token. Both callers fetch it with URLSession and

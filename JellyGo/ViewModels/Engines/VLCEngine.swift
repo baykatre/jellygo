@@ -368,6 +368,9 @@ final class VLCEngine: PlayerEngineBackend {
     var handlesBrightnessBoost: Bool { true }
     var needsContainerRemux: Bool { false }
 
+    /// VLC renders DV with a wrong (pink/green) picture: pure DV is re-encoded by the server.
+    var codecProfiles: [[String: Any]] { JellyfinMediaRequestBuilder.noDolbyVisionCodecProfiles }
+
     /// VLC opens every container; its VideoToolbox decoder covers H.264 and HEVC only
     /// (AV1 goes to dav1d on the CPU, VP9 to avcodec).
     var directPlayProfiles: [[String: String]] {

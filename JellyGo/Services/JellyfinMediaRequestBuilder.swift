@@ -32,6 +32,19 @@ nonisolated enum JellyfinMediaRequestBuilder {
     /// Default for the KSPlayer engine (AVPlayer/VideoToolbox decode AV1 in hardware).
     static var preferredTranscodingVideoCodecs: String { transcodingVideoCodecs(allowAV1: true) }
 
+    /// Jellyfin VideoRangeType values that carry Dolby Vision.
+    static let dolbyVisionRangeTypes = "DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|DOVIInvalid"
+
+    /// Engines that cannot render Dolby Vision: pure DV (profile 5, no fallback layer) must not
+    /// reach them, so the server re-encodes it. DV with an HDR10/HLG/SDR base layer plays as that.
+    static let noDolbyVisionCodecProfiles: [[String: Any]] = [[
+        "Type": "Video",
+        "Codec": "hevc",
+        "Conditions": [
+            ["Condition": "NotEquals", "Property": "VideoRangeType", "Value": "DOVI", "IsRequired": true],
+        ],
+    ]]
+
     /// Subtitle profiles when JellyGo renders subtitles itself: every format may stay inside the
     /// file, text formats may also be fetched as a side file. Nothing is burned into the video.
     static let selfRenderedSubtitleProfiles: [[String: String]] = {

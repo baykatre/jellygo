@@ -363,7 +363,7 @@ final class JellyfinAPI {
 
     // MARK: - Playback
 
-    func getPlaybackInfo(serverURL: String, itemId: String, userId: String, token: String, startTimeTicks: Int64 = 0, maxBitrate: Int? = nil, externalSubtitles: Bool = false, audioStreamIndex: Int? = nil, mediaSourceId: String? = nil, forceTranscode: Bool = false, isLiveTV: Bool = false, videoCodecs: String = JellyfinMediaRequestBuilder.preferredTranscodingVideoCodecs, directPlayProfiles: [[String: String]]) async throws -> JellyfinPlaybackInfo {
+    func getPlaybackInfo(serverURL: String, itemId: String, userId: String, token: String, startTimeTicks: Int64 = 0, maxBitrate: Int? = nil, externalSubtitles: Bool = false, audioStreamIndex: Int? = nil, mediaSourceId: String? = nil, forceTranscode: Bool = false, isLiveTV: Bool = false, videoCodecs: String = JellyfinMediaRequestBuilder.preferredTranscodingVideoCodecs, directPlayProfiles: [[String: String]], codecProfiles: [[String: Any]]) async throws -> JellyfinPlaybackInfo {
         guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
         var queryItems: [URLQueryItem] = [URLQueryItem(name: "UserId", value: userId)]
         if startTimeTicks > 0 {
@@ -420,20 +420,7 @@ final class JellyfinAPI {
                         "MaxAudioChannels": "6"
                     ]
                 ],
-                "CodecProfiles": [
-                    [
-                        "Type": "Video",
-                        "Codec": "hevc",
-                        "Conditions": [
-                            [
-                                "Condition": "NotEquals",
-                                "Property": "VideoRangeType",
-                                "Value": "DOVI",
-                                "IsRequired": true
-                            ]
-                        ]
-                    ]
-                ],
+                "CodecProfiles": codecProfiles,
                 "SubtitleProfiles": externalSubtitles
                     // JellyGo draws subtitles itself (fetched separately). An empty list made Jellyfin
                     // refuse direct play whenever a file had a default subtitle ("SubtitleCodecNot-

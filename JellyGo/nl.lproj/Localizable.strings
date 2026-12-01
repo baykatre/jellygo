@@ -481,3 +481,9 @@
 "Video copied" = "Video gekopieerd";
 "Audio converted" = "Audio geconverteerd";
 "DIRECT STREAM" = "DIRECTE STREAM";
+"Fit" = "Passend";
+"No Audio" = "Geen audio";
+"No Subtitles" = "Geen ondertitels";
+"≈ %.1f GB/h" = "≈ %.1f GB/u";
+"Prefer Apple Player" = "Apple-speler verkiezen";
+"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, native Dolby Vision and HDR10+, but slower seeking and DTS/TrueHD audio becomes AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "Aan: alles wat de speler van Apple kan afspelen gaat naar die speler; de server verpakt MKV-bestanden opnieuw zonder de video te hercoderen. Minder CPU in de app, native Dolby Vision en HDR10+, maar trager spoelen en DTS/TrueHD-audio wordt AAC. Uit: MKV-bestanden spelen direct af, met alle audiosporen en direct spoelen.";

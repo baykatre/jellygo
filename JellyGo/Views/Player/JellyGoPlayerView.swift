@@ -1298,10 +1298,12 @@ struct JellyGoPlayerView: View {
                     )
                     Circle().fill(quality.color).frame(width: 6, height: 6)
                     Text(quality.label).foregroundStyle(quality.color)
-                    if vm.statsBitrateMbps > 0 {
-                        Text(String(format: "%.1f Mbps", locale: appState.currentLocale, vm.statsBitrateMbps))
+                    // The stream's own bitrate (and data per hour); download speed is not shown,
+                    // it spikes far above the stream while the buffer fills.
+                    if vm.statsDemuxBitrateMbps > 0 {
+                        Text(String(format: "%.1f Mbps", locale: appState.currentLocale, vm.statsDemuxBitrateMbps))
                         Text(String(format: String(localized: "≈ %.1f GB/h", bundle: Self.bundle),
-                                    locale: appState.currentLocale, vm.statsBitrateMbps * 0.45))
+                                    locale: appState.currentLocale, vm.statsDemuxBitrateMbps * 0.45))
                             .foregroundStyle(.white.opacity(0.6))
                     }
                 }
@@ -1354,14 +1356,16 @@ struct JellyGoPlayerView: View {
     private static func networkQuality(inputBitrate: Double, demuxBitrate: Double, dropped: Int32, decoded: Int32) -> (label: String, color: Color) {
         let b = AppState.currentBundle
         // No data flowing yet
-        if inputBitrate == 0 && decoded == 0 {
+        if inputBitrate == 0 && demuxBitrate == 0 && decoded == 0 {
             return (String(localized: "Connecting", bundle: b), JGColor.warning)
         }
-        // Can't analyze quality without decoded frame count — just show bitrate is flowing
+        // No decoded frame count (AVPlayer): judge by its measured download speed against the
+        // stream's bitrate — slower than the stream means it will stall.
         if decoded == 0 {
-            return (inputBitrate > 0
-                ? (String(format: "%.1f Mbps", inputBitrate), JGColor.success)
-                : (String(localized: "Buffering", bundle: b), JGColor.warning))
+            if demuxBitrate > 0 && inputBitrate > 0 && inputBitrate < demuxBitrate {
+                return (String(localized: "Slow", bundle: b), JGColor.warning)
+            }
+            return (String(localized: "Good", bundle: b), JGColor.success)
         }
         // Full analysis available (VLC / KSMEPlayer)
         let dropRate = decoded > 100 ? Double(dropped) / Double(decoded) : 0
@@ -2455,19 +2459,18 @@ private struct JGAudioTrack: Identifiable, Equatable {
 
 /// Simulates VLC-style gamma correction using contrast + brightness combination.
 /// Pure `.brightness()` washes out highlights. This preserves dark tones while lifting midtones.
+/// The effects are always applied (neutral at 100%) so the video surface keeps its identity.
+/// An `if boost > 1 { content.contrast… } else { content }` switch re-created the player's
+/// UIViewRepresentable every time the brightness crossed 100%, which blinked the picture.
 private struct GammaBoostModifier: ViewModifier {
     let boost: Float
 
     func body(content: Content) -> some View {
-        if boost > 1.001 {
-            let t = Double(boost - 1.0) / 0.5 // 0→1
-            content
-                .contrast(1.0 + t * 0.5)       // strong contrast lift to keep blacks punchy
-                .brightness(t * 0.35)           // noticeable brightness push
-                .saturation(1.0 - t * 0.15)     // slight desaturation to prevent color shift
-        } else {
-            content
-        }
+        let t = max(0, min(1, Double(boost - 1.0) / 0.5)) // 0 at 100%, 1 at 150%
+        content
+            .contrast(1.0 + t * 0.5)       // strong contrast lift to keep blacks punchy
+            .brightness(t * 0.35)           // noticeable brightness push
+            .saturation(1.0 - t * 0.15)     // slight desaturation to prevent color shift
     }
 }
 

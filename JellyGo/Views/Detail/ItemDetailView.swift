@@ -1301,7 +1301,7 @@ struct ItemDetailView: View {
 
     private func downloadURL(for item: JellyfinItem, quality: (label: String, bitrate: Int?), audioStreamIndex: Int? = nil) -> URL? {
         guard let bitrate = quality.bitrate else {
-            return DownloadManager.directURL(itemId: item.id, serverURL: appState.serverURL, token: appState.token)
+            return DownloadManager.directURL(itemId: item.id, item: item, serverURL: appState.serverURL, token: appState.token)
         }
         return DownloadManager.transcodedURL(itemId: item.id, serverURL: appState.serverURL, token: appState.token, maxBitrate: bitrate, audioStreamIndex: audioStreamIndex)
     }

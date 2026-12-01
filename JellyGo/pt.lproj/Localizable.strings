@@ -472,7 +472,7 @@
 "E%lld" = "E%lld";
 
 /* Playback route (stats HUD) */
-"Auto" = "Automática";
+"Auto" = "Automático";
 "Decoder" = "Decodificador";
 "Hardware" = "Hardware";
 "Software" = "Software";
@@ -481,3 +481,9 @@
 "Video copied" = "Vídeo copiado";
 "Audio converted" = "Áudio convertido";
 "DIRECT STREAM" = "TRANSMISSÃO DIRETA";
+"Fit" = "Ajustar";
+"No Audio" = "Sem áudio";
+"No Subtitles" = "Sem legendas";
+"≈ %.1f GB/h" = "≈ %.1f GB/h";
+"Prefer Apple Player" = "Preferir o player da Apple";
+"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, native Dolby Vision and HDR10+, but slower seeking and DTS/TrueHD audio becomes AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "Ativado: tudo o que o player da Apple consegue reproduzir vai para ele; o servidor reempacota arquivos MKV sem recodificar o vídeo. Menos CPU no app, Dolby Vision e HDR10+ nativos, mas o avanço é mais lento e o áudio DTS/TrueHD vira AAC. Desativado: arquivos MKV são reproduzidos diretamente, com todas as faixas de áudio e avanço instantâneo.";
