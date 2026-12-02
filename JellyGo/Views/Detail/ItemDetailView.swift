@@ -661,7 +661,7 @@ struct ItemDetailView: View {
         if !parts.isEmpty {
             FlowLayout(spacing: 6) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                    let isTech = ["4K", "FHD", "HD", "Dolby Vision", "HDR10+", "HDR10", "HLG", "HDR", "Atmos", "DD+", "DD", "DTS"].contains(part)
+                    let isTech = ["4K", "FHD", "HD", "HDR10", "HLG", "HDR", "TrueHD", "DD+", "DD", "DTS"].contains(part)
                     Text(part)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(isTech ? .white : .white.opacity(0.85))
@@ -831,15 +831,15 @@ struct ItemDetailView: View {
                 else if w >= 1280 { parts.append("HD") }
             }
             let rangeType = video.videoRangeType ?? video.videoRange ?? ""
-            if rangeType.contains("DOVI") { parts.append("Dolby Vision") }
-            else if rangeType.contains("HDR10Plus") { parts.append("HDR10+") }
+            // Formats with per-frame metadata share one badge.
+            if rangeType.contains("DOVI") || rangeType.contains("HDR10Plus") { parts.append("HDR") }
             else if rangeType.contains("HDR10") { parts.append("HDR10") }
             else if rangeType.contains("HLG") { parts.append("HLG") }
             else if rangeType == "HDR" { parts.append("HDR") }
         }
         if let audio = audioStream {
             let aCodec = (audio.codec ?? "").lowercased()
-            if aCodec.contains("truehd") || aCodec.contains("atmos") { parts.append("Atmos") }
+            if aCodec.contains("truehd") { parts.append("TrueHD") }
             else if aCodec.contains("eac3") { parts.append("DD+") }
             else if aCodec == "ac3" { parts.append("DD") }
             else if aCodec.contains("dts") { parts.append("DTS") }

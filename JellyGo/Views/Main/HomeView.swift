@@ -1641,7 +1641,7 @@ struct PlaybackSettingsView: View {
                     Toggle(String(localized: "Prefer Apple Player", bundle: AppState.currentBundle),
                            isOn: $appState.preferAVPlayer)
                 } footer: {
-                    Text(String(localized: "On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, native Dolby Vision and HDR10+, but slower seeking and DTS/TrueHD audio becomes AAC. Off: MKV files play directly, with all audio tracks and instant seeking.", bundle: AppState.currentBundle))
+                    Text(String(localized: "On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking.", bundle: AppState.currentBundle))
                 }
                 Section {
                     Picker(String(localized: "Ambient Light", bundle: AppState.currentBundle),

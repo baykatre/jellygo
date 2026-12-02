@@ -42,7 +42,7 @@ The default player engine with a hybrid architecture for optimal performance:
 - **Hybrid Playback:** Apple AVPlayer for native formats (MP4/TS/HLS) with automatic FFmpeg fallback for unsupported containers (MKV, WebM).
 - **VideoToolbox Hardware Decode:** Near-zero CPU usage on supported codecs (H.264, HEVC, VP9, AV1).
 - **Metal Renderer:** Direct GPU rendering — eliminates frame timing jank on 4K content.
-- **HDR & Dolby Vision:** Native HDR passthrough when using AVPlayer path.
+- **HDR:** Per-frame HDR metadata reaches the display, both through AVPlayer and through FFmpeg.
 - **PiP & AirPlay Ready:** Native Picture-in-Picture and AirPlay support via AVPlayer.
 - **Smart Buffer:** 10-minute forward buffer on AVPlayer path; buffer position shown on the progress bar.
 - **Instant Audio Switch:** Audio track changes apply immediately with buffer flush — no delay.
@@ -68,7 +68,7 @@ Alternative engine powered by MobileVLCKit:
 - Playback speed control
 - Double-tap skip (10s back / 30s forward)
 - Long-press 2x speed
-- Dolby Vision content automatically transcoded (both engines)
+- HDR formats an engine cannot show are converted by the server (VLC)
 - Burned-in subtitle prevention on transcode streams
 
 ### Offline & Downloads

@@ -413,8 +413,8 @@ struct JellyfinMediaStream: Codable, Hashable {
     /// Label for audio stream selection (e.g. "English", "Japanese (AD)", "Turkish - 5.1")
     var audioLabel: String {
         let name = languageName ?? displayTitle ?? language ?? "Unknown"
-        if let channels = codec?.lowercased(), channels.contains("truehd") || channels.contains("atmos") {
-            return "\(name) (Atmos)"
+        if codec?.lowercased().contains("truehd") == true {
+            return "\(name) (TrueHD)"
         }
         return name
     }
