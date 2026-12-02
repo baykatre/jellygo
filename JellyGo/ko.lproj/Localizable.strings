@@ -281,7 +281,7 @@
 "Genres" = "장르";
 "Downloaded" = "다운로드 날짜";
 "Delete All Downloads" = "모든 다운로드 삭제";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "\u{201C}%@\u{201D}의 모든 다운로드를 삭제하시겠습니까?";
+"Remove all downloads for “%@”?" = "“%@”의 모든 다운로드를 삭제하시겠습니까?";
 
 /* Selection Mode */
 "Select All" = "모두 선택";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "선택 삭제 (%lld)";
 "Remove %lld downloads (%@)?" = "%lld개 다운로드 삭제 (%@)?";
 "Delete (%lld)" = "삭제 (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "\u{201C}%@\u{201D}을(를) 다운로드에서 제거하시겠습니까?";
-"Remove \"%@\" from your downloads?" = "\u{201C}%@\u{201D}을(를) 다운로드에서 제거하시겠습니까?";
+"Remove “%@” from your downloads?" = "“%@”을(를) 다운로드에서 제거하시겠습니까?";
+"Remove \"%@\" from your downloads?" = "“%@”을(를) 다운로드에서 제거하시겠습니까?";
 "Downloaded View" = "다운로드 보기";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "버퍼링 중";
 "Quick Connect" = "빠른 연결";
-"Waiting for approval\u{2026}" = "승인 대기 중\u{2026}";
+"Waiting for approval…" = "승인 대기 중…";
 
 /* Quick Connect Extended */
 "or" = "또는";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "이 앱은 TMDB와 TMDB API를 사용하지만 TMDB의 보증, 인증 또는 승인을 받지 않았습니다.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "예: 집, 원격, VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "예: 집, 원격, VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "홈 화면 배지와 계정 버블에 표시되는 레이블. 서버 주소를 사용하려면 비워두세요.";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "소프트웨어";
 "Fallback" = "대체 경로";
 "ORIGINAL FILE" = "원본 파일";
-"Video copied" = "영상 복사";
-"Audio converted" = "오디오 변환";
 "DIRECT STREAM" = "다이렉트 스트림";
 "Fit" = "맞춤";
 "No Audio" = "오디오 없음";
 "No Subtitles" = "자막 없음";
 "≈ %.1f GB/h" = "≈ %.1f GB/시간";
 "Prefer Apple Player" = "Apple 플레이어 우선";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "켬: Apple 플레이어가 재생할 수 있는 모든 것은 그 플레이어로 재생하며, 서버는 영상을 다시 인코딩하지 않고 MKV 파일을 다시 패키징합니다. 앱의 CPU 사용량이 줄지만, 탐색이 느려지고 일부 오디오 형식은 AAC로 바뀝니다. 끔: MKV 파일을 모든 오디오 트랙과 함께 바로 재생하며 탐색도 즉시 됩니다.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "켬: 가능한 모든 곳에서 Apple 플레이어를 사용하므로 CPU 사용량이 줄어듭니다. MKV 파일은 영상을 다시 인코딩하지 않고 이 기기에서 다시 패키징되며, 서버가 DTS 및 TrueHD 오디오를 변환할 수 있습니다. 끔: MKV 파일을 모든 오디오 형식으로 바로 재생합니다.";
+"Interrupted" = "중단됨";
+"Restart Download" = "다운로드 다시 시작";
+"Selected playback quality is unavailable" = "선택한 재생 화질을 사용할 수 없습니다";
+"Couldn't load pricing from the App Store." = "App Store에서 가격을 불러오지 못했습니다.";
+"Family Sharing" = "가족 공유";
+"Redeem Code" = "코드 교환";
+"Delete All (%lld episodes)" = "모두 삭제 (에피소드 %lld개)";
+"%@ on %@ is already in your account list." = "%2$@의 %1$@ 계정은 이미 계정 목록에 있습니다.";

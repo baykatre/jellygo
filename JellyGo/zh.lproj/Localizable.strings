@@ -281,7 +281,7 @@
 "Genres" = "类型";
 "Downloaded" = "已下载";
 "Delete All Downloads" = "删除所有下载";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "删除\u{201C}%@\u{201D}的所有下载？";
+"Remove all downloads for “%@”?" = "删除“%@”的所有下载？";
 
 /* Selection Mode */
 "Select All" = "全选";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "删除所选 (%lld)";
 "Remove %lld downloads (%@)?" = "删除 %lld 个下载 (%@)？";
 "Delete (%lld)" = "删除 (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "从下载中移除\u{201C}%@\u{201D}？";
-"Remove \"%@\" from your downloads?" = "从下载中移除\u{201C}%@\u{201D}？";
+"Remove “%@” from your downloads?" = "从下载中移除“%@”？";
+"Remove \"%@\" from your downloads?" = "从下载中移除“%@”？";
 "Downloaded View" = "已下载视图";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "缓冲中";
 "Quick Connect" = "快速连接";
-"Waiting for approval\u{2026}" = "等待审批\u{2026}";
+"Waiting for approval…" = "等待审批…";
 
 /* Quick Connect Extended */
 "or" = "或";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "本应用使用 TMDB 和 TMDB API，但未经 TMDB 认可、认证或以其他方式批准。";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "例如：家庭、远程、VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "例如：家庭、远程、VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "显示在主屏幕徽章和账户气泡中的标签。留空以使用服务器地址。";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "软件";
 "Fallback" = "回退";
 "ORIGINAL FILE" = "原始文件";
-"Video copied" = "视频直接复制";
-"Audio converted" = "音频已转换";
 "DIRECT STREAM" = "直接串流";
 "Fit" = "适应";
 "No Audio" = "无音频";
 "No Subtitles" = "无字幕";
 "≈ %.1f GB/h" = "≈ %.1f GB/小时";
 "Prefer Apple Player" = "优先使用 Apple 播放器";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "开启：凡是 Apple 播放器能播放的内容都交给它；服务器会在不重新编码视频的情况下重新封装 MKV 文件。应用内 CPU 占用更低，但拖动进度更慢，部分音频格式会转为 AAC。关闭：MKV 文件直接播放，保留所有音轨，拖动进度即时响应。";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "开启：尽可能使用 Apple 播放器，占用的 CPU 更少。MKV 文件会在此设备上重新封装，无需重新编码视频；服务器可能会转换 DTS 和 TrueHD 音频。关闭：MKV 文件直接播放，支持所有音频格式。";
+"Interrupted" = "已中断";
+"Restart Download" = "重新开始下载";
+"Selected playback quality is unavailable" = "所选播放画质不可用";
+"Couldn't load pricing from the App Store." = "无法从 App Store 加载价格。";
+"Family Sharing" = "家人共享";
+"Redeem Code" = "兑换代码";
+"Delete All (%lld episodes)" = "全部删除（%lld 集）";
+"%@ on %@ is already in your account list." = "%2$@ 上的 %1$@ 已在账户列表中。";

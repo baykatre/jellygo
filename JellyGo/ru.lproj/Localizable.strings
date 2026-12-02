@@ -281,7 +281,7 @@
 "Genres" = "Жанры";
 "Downloaded" = "Загружено";
 "Delete All Downloads" = "Удалить все загрузки";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "Удалить все загрузки для \u{201C}%@\u{201D}?";
+"Remove all downloads for “%@”?" = "Удалить все загрузки для “%@”?";
 
 /* Selection Mode */
 "Select All" = "Выбрать все";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "Удалить выбранные (%lld)";
 "Remove %lld downloads (%@)?" = "Удалить %lld загрузок (%@)?";
 "Delete (%lld)" = "Удалить (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "Удалить \u{201C}%@\u{201D} из загрузок?";
-"Remove \"%@\" from your downloads?" = "Удалить \u{201C}%@\u{201D} из загрузок?";
+"Remove “%@” from your downloads?" = "Удалить “%@” из загрузок?";
+"Remove \"%@\" from your downloads?" = "Удалить “%@” из загрузок?";
 "Downloaded View" = "Загруженные";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "Буферизация";
 "Quick Connect" = "Быстрое подключение";
-"Waiting for approval\u{2026}" = "Ожидание одобрения\u{2026}";
+"Waiting for approval…" = "Ожидание одобрения…";
 
 /* Quick Connect Extended */
 "or" = "или";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Это приложение использует TMDB и API TMDB, но не одобрено, сертифицировано или иным образом утверждено TMDB.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "напр. Дом, Удалённый, VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "напр. Дом, Удалённый, VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Метка на значке главного экрана и в пузырях аккаунтов. Оставьте пустым, чтобы использовать адрес сервера.";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "Программный";
 "Fallback" = "Резервный путь";
 "ORIGINAL FILE" = "ИСХОДНЫЙ ФАЙЛ";
-"Video copied" = "Видео копируется";
-"Audio converted" = "Звук преобразуется";
 "DIRECT STREAM" = "ПРЯМОЙ ПОТОК";
 "Fit" = "По размеру";
 "No Audio" = "Без звука";
 "No Subtitles" = "Без субтитров";
 "≈ %.1f GB/h" = "≈ %.1f ГБ/ч";
 "Prefer Apple Player" = "Предпочитать плеер Apple";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "Вкл.: всё, что может воспроизвести плеер Apple, передаётся ему; сервер переупаковывает файлы MKV без перекодирования видео. Меньше нагрузка на процессор в приложении, но перемотка медленнее, а некоторые форматы звука преобразуются в AAC. Выкл.: файлы MKV воспроизводятся напрямую, со всеми звуковыми дорожками и мгновенной перемоткой.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Вкл.: плеер Apple используется везде, где возможно, что снижает нагрузку на процессор. Файлы MKV переупаковываются на этом устройстве без перекодирования видео; сервер может преобразовывать звук DTS и TrueHD. Выкл.: файлы MKV воспроизводятся напрямую, со всеми форматами звука.";
+"Interrupted" = "Прервано";
+"Restart Download" = "Начать загрузку заново";
+"Selected playback quality is unavailable" = "Выбранное качество воспроизведения недоступно";
+"Couldn't load pricing from the App Store." = "Не удалось загрузить цены из App Store.";
+"Family Sharing" = "Семейный доступ";
+"Redeem Code" = "Активировать код";
+"Delete All (%lld episodes)" = "Удалить все (эпизодов: %lld)";
+"%@ on %@ is already in your account list." = "%1$@ на %2$@ уже есть в вашем списке аккаунтов.";

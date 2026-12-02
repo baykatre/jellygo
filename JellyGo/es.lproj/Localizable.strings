@@ -281,7 +281,7 @@
 "Genres" = "Géneros";
 "Downloaded" = "Descargado";
 "Delete All Downloads" = "Eliminar todas las descargas";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "¿Eliminar todas las descargas de \u{201C}%@\u{201D}?";
+"Remove all downloads for “%@”?" = "¿Eliminar todas las descargas de “%@”?";
 
 /* Selection Mode */
 "Select All" = "Seleccionar todo";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "Eliminar seleccionados (%lld)";
 "Remove %lld downloads (%@)?" = "¿Eliminar %lld descargas (%@)?";
 "Delete (%lld)" = "Eliminar (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "¿Eliminar \u{201C}%@\u{201D} de tus descargas?";
-"Remove \"%@\" from your downloads?" = "¿Eliminar \u{201C}%@\u{201D} de tus descargas?";
+"Remove “%@” from your downloads?" = "¿Eliminar “%@” de tus descargas?";
+"Remove \"%@\" from your downloads?" = "¿Eliminar “%@” de tus descargas?";
 "Downloaded View" = "Vista de descargas";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "Cargando";
 "Quick Connect" = "Conexión rápida";
-"Waiting for approval\u{2026}" = "Esperando aprobación\u{2026}";
+"Waiting for approval…" = "Esperando aprobación…";
 
 /* Quick Connect Extended */
 "or" = "o";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Esta aplicación utiliza TMDB y las API de TMDB, pero no está respaldada, certificada ni aprobada de ninguna manera por TMDB.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "ej. Casa, Remoto, VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "ej. Casa, Remoto, VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Etiqueta mostrada en la insignia de la pantalla de inicio y burbujas de cuenta. Déjala vacía para usar la dirección del servidor.";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "Software";
 "Fallback" = "Alternativa";
 "ORIGINAL FILE" = "ARCHIVO ORIGINAL";
-"Video copied" = "Vídeo copiado";
-"Audio converted" = "Audio convertido";
 "DIRECT STREAM" = "TRANSMISIÓN DIRECTA";
 "Fit" = "Ajustar";
 "No Audio" = "Sin audio";
 "No Subtitles" = "Sin subtítulos";
 "≈ %.1f GB/h" = "≈ %.1f GB/h";
 "Prefer Apple Player" = "Preferir el reproductor de Apple";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "Activado: todo lo que el reproductor de Apple puede reproducir va a él; el servidor reempaqueta los archivos MKV sin recodificar el vídeo. Menos CPU en la app, pero el avance es más lento y algunos formatos de audio pasan a AAC. Desactivado: los archivos MKV se reproducen directamente, con todas las pistas de audio y avance instantáneo.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Activado: se usa el reproductor de Apple siempre que es posible, lo que requiere menos CPU. Los archivos MKV se reempaquetan en este dispositivo sin recodificar el vídeo; el servidor puede convertir el audio DTS y TrueHD. Desactivado: los archivos MKV se reproducen directamente, con todos los formatos de audio.";
+"Interrupted" = "Interrumpida";
+"Restart Download" = "Reiniciar descarga";
+"Selected playback quality is unavailable" = "La calidad de reproducción seleccionada no está disponible";
+"Couldn't load pricing from the App Store." = "No se pudieron cargar los precios desde la App Store.";
+"Family Sharing" = "Compartir en familia";
+"Redeem Code" = "Canjear código";
+"Delete All (%lld episodes)" = "Eliminar todo (%lld episodios)";
+"%@ on %@ is already in your account list." = "%1$@ en %2$@ ya está en tu lista de cuentas.";

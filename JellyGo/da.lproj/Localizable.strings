@@ -281,7 +281,7 @@
 "Genres" = "Genrer";
 "Downloaded" = "Downloadet";
 "Delete All Downloads" = "Slet alle downloads";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "Fjern alle downloads for \u{201C}%@\u{201D}?";
+"Remove all downloads for “%@”?" = "Fjern alle downloads for “%@”?";
 
 /* Selection Mode */
 "Select All" = "Vælg alle";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "Slet valgte (%lld)";
 "Remove %lld downloads (%@)?" = "Fjern %lld downloads (%@)?";
 "Delete (%lld)" = "Slet (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "Fjern \u{201C}%@\u{201D} fra dine downloads?";
-"Remove \"%@\" from your downloads?" = "Fjern \u{201C}%@\u{201D} fra dine downloads?";
+"Remove “%@” from your downloads?" = "Fjern “%@” fra dine downloads?";
+"Remove \"%@\" from your downloads?" = "Fjern “%@” fra dine downloads?";
 "Downloaded View" = "Downloadet visning";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "Indlæser";
 "Quick Connect" = "Quick Connect";
-"Waiting for approval\u{2026}" = "Venter på godkendelse\u{2026}";
+"Waiting for approval…" = "Venter på godkendelse…";
 
 /* Quick Connect Extended */
 "or" = "eller";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Denne applikation bruger TMDB og TMDB API'erne, men er ikke godkendt, certificeret eller på anden måde godkendt af TMDB.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "f.eks. Hjem, Fjern, VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "f.eks. Hjem, Fjern, VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Etiket vist på startskærmens badge og kontobobler. Lad stå tom for at bruge serveradressen.";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "Software";
 "Fallback" = "Reserve";
 "ORIGINAL FILE" = "ORIGINAL FIL";
-"Video copied" = "Video kopieret";
-"Audio converted" = "Lyd konverteret";
 "DIRECT STREAM" = "DIREKTE STREAM";
 "Fit" = "Tilpas";
 "No Audio" = "Ingen lyd";
 "No Subtitles" = "Ingen undertekster";
 "≈ %.1f GB/h" = "≈ %.1f GB/t";
 "Prefer Apple Player" = "Foretræk Apple-afspiller";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "Til: Alt, hvad Apples afspiller kan afspille, sendes til den; serveren ompakker MKV-filer uden at genkode videoen. Lavere CPU-forbrug i appen, men langsommere spoling, og nogle lydformater bliver til AAC. Fra: MKV-filer afspilles direkte med alle lydspor og øjeblikkelig spoling.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Til: Apples afspiller bruges, hvor det er muligt, hvilket kræver mindre CPU. MKV-filer ompakkes på denne enhed uden at genkode videoen; serveren kan konvertere DTS- og TrueHD-lyd. Fra: MKV-filer afspilles direkte med alle lydformater.";
+"Interrupted" = "Afbrudt";
+"Restart Download" = "Genstart download";
+"Selected playback quality is unavailable" = "Den valgte afspilningskvalitet er ikke tilgængelig";
+"Couldn't load pricing from the App Store." = "Kunne ikke indlæse priser fra App Store.";
+"Family Sharing" = "Familiedeling";
+"Redeem Code" = "Indløs kode";
+"Delete All (%lld episodes)" = "Slet alle (%lld episoder)";
+"%@ on %@ is already in your account list." = "%1$@ på %2$@ findes allerede på din kontoliste.";

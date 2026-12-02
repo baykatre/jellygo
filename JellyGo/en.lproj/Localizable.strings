@@ -279,7 +279,7 @@
 "Genres" = "Genres";
 "Downloaded" = "Downloaded";
 "Delete All Downloads" = "Delete All Downloads";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "Remove all downloads for \u{201C}%@\u{201D}?";
+"Remove all downloads for “%@”?" = "Remove all downloads for “%@”?";
 
 /* Selection Mode */
 "Select All" = "Select All";
@@ -287,7 +287,7 @@
 "Delete Selected (%lld)" = "Delete Selected (%lld)";
 "Remove %lld downloads (%@)?" = "Remove %lld downloads (%@)?";
 "Delete (%lld)" = "Delete (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "Remove \u{201C}%@\u{201D} from your downloads?";
+"Remove “%@” from your downloads?" = "Remove “%@” from your downloads?";
 "Remove \"%@\" from your downloads?" = "Remove \"%@\" from your downloads?";
 "Downloaded View" = "Downloaded View";
 
@@ -308,7 +308,7 @@
 /* Quick Connect */
 "Buffering" = "Buffering";
 "Quick Connect" = "Quick Connect";
-"Waiting for approval\u{2026}" = "Waiting for approval\u{2026}";
+"Waiting for approval…" = "Waiting for approval…";
 
 /* Quick Connect Extended */
 "or" = "or";
@@ -325,7 +325,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "e.g. Home, Remote, VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "e.g. Home, Remote, VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Label shown in the home screen badge and account bubbles. Leave empty to use the server address.";
 
 /* Stats HUD */
@@ -482,11 +482,14 @@
 "Software" = "Software";
 "Fallback" = "Fallback";
 "ORIGINAL FILE" = "ORIGINAL FILE";
-"Video copied" = "Video copied";
-"Audio converted" = "Audio converted";
 "DIRECT STREAM" = "DIRECT STREAM";
 "Fit" = "Fit";
 "No Audio" = "No Audio";
 "No Subtitles" = "No Subtitles";
 "Prefer Apple Player" = "Prefer Apple Player";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats.";
+"Couldn't load pricing from the App Store." = "Couldn't load pricing from the App Store.";
+"Family Sharing" = "Family Sharing";
+"Redeem Code" = "Redeem Code";
+"Delete All (%lld episodes)" = "Delete All (%lld episodes)";
+"%@ on %@ is already in your account list." = "%@ on %@ is already in your account list.";

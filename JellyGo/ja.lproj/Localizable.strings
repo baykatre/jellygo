@@ -281,7 +281,7 @@
 "Genres" = "ジャンル";
 "Downloaded" = "ダウンロード日";
 "Delete All Downloads" = "すべてのダウンロードを削除";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "\u{201C}%@\u{201D}のダウンロードをすべて削除しますか？";
+"Remove all downloads for “%@”?" = "“%@”のダウンロードをすべて削除しますか？";
 
 /* Selection Mode */
 "Select All" = "すべて選択";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "選択を削除 (%lld)";
 "Remove %lld downloads (%@)?" = "%lld件のダウンロードを削除 (%@)？";
 "Delete (%lld)" = "削除 (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "\u{201C}%@\u{201D}をダウンロードから削除しますか？";
-"Remove \"%@\" from your downloads?" = "\u{201C}%@\u{201D}をダウンロードから削除しますか？";
+"Remove “%@” from your downloads?" = "“%@”をダウンロードから削除しますか？";
+"Remove \"%@\" from your downloads?" = "“%@”をダウンロードから削除しますか？";
 "Downloaded View" = "ダウンロード表示";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "バッファリング中";
 "Quick Connect" = "クイック接続";
-"Waiting for approval\u{2026}" = "承認待ち\u{2026}";
+"Waiting for approval…" = "承認待ち…";
 
 /* Quick Connect Extended */
 "or" = "または";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "このアプリはTMDBおよびTMDB APIを使用していますが、TMDBによる承認、認定、その他の承認は受けていません。";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "例：自宅、リモート、VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "例：自宅、リモート、VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "ホーム画面のバッジとアカウントバブルに表示されるラベル。サーバーアドレスを使用するには空のままにしてください。";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "ソフトウェア";
 "Fallback" = "フォールバック";
 "ORIGINAL FILE" = "オリジナルファイル";
-"Video copied" = "映像はコピー";
-"Audio converted" = "音声を変換";
 "DIRECT STREAM" = "ダイレクトストリーム";
 "Fit" = "フィット";
 "No Audio" = "音声なし";
 "No Subtitles" = "字幕なし";
 "≈ %.1f GB/h" = "≈ %.1f GB/時";
 "Prefer Apple Player" = "Appleのプレーヤーを優先";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "オン：Appleのプレーヤーで再生できるものはすべてそちらで再生し、サーバーは映像を再エンコードせずにMKVファイルを再パッケージします。アプリのCPU使用率が下がりますが、シークが遅くなり、一部の音声形式はAACに変換されます。オフ：MKVファイルをすべての音声トラック付きでそのまま再生し、シークも即座です。";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "オン：可能な限りAppleのプレーヤーを使用するため、CPU負荷が下がります。MKVファイルは映像を再エンコードせずにこのデバイス上で再パッケージされ、DTSとTrueHDの音声はサーバーで変換される場合があります。オフ：MKVファイルはすべての音声形式でそのまま再生されます。";
+"Interrupted" = "中断";
+"Restart Download" = "ダウンロードをやり直す";
+"Selected playback quality is unavailable" = "選択した再生品質は利用できません";
+"Couldn't load pricing from the App Store." = "App Storeから価格を読み込めませんでした。";
+"Family Sharing" = "ファミリー共有";
+"Redeem Code" = "コードを使う";
+"Delete All (%lld episodes)" = "すべて削除（%lld エピソード）";
+"%@ on %@ is already in your account list." = "%2$@の%1$@はすでにアカウント一覧にあります。";

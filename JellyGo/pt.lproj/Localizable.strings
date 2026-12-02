@@ -281,7 +281,7 @@
 "Genres" = "Gêneros";
 "Downloaded" = "Baixado";
 "Delete All Downloads" = "Excluir todos os downloads";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "Remover todos os downloads de \u{201C}%@\u{201D}?";
+"Remove all downloads for “%@”?" = "Remover todos os downloads de “%@”?";
 
 /* Selection Mode */
 "Select All" = "Selecionar tudo";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "Excluir selecionados (%lld)";
 "Remove %lld downloads (%@)?" = "Remover %lld downloads (%@)?";
 "Delete (%lld)" = "Excluir (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "Remover \u{201C}%@\u{201D} dos seus downloads?";
-"Remove \"%@\" from your downloads?" = "Remover \u{201C}%@\u{201D} dos seus downloads?";
+"Remove “%@” from your downloads?" = "Remover “%@” dos seus downloads?";
+"Remove \"%@\" from your downloads?" = "Remover “%@” dos seus downloads?";
 "Downloaded View" = "Visualização de downloads";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "Carregando";
 "Quick Connect" = "Conexão rápida";
-"Waiting for approval\u{2026}" = "Aguardando aprovação\u{2026}";
+"Waiting for approval…" = "Aguardando aprovação…";
 
 /* Quick Connect Extended */
 "or" = "ou";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Este aplicativo usa o TMDB e as APIs do TMDB, mas não é endossado, certificado ou aprovado pelo TMDB.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "ex. Casa, Remoto, VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "ex. Casa, Remoto, VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Rótulo mostrado no emblema da tela inicial e bolhas de conta. Deixe vazio para usar o endereço do servidor.";
 
 /* Stats HUD */
@@ -374,7 +374,7 @@
 "All Future Pro Features" = "Todos os recursos Pro futuros";
 "One-time purchase. Lifetime updates." = "Compra única. Atualizações vitalícias.";
 "Get Lifetime Access" = "Obter acesso vitalício";
-"One-time purchase. No subscription. Family Sharing supported." = "Compra única. Sem assinatura. Partilha em Família suportada.";
+"One-time purchase. No subscription. Family Sharing supported." = "Compra única. Sem assinatura. Compartilhamento Familiar suportado.";
 "Product not available. Try again later." = "Produto indisponível. Tente novamente mais tarde.";
 "Purchase pending approval." = "Compra aguardando aprovação.";
 "Pro Active" = "Pro ativo";
@@ -478,12 +478,18 @@
 "Software" = "Software";
 "Fallback" = "Alternativa";
 "ORIGINAL FILE" = "ARQUIVO ORIGINAL";
-"Video copied" = "Vídeo copiado";
-"Audio converted" = "Áudio convertido";
 "DIRECT STREAM" = "TRANSMISSÃO DIRETA";
 "Fit" = "Ajustar";
 "No Audio" = "Sem áudio";
 "No Subtitles" = "Sem legendas";
 "≈ %.1f GB/h" = "≈ %.1f GB/h";
 "Prefer Apple Player" = "Preferir o player da Apple";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "Ativado: tudo o que o player da Apple consegue reproduzir vai para ele; o servidor reempacota arquivos MKV sem recodificar o vídeo. Menos CPU no app, mas o avanço é mais lento e alguns formatos de áudio viram AAC. Desativado: arquivos MKV são reproduzidos diretamente, com todas as faixas de áudio e avanço instantâneo.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Ativado: o player da Apple é usado sempre que possível, o que exige menos CPU. Os arquivos MKV são reempacotados neste dispositivo sem recodificar o vídeo; o servidor pode converter o áudio DTS e TrueHD. Desativado: os arquivos MKV são reproduzidos diretamente, com todos os formatos de áudio.";
+"Interrupted" = "Interrompido";
+"Restart Download" = "Reiniciar download";
+"Selected playback quality is unavailable" = "A qualidade de reprodução selecionada não está disponível";
+"Couldn't load pricing from the App Store." = "Não foi possível carregar os preços da App Store.";
+"Family Sharing" = "Compartilhamento Familiar";
+"Redeem Code" = "Resgatar código";
+"Delete All (%lld episodes)" = "Excluir tudo (%lld episódios)";
+"%@ on %@ is already in your account list." = "%1$@ em %2$@ já está na sua lista de contas.";

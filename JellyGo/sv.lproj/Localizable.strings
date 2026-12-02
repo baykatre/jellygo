@@ -281,7 +281,7 @@
 "Genres" = "Genrer";
 "Downloaded" = "Nedladdad";
 "Delete All Downloads" = "Ta bort alla nedladdningar";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "Ta bort alla nedladdningar för \u{201C}%@\u{201D}?";
+"Remove all downloads for “%@”?" = "Ta bort alla nedladdningar för “%@”?";
 
 /* Selection Mode */
 "Select All" = "Välj alla";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "Ta bort valda (%lld)";
 "Remove %lld downloads (%@)?" = "Ta bort %lld nedladdningar (%@)?";
 "Delete (%lld)" = "Ta bort (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "Ta bort \u{201C}%@\u{201D} från dina nedladdningar?";
-"Remove \"%@\" from your downloads?" = "Ta bort \u{201C}%@\u{201D} från dina nedladdningar?";
+"Remove “%@” from your downloads?" = "Ta bort “%@” från dina nedladdningar?";
+"Remove \"%@\" from your downloads?" = "Ta bort “%@” från dina nedladdningar?";
 "Downloaded View" = "Nedladdad vy";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "Buffrar";
 "Quick Connect" = "Snabbanslutning";
-"Waiting for approval\u{2026}" = "Väntar på godkännande\u{2026}";
+"Waiting for approval…" = "Väntar på godkännande…";
 
 /* Quick Connect Extended */
 "or" = "eller";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Denna applikation använder TMDB och TMDB API:er men är inte godkänd, certifierad eller på annat sätt godkänd av TMDB.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "t.ex. Hem, Fjärr, VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "t.ex. Hem, Fjärr, VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Etikett som visas på hemskärmens märke och kontobubblor. Lämna tomt för att använda serveradressen.";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "Mjukvara";
 "Fallback" = "Reserv";
 "ORIGINAL FILE" = "ORIGINALFIL";
-"Video copied" = "Video kopieras";
-"Audio converted" = "Ljud konverteras";
 "DIRECT STREAM" = "DIREKTSTRÖM";
 "Fit" = "Anpassa";
 "No Audio" = "Inget ljud";
 "No Subtitles" = "Inga undertexter";
 "≈ %.1f GB/h" = "≈ %.1f GB/tim";
 "Prefer Apple Player" = "Föredra Apples spelare";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "På: allt som Apples spelare kan spela skickas till den; servern paketerar om MKV-filer utan att koda om videon. Lägre CPU i appen, men långsammare spolning och vissa ljudformat blir AAC. Av: MKV-filer spelas upp direkt, med alla ljudspår och omedelbar spolning.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "På: Apples spelare används där det är möjligt, vilket kräver mindre CPU. MKV-filer paketeras om på den här enheten utan att videon kodas om; servern kan konvertera DTS- och TrueHD-ljud. Av: MKV-filer spelas upp direkt, med alla ljudformat.";
+"Interrupted" = "Avbruten";
+"Restart Download" = "Starta om nedladdning";
+"Selected playback quality is unavailable" = "Den valda uppspelningskvaliteten är inte tillgänglig";
+"Couldn't load pricing from the App Store." = "Det gick inte att läsa in priser från App Store.";
+"Family Sharing" = "Familjedelning";
+"Redeem Code" = "Lös in kod";
+"Delete All (%lld episodes)" = "Ta bort alla (%lld avsnitt)";
+"%@ on %@ is already in your account list." = "%1$@ på %2$@ finns redan i din kontolista.";

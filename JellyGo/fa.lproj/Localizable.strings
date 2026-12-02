@@ -281,7 +281,7 @@
 "Genres" = "ژانرها";
 "Downloaded" = "دانلود شده";
 "Delete All Downloads" = "حذف همه دانلودها";
-"Remove all downloads for \u{201C}%@\u{201D}?" = "همه دانلودهای \u{201C}%@\u{201D} حذف شوند؟";
+"Remove all downloads for “%@”?" = "همه دانلودهای “%@” حذف شوند؟";
 
 /* Selection Mode */
 "Select All" = "انتخاب همه";
@@ -289,8 +289,8 @@
 "Delete Selected (%lld)" = "حذف انتخاب‌شده (%lld)";
 "Remove %lld downloads (%@)?" = "%lld دانلود حذف شود (%@)؟";
 "Delete (%lld)" = "حذف (%lld)";
-"Remove \u{201C}%@\u{201D} from your downloads?" = "\u{201C}%@\u{201D} از دانلودهایتان حذف شود؟";
-"Remove \"%@\" from your downloads?" = "\u{201C}%@\u{201D} از دانلودهایتان حذف شود؟";
+"Remove “%@” from your downloads?" = "“%@” از دانلودهایتان حذف شود؟";
+"Remove \"%@\" from your downloads?" = "“%@” از دانلودهایتان حذف شود؟";
 "Downloaded View" = "نمای دانلود شده";
 
 /* Browse */
@@ -310,7 +310,7 @@
 /* Quick Connect */
 "Buffering" = "در حال بارگذاری";
 "Quick Connect" = "اتصال سریع";
-"Waiting for approval\u{2026}" = "در انتظار تأیید\u{2026}";
+"Waiting for approval…" = "در انتظار تأیید…";
 
 /* Quick Connect Extended */
 "or" = "یا";
@@ -327,7 +327,7 @@
 "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "این برنامه از TMDB و API‌های TMDB استفاده می‌کند اما توسط TMDB تأیید، گواهی یا تصویب نشده است.";
 
 /* Alias */
-"e.g. Home, Remote, VPN\u{2026}" = "مثلاً خانه، ریموت، VPN\u{2026}";
+"e.g. Home, Remote, VPN…" = "مثلاً خانه، ریموت، VPN…";
 "Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "برچسب نمایش داده شده در نشان صفحه اصلی و حباب‌های حساب. برای استفاده از آدرس سرور خالی بگذارید.";
 
 /* Stats HUD */
@@ -478,12 +478,18 @@
 "Software" = "نرم‌افزار";
 "Fallback" = "جایگزین";
 "ORIGINAL FILE" = "فایل اصلی";
-"Video copied" = "ویدیو کپی می‌شود";
-"Audio converted" = "صدا تبدیل می‌شود";
 "DIRECT STREAM" = "پخش جریانی مستقیم";
 "Fit" = "متناسب";
 "No Audio" = "بدون صدا";
 "No Subtitles" = "بدون زیرنویس";
 "≈ %.1f GB/h" = "≈ %.1f گیگابایت/ساعت";
 "Prefer Apple Player" = "ترجیح پخش‌کننده Apple";
-"On: everything Apple's player can play goes to it; the server repackages MKV files without re-encoding the video. Lower CPU in the app, but slower seeking and some audio formats become AAC. Off: MKV files play directly, with all audio tracks and instant seeking." = "روشن: هر چیزی که پخش‌کننده Apple بتواند پخش کند به آن سپرده می‌شود؛ سرور فایل‌های MKV را بدون رمزگذاری دوباره ویدیو بسته‌بندی می‌کند. مصرف پردازنده کمتر در برنامه، اما جابه‌جایی کندتر است و برخی قالب‌های صوتی به AAC تبدیل می‌شوند. خاموش: فایل‌های MKV مستقیم، با همه ترک‌های صوتی و جابه‌جایی فوری پخش می‌شوند.";
+"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "روشن: هر جا ممکن باشد از پخش‌کننده Apple استفاده می‌شود که پردازنده کمتری مصرف می‌کند. فایل‌های MKV روی همین دستگاه بدون رمزگذاری دوباره ویدیو بسته‌بندی می‌شوند؛ سرور ممکن است صدای DTS و TrueHD را تبدیل کند. خاموش: فایل‌های MKV مستقیم و با همه قالب‌های صوتی پخش می‌شوند.";
+"Interrupted" = "قطع شد";
+"Restart Download" = "شروع دوباره دانلود";
+"Selected playback quality is unavailable" = "کیفیت پخش انتخاب‌شده در دسترس نیست";
+"Couldn't load pricing from the App Store." = "بارگیری قیمت‌ها از App Store ممکن نشد.";
+"Family Sharing" = "اشتراک خانوادگی";
+"Redeem Code" = "استفاده از کد";
+"Delete All (%lld episodes)" = "حذف همه (%lld قسمت)";
+"%@ on %@ is already in your account list." = "%1$@ در %2$@ از قبل در فهرست حساب‌های شما هست.";
