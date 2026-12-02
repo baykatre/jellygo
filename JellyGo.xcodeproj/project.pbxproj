@@ -393,10 +393,10 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		A1B2C3D4E5F6A7B800000001 /* XCRemoteSwiftPackageReference "KSPlayer" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/kingslay/KSPlayer";
+			repositoryURL = "https://github.com/baykatre/KSPlayer";
 			requirement = {
 				kind = revision;
-				revision = 0947b3e4d755addcea04980fe7cb4a4d92810bf2;
+				revision = 1331451d5a83a8b0d8c22b00372aa227e3524783;
 			};
 		};
 		A1B2C3D4E5F6A7B800000003 /* XCRemoteSwiftPackageReference "FFmpegKit" */ = {

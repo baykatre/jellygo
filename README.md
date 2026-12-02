@@ -121,7 +121,7 @@ Alternative engine powered by MobileVLCKit:
 
 2. Open `JellyGo.xcodeproj` in Xcode.
 
-3. **KSPlayer** is added as a Swift Package dependency and resolves automatically.
+3. **KSPlayer** is added as a Swift Package dependency and resolves automatically. JellyGo uses [its own fork](https://github.com/baykatre/KSPlayer/tree/jellygo); `LOCAL_CHANGES.md` there lists the changes.
 
 4. The **MobileVLCKit** XCFramework is included locally under `MobileVLCKit-binary/`. Download it from the [MobileVLCKit releases](https://code.videolan.org/videolan/VLCKit/-/releases) and place it there.
 
@@ -138,12 +138,12 @@ If you access your Jellyfin server from different URLs (e.g. `192.168.1.100:8096
 
 ## License
 
-This project is licensed under the **GNU General Public License v3.0** — see the [LICENSE](LICENSE) file for details.
+Copyright (C) 2025-2026 baykatre. This project is licensed under the **GNU General Public License v3.0** or, at your option, any later version — see the [LICENSE](LICENSE) file for details.
 
 ### Third-Party Licenses
 
 | Component | License |
 |---|---|
-| [KSPlayer](https://github.com/kingslay/KSPlayer) | GPLv3 |
-| [FFmpegKit](https://github.com/kingslay/FFmpegKit) (KSPlayer dependency) | LGPLv3 |
+| [KSPlayer](https://github.com/kingslay/KSPlayer) ([modified fork](https://github.com/baykatre/KSPlayer/tree/jellygo)) | GPLv3 |
+| [FFmpegKit](https://github.com/kingslay/FFmpegKit) (KSPlayer dependency) | GPLv3 |
 | [MobileVLCKit](https://code.videolan.org/videolan/VLCKit) | LGPLv2.1+ |

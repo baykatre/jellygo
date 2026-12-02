@@ -45,6 +45,11 @@ protocol PlayerEngineBackend: AnyObject {
     /// False if the engine handles startPlayTime internally (e.g. via KSOptions.startPlayTime).
     var needsManualResumeSeek: Bool { get }
 
+    /// True if the engine was told to open at the resume position but is only getting there
+    /// (AVPlayer reports ready before the first picture): no seek needed, but keep the loading
+    /// overlay until playback really moves.
+    var isOpeningAtResumePosition: Bool { get }
+
     /// Maximum ms to wait for resume seek to settle before dismissing loading overlay.
     var resumeSeekTimeoutMs: Int { get }
 
@@ -157,4 +162,5 @@ extension PlayerEngineBackend {
     func ambientFrame() -> CVPixelBuffer? { nil }
     var supportsAmbientFrames: Bool { false }
     var allowsAV1Transcode: Bool { true }
+    var isOpeningAtResumePosition: Bool { false }
 }

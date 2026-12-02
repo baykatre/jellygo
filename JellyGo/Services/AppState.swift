@@ -148,9 +148,9 @@ final class AppState: ObservableObject {
 
     // MARK: Playback
     /// KSPlayer only: send everything AVPlayer can play to AVPlayer (MKV/TS remuxed by the
-    /// server). Off = MKV/TS H.264/HEVC direct-play in FFmpeg; only AV1 and Dolby Vision go to
-    /// AVPlayer. See `KSEngine.codecProfiles`.
-    @Published var preferAVPlayer: Bool = UserDefaults.standard.object(forKey: "jellygo.preferAVPlayer") as? Bool ?? true {
+    /// server). Off = MKV/TS H.264/HEVC, Dolby Vision 8.1/8.4 in MKV and AV1 the chip can decode
+    /// direct-play in FFmpeg; other Dolby Vision goes to AVPlayer. See `KSEngine.codecProfiles`.
+    @Published var preferAVPlayer: Bool = UserDefaults.standard.object(forKey: "jellygo.preferAVPlayer") as? Bool ?? false {
         didSet { UserDefaults.standard.set(preferAVPlayer, forKey: "jellygo.preferAVPlayer") }
     }
 

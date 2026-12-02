@@ -66,6 +66,8 @@ enum VideoDecoderKind: Equatable {
     case hardware
     /// CPU decoding; the associated value names the decoder, e.g. "dav1d".
     case software(String)
+    /// The player does not say what decodes the video; the associated value names the framework.
+    case notReported(String)
 }
 
 /// What the engine reports about how it plays the stream.
@@ -111,19 +113,10 @@ nonisolated enum DeviceDecodeCapabilities {
     /// A17 Pro / M3 and newer.
     static let av1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
     static let vp9 = VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9)
+    /// HEVC with Dolby Vision metadata.
+    static let dolbyVision = VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC)
 
-    static func hardware(codecType: CMVideoCodecType) -> Bool {
-        switch codecType {
-        case kCMVideoCodecType_H264, kCMVideoCodecType_MPEG4Video: return true
-        case kCMVideoCodecType_HEVC, kCMVideoCodecType_HEVCWithAlpha, kCMVideoCodecType_DolbyVisionHEVC:
-            return hevc
-        case kCMVideoCodecType_AV1: return av1
-        case kCMVideoCodecType_VP9: return vp9
-        default: return VTIsHardwareDecodeSupported(codecType)
-        }
-    }
-
-    /// Same question by FFmpeg / Jellyfin codec name ("h264", "hevc", "av1", "vp9" ...).
+    /// By FFmpeg / Jellyfin codec name ("h264", "hevc", "av1", "vp9" ...).
     static func hardware(codecName: String) -> Bool {
         switch normalized(codecName) {
         case "h264", "mpeg4": return true

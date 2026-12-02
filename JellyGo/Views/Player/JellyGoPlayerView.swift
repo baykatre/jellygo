@@ -1204,6 +1204,8 @@ struct JellyGoPlayerView: View {
         case .hardware:
             Text("\(title): \(String(localized: "Hardware", bundle: Self.bundle)) · VideoToolbox")
                 .foregroundStyle(JGColor.success)
+        case .notReported(let name):
+            Text("\(title): \(name)").foregroundStyle(.white.opacity(0.7))
         case .software(let name):
             Text("\(title): \(String(localized: "Software", bundle: Self.bundle)) · \(name)")
                 .foregroundStyle(JGColor.warning)

@@ -239,32 +239,43 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         updateNowPlayingPlaybackState()
 
         if isPlaying {
-            // Seek to resume position on first play
-            if !didSeekToResume && resumeMs > 0 && !engine.needsManualResumeSeek {
-                // The engine already opened at the resume position (KSMEPlayer startPlayTime);
-                // seeking there again cost one more network round trip and ~5 s of waiting.
+            // Go to the resume position on first play
+            if !didSeekToResume && resumeMs > 0 {
                 didSeekToResume = true
-                isLoading = false
-            } else if !didSeekToResume && resumeMs > 0 {
-                didSeekToResume = true
-                engine.seekTime(ms: resumeMs)
-                Task {
-                    let target = resumeMs
-                    var waited = 0
-                    while waited < engine.resumeSeekTimeoutMs {
-                        try? await Task.sleep(for: .milliseconds(200))
-                        waited += 200
-                        let current = engine.currentTimeMs
-                        if current > 0 && abs(current - target) < 2000 {
-                            break
-                        }
-                    }
-                    let settle = engine.resumeSeekSettleDelay
-                    if settle > 0 { try? await Task.sleep(for: .seconds(settle)) }
-                    await MainActor.run { self.isLoading = false }
+                if engine.needsManualResumeSeek {
+                    engine.seekTime(ms: resumeMs)
+                    Task { await hideLoadingOncePlaying(near: resumeMs) }
+                } else if engine.isOpeningAtResumePosition {
+                    Task { await hideLoadingOncePlaying(near: resumeMs) }
+                } else {
+                    // The engine already opened at the resume position (KSMEPlayer startPlayTime);
+                    // seeking there again cost one more network round trip and ~5 s of waiting.
+                    isLoading = false
                 }
             }
         }
+    }
+
+    /// Keeps the loading overlay until playback moves at the resume position. Seeks land on the
+    /// nearest keyframe or HLS segment, seconds away from the target, so "close to the target"
+    /// alone left the overlay over a film that was already playing.
+    private func hideLoadingOncePlaying(near target: Int32) async {
+        let itemId = item?.id
+        var last: Int32?
+        var waited = 0
+        while waited < engine.resumeSeekTimeoutMs {
+            try? await Task.sleep(for: .milliseconds(100))
+            waited += 100
+            guard item?.id == itemId, error == nil else { return }
+            let current = engine.currentTimeMs
+            guard current > 0, abs(Int(current) - Int(target)) < 15_000 else { last = nil; continue }
+            if let last, current > last { break }
+            last = current
+        }
+        let settle = engine.resumeSeekSettleDelay
+        if settle > 0 { try? await Task.sleep(for: .seconds(settle)) }
+        guard item?.id == itemId else { return }
+        isLoading = false
     }
 
     func enginePositionChanged(position: Float, currentMs: Int32, durationMs: Int32) {
@@ -550,8 +561,19 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     /// Source video of a server stream whose remux guess still waits for the decoder's view.
     private var pendingCopyCheck: (codec: String, width: Int)?
 
+    /// Ends the server's stream of the current play session (see `JellyfinAPI.stopEncoding`).
+    /// Called before another stream replaces it: new quality, audio track or item.
+    private func endServerEncoding() {
+        guard let session = playSessionId else { return }
+        playSessionId = nil
+        guard let appState, NetworkMonitor.shared.isConnected else { return }
+        let (serverURL, token) = (appState.serverURL, appState.token)
+        Task { await JellyfinAPI.shared.stopEncoding(serverURL: serverURL, playSessionId: session, token: token) }
+    }
+
     private func startPlayback(jellyfinStartTicks: Int64, seekMs: Int32) async {
         guard let item, let appState else { return }
+        endServerEncoding()
 
         // External playlist channel: no PlaybackInfo, no Jellyfin session at all.
         if ExternalLiveTvID.isExternal(item.id) {
@@ -893,14 +915,19 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         }
 
         if NetworkMonitor.shared.isConnected {
-            await JellyfinAPI.shared.reportPlaybackStart(
-                serverURL: appState.serverURL, itemId: item.id, token: appState.token)
-            // Live TV: also send progress with all session IDs to keep transcode alive
-            if isLiveTV {
-                await JellyfinAPI.shared.reportLivePlaybackProgress(
+            // Not awaited: a slow answer must not keep the loading overlay over a playing film.
+            let (session, live, media) = (playSessionId, liveStreamId, mediaSourceId)
+            Task {
+                await JellyfinAPI.shared.reportPlaybackStart(
                     serverURL: appState.serverURL, itemId: item.id,
-                    playSessionId: self.playSessionId, liveStreamId: self.liveStreamId,
-                    mediaSourceId: self.mediaSourceId, token: appState.token)
+                    playSessionId: session, token: appState.token)
+                // Live TV: also send progress with all session IDs to keep transcode alive
+                if isLiveTV {
+                    await JellyfinAPI.shared.reportLivePlaybackProgress(
+                        serverURL: appState.serverURL, itemId: item.id,
+                        playSessionId: session, liveStreamId: live,
+                        mediaSourceId: media, token: appState.token)
+                }
             }
         }
 
@@ -1107,11 +1134,17 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         }
 
         let capturedLiveStreamId = self.liveStreamId
+        let capturedPlaySessionId = self.playSessionId
+        self.playSessionId = nil
         Task {
             if NetworkMonitor.shared.isConnected {
                 await JellyfinAPI.shared.reportPlaybackStopped(
                     serverURL: appState.serverURL, itemId: item.id,
-                    positionTicks: ticks, token: appState.token)
+                    positionTicks: ticks, playSessionId: capturedPlaySessionId, token: appState.token)
+                if let session = capturedPlaySessionId {
+                    await JellyfinAPI.shared.stopEncoding(
+                        serverURL: appState.serverURL, playSessionId: session, token: appState.token)
+                }
                 // Close the live stream to release the tuner
                 if isLive, let lsid = capturedLiveStreamId {
                     await JellyfinAPI.shared.closeLiveStream(
@@ -1152,7 +1185,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 if NetworkMonitor.shared.isConnected {
                     await JellyfinAPI.shared.reportPlaybackProgress(
                         serverURL: appState.serverURL, itemId: item.id,
-                        positionTicks: ticks, isPaused: !isPlaying, token: appState.token)
+                        positionTicks: ticks, isPaused: !isPlaying,
+                        playSessionId: self.playSessionId, token: appState.token)
                 }
             }
         }

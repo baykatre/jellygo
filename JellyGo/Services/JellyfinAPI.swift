@@ -480,23 +480,28 @@ final class JellyfinAPI {
 
     // MARK: - Progress Reporting
 
-    func reportPlaybackStart(serverURL: String, itemId: String, token: String) async {
+    func reportPlaybackStart(serverURL: String, itemId: String, playSessionId: String? = nil, token: String) async {
         guard let base = URL(string: serverURL) else { return }
         var req = baseRequest(url: base.appendingPathComponent("Sessions/Playing"), token: token)
         req.httpMethod = "POST"
-        req.httpBody = try? JSONEncoder().encode(["ItemId": itemId])
+        var body = ["ItemId": itemId]
+        if let playSessionId { body["PlaySessionId"] = playSessionId }
+        req.httpBody = try? JSONEncoder().encode(body)
         _ = try? await URLSession.shared.data(for: req)
     }
 
-    func reportPlaybackProgress(serverURL: String, itemId: String, positionTicks: Int64, isPaused: Bool, token: String) async {
+    /// `playSessionId` ties the report to the server's stream, so a paused remux/transcode is
+    /// kept alive instead of timing out.
+    func reportPlaybackProgress(serverURL: String, itemId: String, positionTicks: Int64, isPaused: Bool, playSessionId: String? = nil, token: String) async {
         guard let base = URL(string: serverURL) else { return }
         var req = baseRequest(url: base.appendingPathComponent("Sessions/Playing/Progress"), token: token)
         req.httpMethod = "POST"
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "ItemId": itemId,
             "PositionTicks": positionTicks,
             "IsPaused": isPaused
         ]
+        if let playSessionId { body["PlaySessionId"] = playSessionId }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         _ = try? await URLSession.shared.data(for: req)
     }
@@ -542,11 +547,27 @@ final class JellyfinAPI {
         _ = try? await URLSession.shared.data(for: req)
     }
 
-    func reportPlaybackStopped(serverURL: String, itemId: String, positionTicks: Int64, token: String) async {
+    /// Ends the server's remux/transcode of a play session and deletes its segments. Without it
+    /// a finished job's segments stay in Jellyfin's transcode folder until its daily clean-up;
+    /// a remux writes at disk speed (many GB per film), which filled a server's disk and made
+    /// every later stream fail with "No space left on device".
+    func stopEncoding(serverURL: String, playSessionId: String, token: String) async {
+        guard let base = URL(string: serverURL),
+              let url = try? buildURL(base, path: "Videos/ActiveEncodings", queryItems: [
+                  URLQueryItem(name: "deviceId", value: deviceId),
+                  URLQueryItem(name: "playSessionId", value: playSessionId)
+              ]) else { return }
+        var req = baseRequest(url: url, token: token)
+        req.httpMethod = "DELETE"
+        _ = try? await URLSession.shared.data(for: req)
+    }
+
+    func reportPlaybackStopped(serverURL: String, itemId: String, positionTicks: Int64, playSessionId: String? = nil, token: String) async {
         guard let base = URL(string: serverURL) else { return }
         var req = baseRequest(url: base.appendingPathComponent("Sessions/Playing/Stopped"), token: token)
         req.httpMethod = "POST"
-        let body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks]
+        var body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks]
+        if let playSessionId { body["PlaySessionId"] = playSessionId }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         _ = try? await URLSession.shared.data(for: req)
     }

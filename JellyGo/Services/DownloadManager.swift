@@ -874,9 +874,10 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     /// A downloaded file plays without the server, so it cannot be remuxed on the fly. AV1 in
-    /// MKV would go to KSPlayer's FFmpeg, which decodes AV1 on the CPU (libdav1d, ~300% for 4K60).
-    /// When this device decodes AV1 in hardware, fetch it in MP4 instead: same AV1 video (copied,
-    /// same size), played by AVPlayer in hardware. VLC has no AV1 hardware path either way.
+    /// MKV would go to KSPlayer's FFmpeg. That decodes AV1 in hardware too (in our
+    /// KSPlayer fork), but only AVPlayer renders the Dolby Vision and HDR10+ in AV1. When this device
+    /// decodes AV1 in hardware, fetch it in MP4: same AV1 video (copied, same size), played by
+    /// AVPlayer. VLC has no AV1 hardware path either way.
     static func needsAV1Remux(_ item: JellyfinItem) -> Bool {
         guard AppState.shared?.playerEngine != .vlc, DeviceDecodeCapabilities.av1 else { return false }
         let source = item.mediaSources?.first
