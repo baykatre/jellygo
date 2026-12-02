@@ -777,7 +777,7 @@ struct JellyGoPlayerView: View {
                 .glassEffect(.regular.tint(Color.black.opacity(0.05)), in: .capsule)
         } else {
             Menu {
-                ForEach(VideoQuality.allCases) { q in
+                ForEach(VideoQuality.choices(for: item)) { q in
                     Button {
                         Task {
                             subtitleManager.reset()
@@ -1041,6 +1041,7 @@ struct JellyGoPlayerView: View {
                     currentSubIdx: vm.currentSubtitleIndex,
                     currentAudioIdx: vm.currentAudioIndex,
                     currentQuality: vm.selectedQuality,
+                    qualities: VideoQuality.choices(for: item),
                     isTranscoding: vm.statsIsTranscoding,
                     isLocalFile: localURL != nil,
                     localQualityText: localQualityText,
@@ -1436,6 +1437,7 @@ struct JellyGoPlayerView: View {
             currentSubIdx: vm.currentSubtitleIndex,
             currentAudioIdx: vm.currentAudioIndex,
             currentQuality: vm.selectedQuality,
+            qualities: VideoQuality.choices(for: item),
             subtitleDelay: vm.subtitleDelaySecs,
             onSubtitleChanged: { selectSubtitle(index: $0) },
             onAudioChanged: { vm.setAudio(index: $0) },
@@ -2521,6 +2523,7 @@ private struct JGMoreMenuView: View {
     let currentSubIdx: Int32
     let currentAudioIdx: Int32
     let currentQuality: VideoQuality
+    let qualities: [VideoQuality]
     let subtitleDelay: Double
     let onSubtitleChanged: (Int32) -> Void
     let onAudioChanged: (Int32) -> Void
@@ -2651,7 +2654,7 @@ private struct JGMoreMenuView: View {
 
     private var qualitySection: some View {
         Menu {
-            ForEach(VideoQuality.allCases) { q in
+            ForEach(qualities) { q in
                 Button {
                     onQualityChanged(q)
                 } label: {
@@ -2674,6 +2677,7 @@ extension JGMoreMenuView: Equatable {
         lhs.currentSubIdx == rhs.currentSubIdx &&
         lhs.currentAudioIdx == rhs.currentAudioIdx &&
         lhs.currentQuality == rhs.currentQuality &&
+        lhs.qualities == rhs.qualities &&
         lhs.subtitleDelay == rhs.subtitleDelay &&
         lhs.subtitleStreams.count == rhs.subtitleStreams.count &&
         lhs.audioTracks == rhs.audioTracks &&
@@ -2767,6 +2771,7 @@ private struct JGActionBarView: View {
     let currentSubIdx: Int32
     let currentAudioIdx: Int32
     let currentQuality: VideoQuality
+    let qualities: [VideoQuality]
     let isTranscoding: Bool
     let isLocalFile: Bool
     let localQualityText: String
@@ -2889,7 +2894,7 @@ private struct JGActionBarView: View {
             if isLocalFile {
                 Text(localQualityText)
             } else {
-                ForEach(VideoQuality.allCases) { q in
+                ForEach(qualities) { q in
                     Button {
                         onQualityChanged(q)
                     } label: {
@@ -2963,6 +2968,7 @@ extension JGActionBarView: Equatable {
         lhs.currentSubIdx == rhs.currentSubIdx &&
         lhs.currentAudioIdx == rhs.currentAudioIdx &&
         lhs.currentQuality == rhs.currentQuality &&
+        lhs.qualities == rhs.qualities &&
         lhs.isTranscoding == rhs.isTranscoding &&
         lhs.currentSpeed == rhs.currentSpeed &&
         lhs.subtitleDelay == rhs.subtitleDelay &&

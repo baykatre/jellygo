@@ -79,6 +79,12 @@ enum VideoQuality: String, CaseIterable, Identifiable {
 
     /// No longer needs resolution — always returns self.
     var resolved: VideoQuality { self }
+
+    /// What can be chosen for an item. Channels of an external list do not pass through the
+    /// server, so nobody could lower their bitrate.
+    static func choices(for item: JellyfinItem) -> [VideoQuality] {
+        ExternalLiveTvID.isExternal(item.id) ? allCases.filter { !$0.isManualBitrate } : allCases
+    }
 }
 
 // MARK: - Network Monitor

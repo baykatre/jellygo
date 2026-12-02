@@ -566,7 +566,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 #endif
         self.item = item
         self.appState = appState
-        selectedQuality = qualityOverride ?? appState.defaultVideoQuality
+        let quality = qualityOverride ?? appState.defaultVideoQuality
+        selectedQuality = VideoQuality.choices(for: item).contains(quality) ? quality : .auto
         selectedAudioStreamIndex = nil
         usesServerAudioTracks = false
         channelDeadline = nil
@@ -872,26 +873,13 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             var url: URL
 
             // Live TV with no TranscodingUrl: direct stream via Jellyfin proxy
+            let channelURL = isLiveTV ? Self.channelURL(of: source, item: item, appState: appState) : nil
             if isLiveTV, source.transcodingUrl == nil {
-                guard let directURL = JellyfinAPI.shared.streamURL(
-                    serverURL: appState.serverURL,
-                    itemId: item.id,
-                    mediaSourceId: source.id,
-                    token: appState.token
-                ) else {
+                guard let channelURL else {
                     DispatchQueue.main.async { self.error = String(localized: "No playable source found", bundle: AppState.currentBundle); self.isLoading = false }
                     return
                 }
-                // Add LiveStreamId to keep session alive
-                if let lsid = source.liveStreamId,
-                   var comps = URLComponents(url: directURL, resolvingAgainstBaseURL: false) {
-                    var qi = comps.queryItems ?? []
-                    qi.append(URLQueryItem(name: "LiveStreamId", value: lsid))
-                    comps.queryItems = qi
-                    url = comps.url ?? directURL
-                } else {
-                    url = directURL
-                }
+                url = channelURL
                 print("[LIVETV] Direct stream URL: \(JellyfinMediaRequestBuilder.masked(url))")
             } else if let transURL = transcodeURL {
                 var adjusted = transURL
@@ -934,10 +922,14 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 return
             }
 
-            if isLiveTV, transcodeURL == nil, !(await Self.hasStream(url)) {
+            // Jellyfin reports a channel as open even if its source refused it, for example because
+            // the provider has not noticed yet that the last channel was closed. If it never saw the
+            // channel before, it does not know the codecs then and offers to convert the stream.
+            // (Not asked when the server has no stream of its own: that would open a second one.)
+            let mayBeDead = transcodeURL == nil || source.path?.contains("/LiveStreamFiles/") == true
+                || source.mediaStreams?.contains { $0.isVideo && $0.codec != nil } != true
+            if let channelURL, mayBeDead, !(await Self.hasStream(channelURL)) {
                 guard currentStart == start else { return }
-                // Jellyfin reports a channel as open even if its source refused it, for example
-                // because the provider has not noticed yet that the last channel was closed.
 #if DEBUG
                 routeLog("channel has no stream, asking again")
 #endif
@@ -1229,6 +1221,18 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         startPositionTimer()
         startMetricsTimer()
         setupNowPlaying()
+    }
+
+    /// Address of a channel's stream as the server receives it.
+    private static func channelURL(of source: JellyfinMediaSource, item: JellyfinItem, appState: AppState) -> URL? {
+        guard let url = JellyfinAPI.shared.streamURL(
+            serverURL: appState.serverURL, itemId: item.id, mediaSourceId: source.id, token: appState.token)
+        else { return nil }
+        // LiveStreamId keeps the session alive.
+        guard let id = source.liveStreamId,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: "LiveStreamId", value: id)]
+        return components.url ?? url
     }
 
     /// Whether the server really sends something at this address.
