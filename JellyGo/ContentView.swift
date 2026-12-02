@@ -45,7 +45,7 @@ struct ContentView: View {
                     if !appState.serverUnreachable {
                         stopRetry()
                         await LocalPlaybackStore.syncPendingPositions(
-                            serverURL: appState.serverURL, token: appState.token
+                            serverURL: appState.serverURL, userId: appState.userId, token: appState.token
                         )
                     }
                 }
@@ -90,7 +90,7 @@ struct ContentView: View {
             initialCheckDone = true
             if !appState.serverUnreachable {
                 await LocalPlaybackStore.syncPendingPositions(
-                    serverURL: appState.serverURL, token: appState.token
+                    serverURL: appState.serverURL, userId: appState.userId, token: appState.token
                 )
                 DownloadManager.shared.downloadUserAvatar(
                     userId: appState.userId,

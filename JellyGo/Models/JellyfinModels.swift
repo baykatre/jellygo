@@ -267,12 +267,22 @@ struct JellyfinUserData: Codable, Hashable {
     var played: Bool?
     var isFavorite: Bool?
     let playCount: Int?
+    /// ISO 8601, as the server sends it (see `lastPlayed`).
+    var lastPlayedDate: String? = nil
 
     enum CodingKeys: String, CodingKey {
+        case lastPlayedDate = "LastPlayedDate"
         case playbackPositionTicks = "PlaybackPositionTicks"
         case played = "Played"
         case isFavorite = "IsFavorite"
         case playCount = "PlayCount"
+    }
+
+    /// When the server last saw this item played, on any device (whole seconds).
+    var lastPlayed: Date? {
+        // .NET sends seven fraction digits, which ISO8601DateFormatter does not read.
+        guard let lastPlayedDate, lastPlayedDate.count >= 19 else { return nil }
+        return ISO8601DateFormatter().date(from: lastPlayedDate.prefix(19) + "Z")
     }
 
     var resumePositionSeconds: Double? {
@@ -423,6 +433,13 @@ struct JellyfinMediaStream: Codable, Hashable {
     var isSDH: Bool {
         let t = (displayTitle ?? "").lowercased()
         return t.contains("sdh") || t.contains("hearing impaired") || t.contains("hi)") || t.contains("[hi]")
+    }
+
+    /// Picture based (PGS, VobSub, DVB): there is no text to fetch. Jellyfin answers a text request
+    /// with an error, after extracting every subtitle of the file first.
+    var isImageSubtitle: Bool {
+        let codec = (codec ?? "").lowercased()
+        return isSubtitle && ["pgs", "vobsub", "dvdsub", "dvd_sub", "dvbsub", "dvb_sub", "xsub"].contains { codec.contains($0) }
     }
 
     /// True if Jellyfin can serve this subtitle as an external SRT file.

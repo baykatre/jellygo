@@ -480,6 +480,13 @@ final class JellyfinAPI {
 
     // MARK: - Progress Reporting
 
+    /// True only if the server accepted the report.
+    private func delivered(_ request: URLRequest) async -> Bool {
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse else { return false }
+        return (200...299).contains(http.statusCode)
+    }
+
     func reportPlaybackStart(serverURL: String, itemId: String, playSessionId: String? = nil, token: String) async {
         guard let base = URL(string: serverURL) else { return }
         var req = baseRequest(url: base.appendingPathComponent("Sessions/Playing"), token: token)
@@ -492,8 +499,8 @@ final class JellyfinAPI {
 
     /// `playSessionId` ties the report to the server's stream, so a paused remux/transcode is
     /// kept alive instead of timing out.
-    func reportPlaybackProgress(serverURL: String, itemId: String, positionTicks: Int64, isPaused: Bool, playSessionId: String? = nil, token: String) async {
-        guard let base = URL(string: serverURL) else { return }
+    func reportPlaybackProgress(serverURL: String, itemId: String, positionTicks: Int64, isPaused: Bool, playSessionId: String? = nil, token: String) async -> Bool {
+        guard let base = URL(string: serverURL) else { return false }
         var req = baseRequest(url: base.appendingPathComponent("Sessions/Playing/Progress"), token: token)
         req.httpMethod = "POST"
         var body: [String: Any] = [
@@ -503,7 +510,7 @@ final class JellyfinAPI {
         ]
         if let playSessionId { body["PlaySessionId"] = playSessionId }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        _ = try? await URLSession.shared.data(for: req)
+        return await delivered(req)
     }
 
     func reportLivePlaybackProgress(serverURL: String, itemId: String, playSessionId: String?, liveStreamId: String?, mediaSourceId: String?, token: String) async {
@@ -544,6 +551,7 @@ final class JellyfinAPI {
         ]) else { return }
         var req = baseRequest(url: url, token: token)
         req.httpMethod = "POST"
+        req.timeoutInterval = 5 // the next channel waits for this
         _ = try? await URLSession.shared.data(for: req)
     }
 
@@ -562,14 +570,14 @@ final class JellyfinAPI {
         _ = try? await URLSession.shared.data(for: req)
     }
 
-    func reportPlaybackStopped(serverURL: String, itemId: String, positionTicks: Int64, playSessionId: String? = nil, token: String) async {
-        guard let base = URL(string: serverURL) else { return }
+    func reportPlaybackStopped(serverURL: String, itemId: String, positionTicks: Int64, playSessionId: String? = nil, token: String) async -> Bool {
+        guard let base = URL(string: serverURL) else { return false }
         var req = baseRequest(url: base.appendingPathComponent("Sessions/Playing/Stopped"), token: token)
         req.httpMethod = "POST"
         var body: [String: Any] = ["ItemId": itemId, "PositionTicks": positionTicks]
         if let playSessionId { body["PlaySessionId"] = playSessionId }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        _ = try? await URLSession.shared.data(for: req)
+        return await delivered(req)
     }
 
     func subtitleURL(serverURL: String, itemId: String, mediaSourceId: String, subtitleIndex: Int, format: String = "vtt") -> URL? {

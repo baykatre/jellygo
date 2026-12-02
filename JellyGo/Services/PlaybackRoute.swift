@@ -12,6 +12,8 @@ enum PlaybackMethod: Equatable {
     case directPlay
     /// The server only changes the container; the video stream is copied untouched.
     case remux
+    /// The same, but this device changes the container (`LocalRemux`).
+    case deviceRemux
     /// The server re-encodes the video.
     case transcode
     /// A downloaded file on this device.
@@ -66,7 +68,7 @@ enum VideoDecoderKind: Equatable {
     case hardware
     /// CPU decoding; the associated value names the decoder, e.g. "dav1d".
     case software(String)
-    /// The player does not say what decodes the video; the associated value names the framework.
+    /// Nobody can say what decodes the video; the associated value names the framework.
     case notReported(String)
 }
 
@@ -100,8 +102,29 @@ nonisolated enum AVPlayerCompatibility {
             let codec = DeviceDecodeCapabilities.normalized(video.codec ?? "")
             if !codec.isEmpty, !["h264", "hevc", "av1", "mpeg4"].contains(codec) { return true }
         }
-        if let audio, let codec = audio.codec?.lowercased(), !audioCodecs.contains(codec) { return true }
+        if let audio, !canPlay(audio: audio) { return true }
         return false
+    }
+
+    static func canPlay(audio: JellyfinMediaStream) -> Bool {
+        audio.codec.map { audioCodecs.contains($0.lowercased()) } ?? true
+    }
+
+    static func opens(container: String?) -> Bool {
+        (container ?? "").lowercased().split(separator: ",").contains { ["mp4", "m4v", "mov"].contains($0) }
+    }
+
+    /// Files often carry TrueHD or DTS next to an AC3/EAC3 of the same language. Unless the user
+    /// asked for that very track, the second one plays as it is; the server would turn the first
+    /// into AAC. Nil if there is none.
+    static func audioToPlay(instead audio: JellyfinMediaStream, of streams: [JellyfinMediaStream],
+                            wasChosen: Bool, isPlayable: (JellyfinMediaStream) -> Bool = canPlay(audio:)) -> JellyfinMediaStream? {
+        if isPlayable(audio) { return audio }
+        guard !wasChosen else { return nil }
+        return streams.first {
+            isPlayable($0) && $0.language == audio.language
+                && $0.displayTitle?.range(of: "comment|descri", options: [.regularExpression, .caseInsensitive]) == nil
+        }
     }
 }
 
@@ -115,6 +138,24 @@ nonisolated enum DeviceDecodeCapabilities {
     static let vp9 = VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9)
     /// HEVC with Dolby Vision metadata.
     static let dolbyVision = VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC)
+
+    /// Which decoder VideoToolbox picks for exactly this stream (codec, profile, size, depth).
+    /// AVPlayer decodes through VideoToolbox but does not report on it, so the question is put
+    /// to VideoToolbox with the format AVPlayer is playing. Nil if it gives no answer.
+    static func usesHardware(for format: CMFormatDescription) -> Bool? {
+        var session: VTDecompressionSession?
+        guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
+                                           imageBufferAttributes: nil, outputCallback: nil,
+                                           decompressionSessionOut: &session) == noErr, let session else { return nil }
+        defer { VTDecompressionSessionInvalidate(session) }
+        var value: CFTypeRef?
+        let status = withUnsafeMutablePointer(to: &value) {
+            VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                                  allocator: nil, valueOut: $0)
+        }
+        guard status == noErr else { return nil }
+        return value as? Bool
+    }
 
     /// By FFmpeg / Jellyfin codec name ("h264", "hevc", "av1", "vp9" ...).
     static func hardware(codecName: String) -> Bool {

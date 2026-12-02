@@ -163,6 +163,14 @@ nonisolated final class URLSessionAVIOContext: AbstractAVIOContext, @unchecked S
         return totalSize
     }
 
+    /// Starts afresh at the current position after reads gave up (the connection was lost).
+    func recover() {
+        condition.lock()
+        defer { condition.unlock() }
+        guard !closed, failed || retries > 0 else { return }
+        restart(at: position)
+    }
+
     override func close() {
         condition.lock()
         closed = true

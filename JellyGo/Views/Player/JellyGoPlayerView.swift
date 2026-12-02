@@ -41,6 +41,8 @@ struct JellyGoPlayerView: View {
     @State private var hideTask: Task<Void, Never>?
 
     @State private var isScrubbing = false
+    /// Unlike `onEnded`, this also ends when the system takes the touch away.
+    @GestureState private var isTouchingProgressBar = false
     @State private var scrubbedSeconds: Double = 0
     @State private var scrubTranslation: CGPoint = .zero
 
@@ -859,7 +861,7 @@ struct JellyGoPlayerView: View {
         Task {
             vm.stop()
             subtitleManager.reset()
-            async let _ = autoSelectSubtitle()
+            async let subtitle: () = autoSelectSubtitle()
             if localURL != nil,
                let dl = DownloadManager.shared.downloads.first(where: { $0.id == episode.id }),
                let dlURL = dl.localURL,
@@ -868,6 +870,7 @@ struct JellyGoPlayerView: View {
             } else {
                 await vm.load(item: episode, appState: appState)
             }
+            await subtitle   // leaving the scope without this would cancel it
         }
     }
 
@@ -1105,6 +1108,7 @@ struct JellyGoPlayerView: View {
                     .contentShape(Rectangle())
                     .highPriorityGesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                            .updating($isTouchingProgressBar) { _, touching, _ in touching = true }
                             .onChanged { val in
                                 let width = max(1, sliderContentSize.width)
                                 let total = max(1, vm.totalSeconds)
@@ -1154,6 +1158,17 @@ struct JellyGoPlayerView: View {
             .frame(height: 10)
             .disabled(vm.isLoading)
             .animation(.linear(duration: 0.05), value: scrubbedSeconds)
+            .onChange(of: isTouchingProgressBar) { _, touching in
+                guard !touching else { return }
+                // Swiping home from the progress bar: no onEnded, and the buttons stayed hidden.
+                Task { @MainActor in
+                    guard isScrubbing, !isTouchingProgressBar else { return }
+                    scrubTranslation = .zero
+                    isScrubbing = false
+                    needsSetStart = true
+                    pokeTimer()
+                }
+            }
             .onChange(of: isSlowScrubbing) { _, _ in
                 guard isScrubbing else { return }
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred()
@@ -1212,16 +1227,13 @@ struct JellyGoPlayerView: View {
         }
     }
 
-    /// "Video copied · Audio converted: DTS → AAC" for a remux.
-    private var remuxDetailText: Text {
-        let copied = String(localized: "Video copied", bundle: Self.bundle)
+    /// "Audio: DTS → AAC" if the server converts the sound; nil if it is copied like the video.
+    private var audioConversion: String? {
         let source = vm.statsSourceAudioCodec
         let decoded = vm.statsAudioCodec.components(separatedBy: " ").first?.uppercased() ?? ""
         guard !source.isEmpty, !decoded.isEmpty, decoded != "\u{2014}",
-              DeviceDecodeCapabilities.normalized(source) != DeviceDecodeCapabilities.normalized(decoded) else {
-            return Text(copied)
-        }
-        return Text("\(copied) · \(String(localized: "Audio converted", bundle: Self.bundle)): \(source) → \(decoded)")
+              DeviceDecodeCapabilities.normalized(source) != DeviceDecodeCapabilities.normalized(decoded) else { return nil }
+        return "\(String(localized: "Audio", bundle: Self.bundle)): \(source) → \(decoded)"
     }
 
     @ViewBuilder
@@ -1233,7 +1245,7 @@ struct JellyGoPlayerView: View {
             Text(String(localized: "ORIGINAL FILE", bundle: Self.bundle)).foregroundStyle(JGColor.success).bold()
         case .directPlay:
             Text(String(localized: "DIRECT PLAY", bundle: Self.bundle)).foregroundStyle(JGColor.success).bold()
-        case .remux:
+        case .remux, .deviceRemux:
             Text(String(localized: "DIRECT STREAM", bundle: Self.bundle)).foregroundStyle(JGColor.info).bold()
         case .transcode:
             Text(String(localized: "TRANSCODE", bundle: Self.bundle)).foregroundStyle(JGColor.warning).bold()
@@ -1272,10 +1284,8 @@ struct JellyGoPlayerView: View {
                 }
             }
             if !isLocal && vm.statsPlayMethod == .remux {
-                // Jellyfin's reasons explain why direct play failed (e.g. "video codec not
-                // supported" because the MKV profile excludes AV1); the video is copied anyway.
-                // Say what the server really does instead.
-                remuxDetailText.foregroundStyle(JGColor.info.opacity(0.9))
+                // Not Jellyfin's reasons: they explain why direct play failed, and the video is copied anyway.
+                if let audioConversion { Text(audioConversion).foregroundStyle(JGColor.info.opacity(0.9)) }
             } else if !isLocal && vm.statsPlayMethod == .transcode {
                 if vm.statsIsManualQuality {
                     Text(String(localized: "Reason: Manual quality (\(vm.selectedQuality.displayName))", bundle: Self.bundle))
@@ -1507,7 +1517,7 @@ struct JellyGoPlayerView: View {
                                     if item.isChannel {
                                         await vm.load(item: listItem, appState: appState)
                                     } else {
-                                        async let _ = autoSelectSubtitle()
+                                        async let subtitle: () = autoSelectSubtitle()
                                         if localURL != nil,
                                            let dl = DownloadManager.shared.downloads.first(where: { $0.id == listItem.id }),
                                            let dlURL = dl.localURL,
@@ -1516,6 +1526,7 @@ struct JellyGoPlayerView: View {
                                         } else {
                                             await vm.load(item: listItem, appState: appState)
                                         }
+                                        await subtitle   // leaving the scope without this would cancel it
                                     }
                                 }
                             }
@@ -2270,14 +2281,16 @@ struct JellyGoPlayerView: View {
             candidates.append(def)
         }
 
+        // Pictures cannot be shown as text, and asking for them makes the server read the whole file.
+        if localURL == nil { candidates.removeAll(where: \.isImageSubtitle) }
         guard !candidates.isEmpty else {
             return
         }
 
-        let mediaSourceId = richItem.mediaSources?.first?.id ?? richItem.id
-
+        let request = subtitleManager.beginRequest()
         // Try each candidate until one loads successfully
         for candidate in candidates {
+            guard subtitleManager.isCurrent(request) else { return }
             vm.currentSubtitleIndex = Int32(candidate.index)
 
             // Local playback
@@ -2289,27 +2302,54 @@ struct JellyGoPlayerView: View {
                 continue
             }
 
-            // Remote: try fetching as text
-            let success = await fetchSubtitleWithFallback(itemId: richItem.id, mediaSourceId: mediaSourceId, streamIndex: candidate.index)
-            if success {
+            if await loadRemoteSubtitle(candidate, of: richItem, request: request) {
                 return
             }
         }
     }
 
+    /// Streaming: a subtitle file next to the video is fetched at once. One inside the video is
+    /// read from the file being played when the engine can; otherwise the server extracts it,
+    /// which takes minutes of disk reading for a large film, so that waits for the picture.
+    @discardableResult
+    private func loadRemoteSubtitle(_ stream: JellyfinMediaStream, of activeItem: JellyfinItem, request: Int) async -> Bool {
+        guard !stream.isImageSubtitle else { return false }
+        let isInsideVideo = stream.isExternal != true
+        if isInsideVideo {
+            guard await vm.waitUntilPlaying(itemId: activeItem.id), subtitleManager.isCurrent(request) else { return false }
+            if let reader = vm.embeddedSubtitleReader(for: stream, in: activeItem.mediaStreams ?? []) {
+#if DEBUG
+                routeLog("subtitle \(stream.index) \(stream.codec ?? "-"): read from the playing file")
+#endif
+                subtitleManager.attach(reader)
+                return true
+            }
+            await vm.waitForBuffer()
+            guard subtitleManager.isCurrent(request) else { return false }
+        }
+        let loaded = await fetchSubtitleWithFallback(
+            itemId: activeItem.id, mediaSourceId: activeItem.mediaSources?.first?.id ?? activeItem.id,
+            streamIndex: stream.index, timeout: isInsideVideo ? 600 : 30, request: request)
+#if DEBUG
+        routeLog("subtitle \(stream.index) \(stream.codec ?? "-"): from the server, loaded=\(loaded)")
+#endif
+        return loaded
+    }
+
     /// Try fetching subtitle as SRT, fall back to VTT if server returns error.
     /// Returns true if subtitle was loaded successfully.
-    @discardableResult
-    private func fetchSubtitleWithFallback(itemId: String, mediaSourceId: String, streamIndex: Int) async -> Bool {
+    private func fetchSubtitleWithFallback(itemId: String, mediaSourceId: String, streamIndex: Int,
+                                           timeout: TimeInterval, request: Int) async -> Bool {
         let formats = ["srt", "vtt", "ass"]
-        for format in formats {
+        for format in formats where subtitleManager.isCurrent(request) {
             guard let url = DownloadManager.subtitleURL(
                 serverURL: appState.serverURL, itemId: itemId,
                 mediaSourceId: mediaSourceId,
                 streamIndex: streamIndex, token: appState.token,
                 format: format
             ) else { continue }
-            let success = await subtitleManager.load(from: url, token: appState.token)
+            let success = await subtitleManager.load(
+                from: url, token: appState.token, timeout: timeout, request: request)
             if success {
                 return true
             }
@@ -2342,11 +2382,8 @@ struct JellyGoPlayerView: View {
             return
         }
 
-        // Remote — fetch as text from server (handles both text and image-based)
-        let mediaSourceId = activeItem.mediaSources?.first?.id ?? activeItem.id
-        Task {
-            await fetchSubtitleWithFallback(itemId: activeItem.id, mediaSourceId: mediaSourceId, streamIndex: stream.index)
-        }
+        let request = subtitleManager.beginRequest()
+        Task { await loadRemoteSubtitle(stream, of: activeItem, request: request) }
     }
 
     /// Finds a local subtitle file matching the given stream.

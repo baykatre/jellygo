@@ -185,6 +185,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     @Published var audioTracks: [(index: Int32, name: String)] = []
     @Published private(set) var serverAudioStreams: [JellyfinMediaStream] = []
     @Published private(set) var usesServerAudioTracks = false
+    /// AVPlayer plays the original file, which also has audio it cannot play (DTS, TrueHD): the menu
+    /// lists every track of the file, and picking one of those makes the server convert it.
+    private var picksAudioInFile = false
     @Published var currentSubtitleIndex: Int32 = -1
     @Published var currentAudioIndex: Int32 = -1
 
@@ -202,7 +205,21 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     private var nowPlayingArtwork: MPMediaItemArtwork?
     private var playSessionId: String?
     private var liveStreamId: String?
+    /// Changes with every start and stop: a start that sees another value was overtaken.
+    private var currentStart = UUID()
+    /// The server is still closing the channel watched before.
+    private var closingChannel: Task<Void, Never>?
+    /// How long to keep asking for a channel whose stream turns out to be dead.
+    private var channelDeadline: Date?
     private var mediaSourceId: String?
+#if canImport(KSPlayer)
+    /// Repackages the MKV being played for AVPlayer on this device.
+    private var localRemux: LocalRemux?
+    private var liveRemux: LiveRemux?
+#endif
+    /// Items whose local remux failed; they go through the server.
+    private var localRemuxFailed: Set<String> = []
+    private var foregroundObserver: AnyCancellable?
 
     init() {
         // Select engine based on user preference
@@ -216,6 +233,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             statsEngineLabel = "KSPlayer"
         }
         engine.delegate = self
+#if canImport(KSPlayer)
+        foregroundObserver = NotificationCenter.default
+            .publisher(for: UIApplication.willEnterForegroundNotification)
+            .sink { [weak self] _ in self?.localRemux?.appCameBack(); self?.liveRemux?.appCameBack() }
+#endif
         engine.onPipStopped = { [weak self] in
             DispatchQueue.main.async {
                 self?.handlePipStopped()
@@ -232,6 +254,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     // MARK: - PlayerEngineDelegate
 
     func engineStateChanged(isPlaying: Bool, isBuffering: Bool, error: String?) {
+        if let error, leaveLocalRemux(because: error) { return }
         self.isPlaying = isPlaying
         if let error { self.error = error }
 
@@ -305,16 +328,26 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         } else {
             currentSubtitleIndex = engine.currentSubtitleTrackIndex
         }
-        if !usesServerAudioTracks {
-            // Engine indexes and Jellyfin stream indexes are different namespaces.
-            let playable = audio.filter { $0.0 >= 0 }
-            if let selectedAudioStreamIndex,
-               let offset = serverAudioStreams.firstIndex(where: { $0.index == selectedAudioStreamIndex }),
-               playable.indices.contains(offset), engine.currentAudioTrackIndex != playable[offset].0 {
-                engine.setAudioTrack(playable[offset].0)
+        if !usesServerAudioTracks || picksAudioInFile {
+            if let selectedAudioStreamIndex, let track = engineAudioTrack(for: selectedAudioStreamIndex),
+               engine.currentAudioTrackIndex != track {
+                engine.setAudioTrack(track)
             }
-            currentAudioIndex = engine.currentAudioTrackIndex
+            if !usesServerAudioTracks { currentAudioIndex = engine.currentAudioTrackIndex }
         }
+    }
+
+    /// Engine indexes and Jellyfin stream indexes are different namespaces, so match by place.
+    /// AVPlayer leaves out some of the tracks it cannot play.
+    private func engineAudioTrack(for streamIndex: Int) -> Int32? {
+        let tracks = audioTracks.filter { $0.index >= 0 }
+        var streams = serverAudioStreams
+        if picksAudioInFile, tracks.count != streams.count {
+            streams = streams.filter(AVPlayerCompatibility.canPlay(audio:))
+            guard tracks.count == streams.count else { return nil }
+        }
+        guard let place = streams.firstIndex(where: { $0.index == streamIndex }), tracks.indices.contains(place) else { return nil }
+        return tracks[place].index
     }
 
     func engineVideoSizeChanged(_ size: CGSize) {
@@ -441,6 +474,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     // MARK: - Load Local
 
     func loadLocal(url: URL, item: JellyfinItem, appState: AppState) async {
+        closeLocalRemux()
         self.item = item
         self.appState = appState
         DispatchQueue.main.async {
@@ -535,6 +569,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         selectedQuality = qualityOverride ?? appState.defaultVideoQuality
         selectedAudioStreamIndex = nil
         usesServerAudioTracks = false
+        channelDeadline = nil
         serverAudioStreams = (item.mediaStreams ?? item.mediaSources?.first?.mediaStreams ?? []).filter(\.isAudio)
         mediaSourceId = item.mediaSources?.first?.id
         await MainActor.run {
@@ -571,9 +606,116 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         Task { await JellyfinAPI.shared.stopEncoding(serverURL: serverURL, playSessionId: session, token: token) }
     }
 
-    private func startPlayback(jellyfinStartTicks: Int64, seekMs: Int32) async {
+    // MARK: - Local remux
+
+    private func closeLocalRemux() {
+#if canImport(KSPlayer)
+        localRemux?.stop()
+        localRemux = nil
+        liveRemux?.stop()
+        liveRemux = nil
+#endif
+    }
+
+    /// The local remux (or AVPlayer on it) failed: plays on from the same place through the server.
+    /// False if nothing was being repackaged here.
+    private func leaveLocalRemux(because reason: String) -> Bool {
+#if canImport(KSPlayer)
+        guard localRemux != nil || liveRemux != nil, let item else { return false }
+#if DEBUG
+        routeLog("local remux given up: \(reason)")
+#endif
+        localRemuxFailed.insert(item.id)
+        let position = resumeMs > 0 && !reachedResumePoint ? resumeMs : engine.currentTimeMs
+        positionTimer?.cancel()
+        closeLocalRemux()
+        isLoading = true
+        isPlaying = false
+        Task {
+            // Not from inside the engine's own callback.
+            guard self.item?.id == item.id else { return }
+            // A channel: lets the server close its stream first.
+            if item.isChannel { await changeQuality(to: selectedQuality); return }
+            engine.stop()
+            await startPlayback(jellyfinStartTicks: Int64(position) * 10_000, seekMs: position)
+        }
+        return true
+#else
+        return false
+#endif
+    }
+
+#if canImport(KSPlayer)
+    /// Starts repackaging a channel on this device. Nil if it has to be played by FFmpeg.
+    private func openLiveRemux(_ source: LiveRemux.Source, item: JellyfinItem,
+                               deadline: Date = Date().addingTimeInterval(12)) async -> URL? {
+        // "Direct" plays the stream untouched, as it does with files.
+        guard engine.usesLocalRemux, !selectedQuality.forceDirectPlay, !localRemuxFailed.contains(item.id),
+              !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay })
+        else { return nil }
+        // Gives back the connection of the channel before: many providers allow only one.
+        engine.stop()
+        let remux = LiveRemux(source: source)
+        liveRemux = remux
+        remux.onFailure { [weak self, weak remux] in
+            Task { @MainActor in
+                guard let self, let remux, self.liveRemux === remux else { return }
+                _ = self.leaveLocalRemux(because: "channel unreadable")
+            }
+        }
+        if await remux.open() { return remux.playlistURL }
+        guard liveRemux === remux else { return nil }
+        liveRemux = nil
+        if remux.didConnect {
+            localRemuxFailed.insert(item.id)
+        } else if ExternalLiveTvID.isExternal(item.id), Date() < deadline {
+            // The provider may not have noticed yet that the last channel was closed.
+            try? await Task.sleep(for: .seconds(1))
+            guard self.item?.id == item.id, liveRemux == nil else { return nil }
+            return await openLiveRemux(source, item: item, deadline: deadline)
+        }
+        return nil
+    }
+
+    /// Opens the original MKV for repackaging on this device. Nil if it has to go through the
+    /// server: another container, audio AVPlayer cannot decode, AirPlay, an unusable file.
+    private func openLocalRemux(source: JellyfinMediaSource, item: JellyfinItem, appState: AppState,
+                                video: JellyfinMediaStream?, audio: JellyfinMediaStream?, audioWasChosen: Bool,
+                                seekMs: Int32) async -> (remux: LocalRemux, audio: JellyfinMediaStream)? {
+        let containers = (source.container ?? "").lowercased().split(separator: ",")
+        guard engine.usesLocalRemux, !localRemuxFailed.contains(item.id),
+              containers.contains("mkv") || containers.contains("webm"),
+              !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay }),
+              let audio, let url = JellyfinAPI.shared.streamURL(
+                serverURL: appState.serverURL, itemId: item.id, mediaSourceId: source.id, token: appState.token)
+        else { return nil }
+
+        let inFile = (source.mediaStreams ?? []).filter { $0.isAudio && $0.isExternal != true }.sorted { $0.index < $1.index }
+        // Fewer than AVPlayer plays from a file: no PCM.
+        let copied = Set(JellyfinMediaRequestBuilder.avPlayerAudioCodecs.split(separator: ",").map(String.init))
+        guard let track = AVPlayerCompatibility.audioToPlay(
+                instead: audio, of: inFile, wasChosen: audioWasChosen,
+                isPlayable: { copied.contains($0.codec?.lowercased() ?? "") }),
+              let ordinal = inFile.firstIndex(where: { $0.index == track.index }) else { return nil }
+
+        guard let remux = await LocalRemux.open(LocalRemux.Source(
+            url: url, audioTrack: ordinal, startSeconds: Double(seekMs) / 1000,
+            videoRange: video?.videoRangeType ?? video?.videoRange ?? "")) else { return nil }
+        remux.onFailure { [weak self] in
+            Task { @MainActor in _ = self?.leaveLocalRemux(because: "source unreadable") }
+        }
+        return (remux, track)
+    }
+#endif
+
+    private func startPlayback(jellyfinStartTicks: Int64, seekMs wantedMs: Int32) async {
+        var seekMs = wantedMs
         guard let item, let appState else { return }
         endServerEncoding()
+        closeLocalRemux()
+        picksAudioInFile = false
+        let start = UUID()
+        currentStart = start
 
         // External playlist channel: no PlaybackInfo, no Jellyfin session at all.
         if ExternalLiveTvID.isExternal(item.id) {
@@ -661,6 +803,13 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             return
         }
 
+        if isLiveTV {
+            // Providers often allow one connection: the channel before has to give it back first.
+            await closingChannel?.value
+            guard currentStart == start else { return }
+            if channelDeadline == nil { channelDeadline = Date().addingTimeInterval(25) }
+        }
+
         do {
             let audioIdx = selectedAudioStreamIndex
             let info = try await JellyfinAPI.shared.getPlaybackInfo(
@@ -679,6 +828,14 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 directPlayProfiles: isLiveTV ? JellyfinMediaRequestBuilder.liveTVDirectPlayProfiles : engine.directPlayProfiles,
                 codecProfiles: isLiveTV ? [] : engine.codecProfiles
             )
+            if isLiveTV, currentStart != start {
+                // Another channel was picked meanwhile, and nobody else knows this stream.
+                if let opened = info.mediaSources.first?.liveStreamId {
+                    await JellyfinAPI.shared.closeLiveStream(
+                        serverURL: appState.serverURL, liveStreamId: opened, token: appState.token)
+                }
+                return
+            }
             self.playSessionId = info.playSessionId
             if isLiveTV {
                 print("[LIVETV] playSessionId=\(info.playSessionId ?? "nil") mediaSources count: \(info.mediaSources.count)")
@@ -777,6 +934,30 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 return
             }
 
+            if isLiveTV, transcodeURL == nil, !(await Self.hasStream(url)) {
+                guard currentStart == start else { return }
+                // Jellyfin reports a channel as open even if its source refused it, for example
+                // because the provider has not noticed yet that the last channel was closed.
+#if DEBUG
+                routeLog("channel has no stream, asking again")
+#endif
+                if let lsid = source.liveStreamId {
+                    self.liveStreamId = nil
+                    await JellyfinAPI.shared.closeLiveStream(
+                        serverURL: appState.serverURL, liveStreamId: lsid, token: appState.token)
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                guard currentStart == start else { return }
+                if let channelDeadline, Date() < channelDeadline {
+                    await startPlayback(jellyfinStartTicks: 0, seekMs: 0)
+                } else {
+                    self.error = String(localized: "No playable source found", bundle: AppState.currentBundle)
+                    self.isLoading = false
+                }
+                return
+            }
+            guard !isLiveTV || currentStart == start else { return }
+
             let streams = source.mediaStreams ?? []
             let videoStream = streams.first(where: { $0.isVideo })
             let sourceAudio = streams.filter(\.isAudio)
@@ -790,7 +971,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 selectedAudioStreamIndex = selected
                 currentAudioIndex = selected.map(Int32.init) ?? -1
             }
-            let audioStream = serverAudioStreams.first(where: { $0.index == selectedAudioStreamIndex })
+            var audioStream = serverAudioStreams.first(where: { $0.index == selectedAudioStreamIndex })
                 ?? sourceAudio.first
 
             // Get transcode reasons from source field or parse from URL
@@ -828,11 +1009,40 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             let exceedsCap = capBitrate.map { cap in (videoStream?.bitRate ?? 0) > cap } ?? false
             // Judge the URL we actually play: it has the server's subtitle burn-in stripped.
             let playedServerURL = isTranscoding ? url.absoluteString : nil
-            let method = PlaybackMethod.fromServer(transcodingURL: playedServerURL, reasons: reasons,
+            var method = PlaybackMethod.fromServer(transcodingURL: playedServerURL, reasons: reasons,
                                                    sourceExceedsBitrateCap: exceedsCap)
             pendingCopyCheck = PlaybackMethod.needsDecoderCheck(
                 transcodingURL: playedServerURL, reasons: reasons, sourceExceedsBitrateCap: exceedsCap)
                 ? (videoStream?.codec ?? "", videoStream?.width ?? 0) : nil
+#if canImport(KSPlayer)
+            // The server would only change the container: do that here, from the original file.
+            if method == .remux, !isManual, !isLiveTV,
+               let opened = await openLocalRemux(source: source, item: item, appState: appState, video: videoStream,
+                                                 audio: audioStream, audioWasChosen: audioIdx != nil, seekMs: seekMs) {
+                guard self.item?.id == item.id else { opened.remux.stop(); return }
+                localRemux = opened.remux
+                url = opened.remux.masterURL
+                if seekMs > 0 { seekMs = Int32(opened.remux.start(for: Double(seekMs) / 1000) * 1000) }
+                method = .deviceRemux
+                pendingCopyCheck = nil
+                reasons = []
+                audioStream = opened.audio
+                selectedAudioStreamIndex = opened.audio.index
+                currentAudioIndex = Int32(opened.audio.index)
+            }
+#endif
+            // The same for an MP4 the server lets us play as it is.
+            if method == .directPlay, !isLiveTV, engine.usesLocalRemux, let audio = audioStream,
+               sourceAudio.contains(where: { !AVPlayerCompatibility.canPlay(audio: $0) }),
+               let track = AVPlayerCompatibility.audioToPlay(instead: audio, of: sourceAudio, wasChosen: audioIdx != nil),
+               AVPlayerCompatibility.opens(container: source.container),
+               !AVPlayerCompatibility.cannotPlay(video: videoStream, audio: track) {
+                picksAudioInFile = true
+                usesServerAudioTracks = true
+                audioStream = track
+                selectedAudioStreamIndex = track.index
+                currentAudioIndex = Int32(track.index)
+            }
 #if DEBUG
             routeLog("caps hevc=\(DeviceDecodeCapabilities.hevc) av1=\(DeviceDecodeCapabilities.av1) vp9=\(DeviceDecodeCapabilities.vp9) quality=\(self.selectedQuality.rawValue)")
             routeLog("profiles=\(engine.directPlayProfiles)")
@@ -874,7 +1084,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 self.statsAudioLabel = isTranscoding
                     ? (audioStream?.languageName ?? audioStream?.displayTitle ?? audioStream?.language ?? "")
                     : aLabel
-                self.statsContainer = source.container?.uppercased() ?? "\u{2014}"
+                // "MKV → MP4": the container is changed on this device.
+                self.statsContainer = (source.container?.uppercased() ?? "\u{2014}") + (method == .deviceRemux ? " → MP4" : "")
                 self.statsIsTranscoding = videoReencoded
                 self.statsPlayMethod = method
                 self.statsTranscodeReasons = reasons
@@ -896,13 +1107,27 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             // Currently disabled — KSPlayer appears to report absolute time on transcode
 
             if isLiveTV { print("[LIVETV] Playing URL: \(JellyfinMediaRequestBuilder.masked(url))") }
+            var isLiveRemux = false
+#if canImport(KSPlayer)
+            if isLiveTV, !isTranscoding {
+                let opened = await openLiveRemux(LiveRemux.Source(url: url), item: item)
+                guard currentStart == start else { return }
+                if let opened {
+                    url = opened
+                    isLiveRemux = true
+                    DispatchQueue.main.async { self.statsPlayMethod = .deviceRemux; self.statsContainer += " → MP4" }
+                }
+            }
+#endif
 
             engine.play(url: url, startTimeMs: isLiveTV ? 0 : seekMs, options: [
                 "appState": appState,
                 "disableSubs": disableEngineSubtitlesFlag,
                 "useStartTime": !isLiveTV && useStartTime,
                 "isTranscoding": isTranscoding,
+                "localRemux": localRemux as Any,
                 "isLiveTV": isLiveTV,
+                "isLiveRemux": isLiveRemux,
                 // Lets the engine skip AVPlayer for containers it cannot open (MKV...).
                 "container": isTranscoding ? "" : (source.container ?? ""),
                 // ...and for files AVPlayer rejects anyway (hev1 HEVC, DTS audio...).
@@ -933,6 +1158,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
         if disableEngineSubtitlesFlag { engine.setSubtitleTrack(-1) }
         await waitForPlaying()
+        guard !isLiveTV || currentStart == start else { return }
+#if canImport(KSPlayer)
+        // Neither playing nor failed after all that time.
+        if !engine.isPlaying, isLoading, self.item?.id == item.id, leaveLocalRemux(because: "did not start") { return }
+#endif
         if playbackSpeed != 1.0 { engine.setRate(playbackSpeed) }
         if disableEngineSubtitlesFlag { engine.setSubtitleTrack(-1) }
         DispatchQueue.main.async {
@@ -949,6 +1179,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     /// Plays an external list's stream URL directly. Nothing is sent to the Jellyfin server
     /// (no PlaybackInfo, no progress/stop reports) and no Jellyfin token is attached.
     private func startExternalPlayback(item: JellyfinItem, appState: AppState) async {
+        let start = currentStart
         playSessionId = nil
         liveStreamId = nil
         mediaSourceId = nil
@@ -978,7 +1209,17 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         // Both engines read these: KSPlayer (FFmpeg user_agent / referer), VLC (:http-user-agent / :http-referrer).
         if let ua = playback.userAgent { options["httpUserAgent"] = ua }
         if let ref = playback.referrer { options["httpReferrer"] = ref }
-        engine.play(url: playback.url, startTimeMs: 0, options: options)
+        var url = playback.url
+#if canImport(KSPlayer)
+        let opened = await openLiveRemux(LiveRemux.Source(url: url, userAgent: playback.userAgent, referrer: playback.referrer), item: item)
+        guard currentStart == start else { return }
+        if let opened {
+            url = opened
+            options["isLiveRemux"] = true
+            statsPlayMethod = .deviceRemux
+        }
+#endif
+        engine.play(url: url, startTimeMs: 0, options: options)
 
         await waitForPlaying()
         DispatchQueue.main.async {
@@ -988,6 +1229,15 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         startPositionTimer()
         startMetricsTimer()
         setupNowPlaying()
+    }
+
+    /// Whether the server really sends something at this address.
+    private static func hasStream(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        guard let (bytes, response) = try? await URLSession.shared.bytes(for: request) else { return false }
+        bytes.task.cancel()
+        return ((response as? HTTPURLResponse)?.statusCode ?? 200) < 400
     }
 
     private func waitForPlaying() async {
@@ -1002,12 +1252,14 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     func changeQuality(to quality: VideoQuality) async {
         guard let item else { return }
         selectedQuality = quality
+        channelDeadline = nil
 
         // Live TV restarts at the live edge, never at the previous player's clock.
         let currentMs: Int32 = item.isChannel ? 0 : engine.currentTimeMs
 
         positionTimer?.cancel()
         engine.stop()
+        closeLocalRemux()
         DispatchQueue.main.async { self.isLoading = true; self.isPlaying = false; self.error = nil }
 
         if item.isChannel, let appState, let lsid = liveStreamId {
@@ -1082,10 +1334,59 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         guard serverAudioStreams.contains(where: { $0.index == Int(index) }) else { return }
         currentAudioIndex = index
         selectedAudioStreamIndex = Int(index)
+        if picksAudioInFile, serverAudioStreams.contains(where: { $0.index == Int(index) && AVPlayerCompatibility.canPlay(audio: $0) }),
+           let track = engineAudioTrack(for: Int(index)) {
+            engine.setAudioTrack(track)
+            return
+        }
         Task {
             // Re-negotiate the same quality and source with the selected server audio index.
             await changeQuality(to: selectedQuality)
         }
+    }
+
+    // MARK: - Subtitle sources
+
+    /// True once the picture of this item is moving; false if it never starts (or another item
+    /// takes its place). A subtitle inside the file waits for this: the server has to read the
+    /// whole file to extract it, from the same disk that is feeding the player.
+    func waitUntilPlaying(itemId: String) async -> Bool {
+        for _ in 0..<600 {
+            if Task.isCancelled || error != nil { return false }
+            if let item, item.id != itemId { return false }
+            if item?.id == itemId, !isLoading { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
+    /// Gives the player a head start before the server is asked to extract a subtitle.
+    func waitForBuffer() async {
+        for _ in 0..<20 {
+            if Task.isCancelled || bufferedPosition * totalSeconds - currentSeconds >= 20 { return }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// Reads a subtitle from the file being played. Nil when the engine cannot (AVPlayer, VLC,
+    /// a server stream): then it has to come from the server.
+    func embeddedSubtitleReader(for stream: JellyfinMediaStream,
+                                in streams: [JellyfinMediaStream]) -> ((Double) -> [SubtitleEntry])? {
+        // Jellyfin counts external files too, so match by place among the file's own tracks.
+        let own = streams.filter { $0.isSubtitle && $0.isExternal != true }.sorted { $0.index < $1.index }
+        guard !stream.isImageSubtitle, let track = own.firstIndex(where: { $0.index == stream.index }) else { return nil }
+#if canImport(KSPlayer)
+        if let localRemux {
+            guard localRemux.subtitleTracks == own.map(\.isImageSubtitle) else { return nil }
+            return { [weak localRemux] seconds in
+                (localRemux?.subtitleLines(track: track, at: seconds) ?? []).compactMap { line in
+                    SubtitleEntry.plainText(line.text).map { SubtitleEntry(index: 0, start: line.start, end: line.end, text: $0) }
+                }
+            }
+        }
+#endif
+        guard engine.embeddedSubtitleTracks == own.map(\.isImageSubtitle) else { return nil }
+        return { [weak self] seconds in self?.engine.embeddedSubtitleLines(track: track, at: seconds) ?? [] }
     }
 
     /// Force stop playback, killing PiP if active. Used by the close (X) button.
@@ -1106,7 +1407,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     private func stopInternal() {
         positionTimer?.cancel()
         metricsTimer?.cancel()
+        currentStart = UUID()
         engine.stop()
+        closeLocalRemux()
         NowPlayingManager.shared.clearNowPlaying()
         guard let item, let appState else { return }
         self.item = nil
@@ -1121,9 +1424,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             ticks = Int64(Double(position) * Double(effectiveRunTimeTicks))
         }
 
-        if !isLive && currentSeconds > 2 {
-            LocalPlaybackStore.savePosition(currentSeconds, for: item.id)
-        }
+        let savedSeconds = !isLive && currentSeconds > 2 ? currentSeconds : nil
+        if let savedSeconds { LocalPlaybackStore.savePosition(savedSeconds, for: item.id) }
 
         if ExternalLiveTvID.isExternal(item.id) {
             // External list channel: nothing was opened on the Jellyfin server.
@@ -1136,19 +1438,23 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         let capturedLiveStreamId = self.liveStreamId
         let capturedPlaySessionId = self.playSessionId
         self.playSessionId = nil
+        self.liveStreamId = nil
+        if isLive, let lsid = capturedLiveStreamId {
+            // Releases the tuner. The next channel waits for it.
+            closingChannel = Task {
+                await JellyfinAPI.shared.closeLiveStream(
+                    serverURL: appState.serverURL, liveStreamId: lsid, token: appState.token)
+            }
+        }
         Task {
             if NetworkMonitor.shared.isConnected {
-                await JellyfinAPI.shared.reportPlaybackStopped(
+                let reported = await JellyfinAPI.shared.reportPlaybackStopped(
                     serverURL: appState.serverURL, itemId: item.id,
                     positionTicks: ticks, playSessionId: capturedPlaySessionId, token: appState.token)
+                if reported, let savedSeconds { LocalPlaybackStore.markSynced(item.id, seconds: savedSeconds) }
                 if let session = capturedPlaySessionId {
                     await JellyfinAPI.shared.stopEncoding(
                         serverURL: appState.serverURL, playSessionId: session, token: appState.token)
-                }
-                // Close the live stream to release the tuner
-                if isLive, let lsid = capturedLiveStreamId {
-                    await JellyfinAPI.shared.closeLiveStream(
-                        serverURL: appState.serverURL, liveStreamId: lsid, token: appState.token)
                 }
             }
             await MainActor.run {
@@ -1183,10 +1489,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 if secs > 2 { LocalPlaybackStore.savePosition(secs, for: item.id) }
                 self.updateNowPlayingPlaybackState()
                 if NetworkMonitor.shared.isConnected {
-                    await JellyfinAPI.shared.reportPlaybackProgress(
+                    let reported = await JellyfinAPI.shared.reportPlaybackProgress(
                         serverURL: appState.serverURL, itemId: item.id,
                         positionTicks: ticks, isPaused: !isPlaying,
                         playSessionId: self.playSessionId, token: appState.token)
+                    if reported { LocalPlaybackStore.markSynced(item.id, seconds: secs) }
                 }
             }
         }

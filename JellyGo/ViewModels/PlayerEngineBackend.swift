@@ -104,6 +104,15 @@ protocol PlayerEngineBackend: AnyObject {
     func ambientFrame() -> CVPixelBuffer?
     var supportsAmbientFrames: Bool { get }
 
+    /// The text subtitles this engine reads from the file it plays, one entry per subtitle track
+    /// inside the file (true = picture based, no text). Nil when it hands out none.
+    var embeddedSubtitleTracks: [Bool]? { get }
+    /// Lines of one of those tracks that are due at this time. Each line is handed out once.
+    func embeddedSubtitleLines(track: Int, at seconds: Double) -> [SubtitleEntry]
+
+    /// True if the engine wants MKVs repackaged on this device (`LocalRemux`) instead of by the server.
+    var usesLocalRemux: Bool { get }
+
     /// Whether transcodes may be AV1 for this engine (needs hardware AV1 decoding).
     var allowsAV1Transcode: Bool { get }
 
@@ -163,4 +172,7 @@ extension PlayerEngineBackend {
     var supportsAmbientFrames: Bool { false }
     var allowsAV1Transcode: Bool { true }
     var isOpeningAtResumePosition: Bool { false }
+    var embeddedSubtitleTracks: [Bool]? { nil }
+    var usesLocalRemux: Bool { false }
+    func embeddedSubtitleLines(track: Int, at seconds: Double) -> [SubtitleEntry] { [] }
 }

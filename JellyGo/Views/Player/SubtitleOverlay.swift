@@ -8,6 +8,18 @@ struct SubtitleEntry {
     let start: Double   // seconds
     let end: Double     // seconds
     let text: String
+
+    /// Text of a line decoded from the file, without markup. Nil if nothing is left to show.
+    static func plainText(_ raw: String) -> String? {
+        let text = raw
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\{\\\\[^}]*\\}", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\h", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // ASS vector drawings ("m 0 0 l 100 0 ...") are shapes, not words.
+        let isDrawing = text.range(of: "^m\\s+-?[0-9.]+\\s+-?[0-9.]+\\s+[lbmns]\\s", options: .regularExpression) != nil
+        return text.isEmpty || isDrawing ? nil : text
+    }
 }
 
 enum SRTParser {
@@ -164,21 +176,36 @@ final class SubtitleManager: ObservableObject {
     var delaySecs: Double = 0
 
     private var lastIndex = 0
+    /// Set while the lines come from the file being played instead of a subtitle file.
+    private var reader: ((Double) -> [SubtitleEntry])?
+    /// Bumped whenever another subtitle (or none) is chosen, so a slow answer for the previous
+    /// choice cannot replace it.
+    private var request = 0
 
     func reset() {
-        currentText = ""
-        entries = []
-        isLoaded = false
+        clear()
         delaySecs = 0
-        lastIndex = 0
+    }
+
+    /// Starts choosing a subtitle; results count only while `isCurrent` holds for the returned number.
+    func beginRequest() -> Int {
+        clear()
+        return request
+    }
+
+    func isCurrent(_ request: Int) -> Bool { request == self.request && !Task.isCancelled }
+
+    /// Takes the lines from the file being played, as it reads them.
+    func attach(_ reader: @escaping (Double) -> [SubtitleEntry]) {
+        self.reader = reader
+        isLoaded = true
     }
 
     /// Fetch and parse subtitle from URL. Returns true on success.
-    @discardableResult
-    func load(from url: URL, token: String) async -> Bool {
+    func load(from url: URL, token: String, timeout: TimeInterval, request: Int) async -> Bool {
         // Header-only auth: any query token is stripped so the request carries one channel.
         var req = URLRequest(url: JellyfinMediaRequestBuilder.strippingTokens(url))
-        req.timeoutInterval = 30
+        req.timeoutInterval = timeout
         req.setValue(JellyfinMediaRequestBuilder.authorizationHeaderValue(token: token), forHTTPHeaderField: "Authorization")
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
@@ -197,7 +224,7 @@ final class SubtitleManager: ObservableObject {
             if parsed.isEmpty {
                 parsed = ASSParser.parse(content)
             }
-            guard !parsed.isEmpty else {
+            guard !parsed.isEmpty, isCurrent(request) else {
                 return false
             }
             entries = parsed
@@ -222,10 +249,15 @@ final class SubtitleManager: ObservableObject {
     }
 
     func update(currentSeconds: Double) {
+        let t = currentSeconds + delaySecs
+        if let reader {
+            for line in reader(t) where !entries.contains(where: { $0.start == line.start && $0.text == line.text }) {
+                entries.insert(line, at: entries.firstIndex { $0.start > line.start } ?? entries.count)
+            }
+        }
         guard isLoaded, !entries.isEmpty else {
             return
         }
-        let t = currentSeconds + delaySecs
 
         // Quick search from last known position
         // Most subtitle lookups are sequential, so start near lastIndex
@@ -262,6 +294,8 @@ final class SubtitleManager: ObservableObject {
         currentText = ""
         isLoaded = false
         lastIndex = 0
+        reader = nil
+        request += 1
     }
 }
 
