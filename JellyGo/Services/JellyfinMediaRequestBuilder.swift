@@ -32,6 +32,16 @@ nonisolated enum JellyfinMediaRequestBuilder {
     /// Default for the KSPlayer engine (AVPlayer/VideoToolbox decode AV1 in hardware).
     static var preferredTranscodingVideoCodecs: String { transcodingVideoCodecs(allowAV1: true) }
 
+    /// Live TV always plays in FFmpeg (raw MPEG-TS over HTTP, MPEG-2, fast zapping), so tuner
+    /// and IPTV streams must direct-play: an HLS remux on the server only adds start-up time.
+    /// The VOD profiles (AVPlayer first) must not be used for channels.
+    static let liveTVDirectPlayProfiles: [[String: String]] = [[
+        "Container": "ts,mpegts,m2ts,mp4,m4v,mov,mkv",
+        "Type": "Video",
+        "VideoCodec": "h264,hevc,h265,mpeg2video,mpeg4,vc1",
+        "AudioCodec": ffmpegAudioCodecs,
+    ]]
+
     /// Jellyfin VideoRangeType values that carry Dolby Vision.
     static let dolbyVisionRangeTypes = "DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|DOVIInvalid"
 

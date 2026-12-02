@@ -654,8 +654,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 forceTranscode: doviNeedsTranscode,
                 isLiveTV: isLiveTV,
                 videoCodecs: JellyfinMediaRequestBuilder.transcodingVideoCodecs(allowAV1: engine.allowsAV1Transcode),
-                directPlayProfiles: engine.directPlayProfiles,
-                codecProfiles: engine.codecProfiles
+                directPlayProfiles: isLiveTV ? JellyfinMediaRequestBuilder.liveTVDirectPlayProfiles : engine.directPlayProfiles,
+                codecProfiles: isLiveTV ? [] : engine.codecProfiles
             )
             self.playSessionId = info.playSessionId
             if isLiveTV {
