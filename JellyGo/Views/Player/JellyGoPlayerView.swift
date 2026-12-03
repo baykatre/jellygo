@@ -2,6 +2,7 @@ import SwiftUI
 import MediaPlayer
 import Combine
 import AVFoundation
+import AVKit
 import os
 
 // MARK: - JellyGoPlayerView
@@ -74,6 +75,13 @@ struct JellyGoPlayerView: View {
     @State private var showDelayBar = false
     @State private var showHUD = false
 
+    /// The player draws under the safe area, so the window's insets are kept here.
+    @State private var screenInsets = EdgeInsets()
+
+    /// Where the last ±10 button went, so quick taps add up before the engine gets there.
+    @State private var skipTarget: Double?
+    @State private var skipTargetTask: Task<Void, Never>?
+
     // Skip accumulator (double-tap)
     @State private var skipAccum: Int = 0
     @State private var skipCommitTask: Task<Void, Never>?
@@ -90,6 +98,16 @@ struct JellyGoPlayerView: View {
     @State private var showEpisodeList = false
     @State private var episodeListItems: [JellyfinItem] = []
 
+
+    /// Apple's own screen takes over: its controls, menus and subtitles instead of ours.
+    private var usesAppleScreen: Bool { appState.playerEngine == .apple && !vm.keepsOwnScreen && !isInline }
+    private var applePlayer: AVPlayer? { isInline ? nil : vm.applePlayer }
+
+    /// Loading for Apple's screen: the film's picture and a close button where Apple's will be, nothing
+    /// that Apple's controls would replace a moment later.
+    private var isLoadingForApple: Bool {
+        usesAppleScreen && vm.isLoading && vm.error == nil
+    }
 
     private var isSlowScrubbing: Bool {
         isScrubbing && scrubTranslation.y >= 60
@@ -201,14 +219,45 @@ struct JellyGoPlayerView: View {
                             .onDisappear { updateAmbientSampling(false) }
                     }
 
-                    vm.makeVideoSurface()
-                        .scaleEffect(videoScale)
-                        .opacity(vm.isLoading ? 0 : 1)
-                        .modifier(GammaBoostModifier(
-                            boost: vm.needsViewBrightnessBoost ? vm.brightnessBoost : 1.0))
+                    if applePlayer == nil {
+                        vm.makeVideoSurface()
+                            .scaleEffect(videoScale)
+                            .opacity(vm.isLoading || vm.isOnTelevision ? 0 : 1)
+                            .modifier(GammaBoostModifier(
+                                boost: vm.needsViewBrightnessBoost ? vm.brightnessBoost : 1.0))
+                            .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
+                            .clipped()
+                            .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
+                    }
+
+                    // Where the controls are when they show.
+                    if vm.isOnTelevision, applePlayer == nil, !vm.isLoading {
+                        VStack(spacing: 8) {
+                            Image(systemName: "tv").font(.system(size: 44, weight: .light))
+                            Text(vm.televisionName ?? "AirPlay").font(.headline)
+                            Text(String(localized: "Playing on TV", bundle: AppState.currentBundle))
+                                .font(.subheadline).foregroundStyle(.white.opacity(0.6))
+                        }
+                        .foregroundStyle(.white)
+                        .opacity(showOverlay ? 0 : 1)
                         .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
-                        .clipped()
                         .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
+                        .allowsHitTesting(false)
+                    }
+
+                    // Changing the quality: the last picture stays until the new one plays.
+                    ZStack {
+                        if let picture = vm.heldPicture {
+                            HeldPicture(picture: picture)
+                                .scaleEffect(videoScale)
+                                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.3), value: vm.heldPicture == nil)
+                    .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
+                    .clipped()
+                    .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
+                    .allowsHitTesting(false)
 
                     // Dim overlay: 0.5 when overlay visible & not scrubbing (not needed in Tabletop Mode)
                     Color.black
@@ -256,7 +305,7 @@ struct JellyGoPlayerView: View {
                             Image(systemName: doubleTapSide == .left ? "gobackward.10" : "goforward.10")
                                 .font(.system(size: 32, weight: .medium))
                             if skipAccum != 0 {
-                                Text(skipAccum > 0 ? "+\(skipAccum)s" : "\(skipAccum)s")
+                                Text((skipAccum > 0 ? "+" : "") + Duration.seconds(skipAccum).formatted(.units(allowed: [.seconds], width: .narrow).locale(AppState.textLocale)))
                                     .font(.system(size: 13, weight: .bold, design: .rounded))
                                     .contentTransition(.numericText(value: Double(skipAccum)))
                             }
@@ -297,56 +346,77 @@ struct JellyGoPlayerView: View {
                     // Custom subtitle overlay (independent of video scale)
                     // Hidden during PiP — engine renders subtitles in PiP window instead.
                     // In iPhone Duo Tabletop Mode, stays inside the top half above the hinge.
-                    if !vm.isPipActive {
-                        SubtitleOverlayView(manager: subtitleManager)
+                    if let applePlayer {
+                        ApplePlayerScreen(player: applePlayer, item: vm.item ?? item) { vm.applePipChanged($0) }
+                            .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
+                    } else if !vm.isPipActive, !vm.isOnTelevision {
+                        SubtitleOverlayView(manager: subtitleManager,
+                                            clearance: tabletopFold == nil ? subtitleClearance(height: geo.size.height) : 0)
                             .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
                             .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
                     }
 
-                    if vm.isLoading {
-                        // Show backdrop image while loading (local cache first, then server)
-                        let activeItem = resolvedItem ?? item
-                        let backdropId = activeItem.seriesId ?? activeItem.id
-                        GeometryReader { loadGeo in
-                            ZStack {
-                                if let localURL = DownloadManager.localBackdropURL(itemId: backdropId) {
-                                    Image(uiImage: UIImage(contentsOfFile: localURL.path) ?? UIImage())
-                                        .resizable().scaledToFill()
+                    ZStack {
+                        if vm.isLoading {
+                            // Show backdrop image while loading (local cache first, then server)
+                            let activeItem = resolvedItem ?? item
+                            let backdropId = activeItem.seriesId ?? activeItem.id
+                            GeometryReader { loadGeo in
+                                ZStack {
+                                    if vm.heldPicture != nil {
+                                        Color.clear
+                                    } else if activeItem.isChannel {
+                                        // Channels have no backdrop.
+                                        ChannelLoadingPicture(channel: activeItem, serverURL: appState.serverURL)
+                                            .id(activeItem.id)
+                                    } else if let localURL = DownloadManager.localBackdropURL(itemId: backdropId) {
+                                        Image(uiImage: UIImage(contentsOfFile: localURL.path) ?? UIImage())
+                                            .resizable().scaledToFill()
+                                            .frame(width: loadGeo.size.width, height: loadGeo.size.height)
+                                            .clipped()
+                                    } else {
+                                        FallbackAsyncImage(
+                                            primaryURL: JellyfinAPI.shared.backdropURL(serverURL: appState.serverURL, itemId: backdropId),
+                                            fallbackURL: nil,
+                                            placeholder: Color.black
+                                        )
+                                        .aspectRatio(contentMode: .fill)
                                         .frame(width: loadGeo.size.width, height: loadGeo.size.height)
                                         .clipped()
-                                } else {
-                                    FallbackAsyncImage(
-                                        primaryURL: JellyfinAPI.shared.backdropURL(serverURL: appState.serverURL, itemId: backdropId),
-                                        fallbackURL: nil,
-                                        placeholder: Color.black
-                                    )
-                                    .aspectRatio(contentMode: .fill)
-                                    .frame(width: loadGeo.size.width, height: loadGeo.size.height)
-                                    .clipped()
-                                }
-                                Color.black.opacity(0.5)
-                                VStack(spacing: 12) {
-                                    ProgressView().tint(.white).scaleEffect(1.5)
-                                    if vm.statsIsTranscoding {
-                                        Text(String(localized: "Transcoding", bundle: AppState.currentBundle))
-                                            .font(.caption)
-                                            .foregroundStyle(.white.opacity(0.7))
                                     }
+                                    if vm.heldPicture == nil, !activeItem.isChannel { Color.black.opacity(0.5) }
+                                    ProgressView().tint(.white).scaleEffect(activeItem.isChannel ? 1 : 1.5)
+                                        .overlay(alignment: .top) {
+                                            if vm.statsIsTranscoding {
+                                                Text(String(localized: "Transcoding", bundle: AppState.currentBundle))
+                                                    .font(.caption)
+                                                    .foregroundStyle(.white.opacity(0.7))
+                                                    .fixedSize()
+                                                    .offset(y: 36)
+                                            }
+                                        }
+                                        .offset(y: activeItem.isChannel && vm.heldPicture == nil ? ChannelLoadingPicture.spinnerOffset : 0)
                                 }
+                                .frame(width: loadGeo.size.width, height: loadGeo.size.height)
                             }
-                            .frame(width: loadGeo.size.width, height: loadGeo.size.height)
+                            .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
+                            .clipped()
+                            .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
+                            .allowsHitTesting(false)
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
                         }
-                        .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity)
-                        .clipped()
-                        .modifier(SafeAreaIgnoreModifier(enabled: !isInline && tabletopFold == nil))
-                        .allowsHitTesting(false)
                     }
+                    .animation(.easeInOut(duration: 0.4), value: vm.isLoading)
 
                     if let err = vm.error {
                         errorView(message: err)
                     }
 
-                    controlsOverlay(geo: geo, tabletopFold: tabletopFold)
+                    if isLoadingForApple {
+                        appleCloseButton
+                    } else if applePlayer == nil || vm.isLoading || vm.error != nil {
+                        controlsOverlay(geo: geo, tabletopFold: tabletopFold)
+                    }
 
                     // Brightness bar (left — confined above hinge in Tabletop Mode)
                     Group {
@@ -378,16 +448,17 @@ struct JellyGoPlayerView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.bottom, geo.safeAreaInsets.bottom + geo.size.height * 0.04 + 60)
-                    .padding(.trailing, geo.safeAreaInsets.trailing + geo.size.width * 0.05)
+                    .padding(.bottom, controlMargins.bottom + Self.controlHeight + Self.controlSpacing)
+                    .padding(.trailing, controlMargins.trailing)
                     .animation(.spring(duration: 0.4, bounce: 0.15), value: showDelayBar)
 
-                    // Stats HUD (bottom-left, always visible when enabled)
-                    if showHUD {
+                    // Stats HUD (bottom-left above the progress bar, always visible when enabled)
+                    // Between two qualities there is nothing to report.
+                    if showHUD, applePlayer == nil, vm.heldPicture == nil {
                         LivePlaybackView(live: vm.live) { statsHUD }
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                            .padding(.bottom, geo.safeAreaInsets.bottom + 60)
-                            .padding(.leading, geo.safeAreaInsets.leading + 52)
+                            .padding(.bottom, controlMargins.bottom + Self.controlHeight + Self.controlSpacing)
+                            .padding(.leading, controlMargins.leading)
                             .allowsHitTesting(false)
                             .transition(.opacity)
                             .animation(.easeInOut(duration: 0.2), value: showHUD)
@@ -423,7 +494,8 @@ struct JellyGoPlayerView: View {
                             applyAspectFill(false, in: videoAreaSize)
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
-                    }
+                    },
+                including: applePlayer == nil ? .all : .subviews
             )
             // 2) Vertical swipe: brightness (left) / volume (right)
             .simultaneousGesture(
@@ -493,7 +565,8 @@ struct JellyGoPlayerView: View {
                             guard !Task.isCancelled else { return }
                             withAnimation { adjustMode = nil }
                         }
-                    }
+                    },
+                including: applePlayer == nil ? .all : .subviews
             )
             .onChange(of: vm.videoSize) { _, _ in
                 if isAspectFilled { videoScale = aspectFillScale }
@@ -536,6 +609,9 @@ struct JellyGoPlayerView: View {
             }
         }
         .background(Color.black.modifier(SafeAreaIgnoreModifier(enabled: !isInline)))
+        .background {
+            Color.clear.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { screenInsets = $0 }
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
             if newSize != playerContainerSize {
                 playerContainerSize = newSize
@@ -552,7 +628,7 @@ struct JellyGoPlayerView: View {
             isUnfoldedDisplay = unfolded
         }
         .background {
-            if !isInline {
+            if !isInline, applePlayer == nil { // Apple's screen has its own
                 // Hardware keyboard shortcuts via UIKeyCommand responder chain — avoids
                 // `.focusable()` / `@FocusState` which causes UIKit to summon the software
                 // keyboard when opening menus (e.g. the `...` options popover).
@@ -636,18 +712,39 @@ struct JellyGoPlayerView: View {
 
     // MARK: - Controls Overlay
 
+    /// Round buttons, the menu bar and the progress bar are all this high, as on Apple's screen.
+    private static let controlHeight: CGFloat = 44
+    private static let controlSpacing: CGFloat = 13
+
+    /// The margins of Apple's screen.
+    private var controlMargins: EdgeInsets {
+        guard !isInline else { return EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10) }
+        let side: CGFloat = AppDelegate.isPad ? 10 : 21
+        return EdgeInsets(top: max(screenInsets.top, 24), leading: max(screenInsets.leading, side),
+                          bottom: max(screenInsets.bottom, 24),
+                          // The episode list is between the picture and the edge of the screen.
+                          trailing: showEpisodeList ? side : max(screenInsets.trailing, side))
+    }
+
+    /// How far the subtitles have to move up to stay clear of the controls.
+    private func subtitleClearance(height: CGFloat) -> CGFloat {
+        guard !vm.isLoading, showOverlay || isScrubbing else { return 0 }
+        let bar = controlMargins.bottom + Self.controlHeight + Self.controlSpacing
+        if isScrubbing { return isSlowScrubbing ? bar + 20 : bar }
+        let menus = bar + Self.controlHeight + Self.controlSpacing
+        // No room for two lines between the menus and the play button: above the buttons, like Apple.
+        let playButton = height / 2 + 46
+        return playButton - 92 - menus > 80 ? menus : playButton + 8
+    }
+
     @ViewBuilder
     private func controlsOverlay(geo: GeometryProxy, tabletopFold: CGRect?) -> some View {
-        let insetTop = isInline ? 0 : geo.safeAreaInsets.top
-        let insetBottom = isInline ? 0 : geo.safeAreaInsets.bottom
-        let insetLeading = isInline ? 0 : geo.safeAreaInsets.leading
-        let insetTrailing = isInline ? 0 : geo.safeAreaInsets.trailing
-        let vPad = isInline ? 0.01 : 0.03
+        let margins = controlMargins
 
         if let fold = tabletopFold {
             // iPhone Duo Tabletop Mode: unobstructed video plays in the top half above the hinge,
             // while all playback controls live cleanly in the bottom touch deck below the hinge.
-            VStack(spacing: 12) {
+            VStack(spacing: 0) {
                 sfNavigationBar
                     .sfVisible(!isScrubbing)
                     .padding(.top, 12)
@@ -659,7 +756,7 @@ struct JellyGoPlayerView: View {
 
                 Spacer(minLength: 4)
 
-                VStack(spacing: 10) {
+                VStack(spacing: Self.controlSpacing) {
                     sfActionButtons
                         .sfVisible(!isScrubbing && !vm.isLoading)
 
@@ -668,42 +765,38 @@ struct JellyGoPlayerView: View {
                 }
             }
             .padding(.top, fold.maxY)
-            .padding(.bottom, insetBottom + 16)
-            .padding(.leading, insetLeading + 24)
-            .padding(.trailing, insetTrailing + 24)
+            .padding(.bottom, margins.bottom)
+            .padding(.leading, margins.leading)
+            .padding(.trailing, margins.trailing)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             let occ = occlusionTopBarClearance(in: geo)
             ZStack {
-                VStack {
+                VStack(spacing: 0) {
                     sfNavigationBar
                         .sfVisible(!isScrubbing && (showOverlay || vm.isLoading))
                         .offset(y: (showOverlay || vm.isLoading) ? 0 : -20)
-                        .padding(.top, insetTop + occ.top + geo.size.height * vPad)
-                        .padding(.leading, insetLeading + occ.leading + geo.size.width * 0.03)
-                        .padding(.trailing, insetTrailing + occ.trailing + geo.size.width * 0.03)
+                        .padding(.top, max(margins.top, occ.top))
+                        .padding(.leading, max(margins.leading, occ.leading))
+                        .padding(.trailing, max(margins.trailing, occ.trailing))
 
                     Spacer().allowsHitTesting(false)
 
-                    VStack(spacing: isInline ? 6 : 10) {
+                    VStack(spacing: Self.controlSpacing) {
                         sfActionButtons
                             .sfVisible(!isScrubbing && showOverlay && !vm.isLoading)
 
                         sfPlaybackProgress
                             .sfVisible(showOverlay && !vm.isLoading)
                     }
-                        .padding(.bottom, insetBottom + geo.size.height * (isInline ? 0.01 : 0.04))
-                        .padding(.leading, insetLeading + geo.size.width * 0.03)
-                        .padding(.trailing, insetTrailing + geo.size.width * 0.03)
-                        .background(alignment: .top) {
-                            Color.black
-                                .mask(LinearGradient(
-                                    stops: [.init(color: .clear, location: 0),
-                                            .init(color: .black.opacity(0.5), location: 1)],
-                                    startPoint: .top, endPoint: .bottom))
-                                .sfVisible(isScrubbing)
-                                .frame(height: 120)
-                        }
+                    .padding(.bottom, margins.bottom)
+                    .padding(.leading, margins.leading)
+                    .padding(.trailing, margins.trailing)
+                    .background(alignment: .bottom) {
+                        LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                            .sfVisible(isScrubbing)
+                            .frame(height: 120)
+                    }
                 }
 
                 sfPlaybackButtons
@@ -713,48 +806,57 @@ struct JellyGoPlayerView: View {
         }
     }
 
+    /// Same size and place as the one of Apple's screen.
+    private var appleCloseButton: some View {
+        sfGlassButton("xmark") { vm.forceStop(); dismiss() }
+            .padding(.top, controlMargins.top)
+            .padding(.leading, controlMargins.leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     // MARK: - Navigation Bar
 
     private var sfNavigationBar: some View {
-        HStack(alignment: .center) {
+        HStack(spacing: 12) {
             if !isInline {
-                sfNavButton("xmark") { vm.forceStop(); dismiss() }
+                sfGlassButton("xmark") { vm.forceStop(); dismiss() }
             }
 
             mediaInfoCard
                 .contentShape(RoundedRectangle(cornerRadius: 14))
                 .onTapGesture {
-                    guard item.type == "Episode" || item.isChannel else { return }
-                    withAnimation(.spring(duration: 0.4, bounce: 0.15)) {
-                        showEpisodeList.toggle()
-                    }
-                    if showEpisodeList { stopTimer() } else { pokeTimer() }
+                    guard isEpisode || isLive else { return }
+                    toggleEpisodeList()
                 }
+                .padding(.vertical, -8) // higher than the buttons, which stay where Apple's are
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !isInline, item.type == "Episode" || item.isChannel {
-                sfGlassButton(item.isChannel ? "tv.and.mediabox" : "rectangle.stack.fill") {
-                    withAnimation(.spring(duration: 0.4, bounce: 0.15)) {
-                        showEpisodeList.toggle()
-                    }
-                    if showEpisodeList { stopTimer() } else { pokeTimer() }
-                }
+            if !isInline, isEpisode || isLive {
+                sfGlassButton(isLive ? "tv.and.mediabox" : "rectangle.stack.fill", action: toggleEpisodeList)
             }
 
-            if vm.isPipSupported {
-                sfGlassButton(vm.isPipActive ? "pip.exit" : "pip.enter") {
-                    vm.togglePip()
-                }
+            if !isInline, vm.canUseAirPlay {
+                AirPlayButton()
+                    .frame(width: Self.controlHeight, height: Self.controlHeight)
+                    .glassEffect(.clear.interactive(), in: .circle)
+            }
+
+            if vm.isPipSupported, !vm.isOnTelevision {
+                sfGlassButton(vm.isPipActive ? "pip.exit" : "pip.enter") { vm.togglePip() }
             }
         }
-        .background { Color.clear.allowsHitTesting(true) }
+    }
+
+    private func toggleEpisodeList() {
+        withAnimation(.spring(duration: 0.4, bounce: 0.15)) { showEpisodeList.toggle() }
+        if showEpisodeList { stopTimer() } else { pokeTimer() }
     }
 
     private var localQualityText: String {
         if let dl = DownloadManager.shared.downloads.first(where: { $0.id == item.id }) {
             return dl.qualityDisplayName
         }
-        return "Direct"
+        return VideoQuality.direct.displayName
     }
 
     private var sfQualityLabel: some View {
@@ -803,35 +905,19 @@ struct JellyGoPlayerView: View {
 
     private func sfGlassButton(_ icon: String, action: @escaping () -> Void) -> some View {
         Button {
-            action()
             pokeTimer()
+            action()
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(.white)
-                .padding(12)
+                .frame(width: Self.controlHeight, height: Self.controlHeight)
                 .contentShape(Circle())
         }
         .glassEffect(.clear.interactive(), in: .circle)
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
     }
-
-    /// Standalone nav bar button
-    private func sfNavButton(_ icon: String, action: @escaping () -> Void) -> some View {
-        Button {
-            action()
-            pokeTimer()
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(8)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
 
     // MARK: - Playback Buttons
 
@@ -888,122 +974,137 @@ struct JellyGoPlayerView: View {
     /// Shows prev/next navigation buttons (episodes or live channels) — hidden inline
     private var hasListNavigation: Bool { !isInline && (isEpisode || isLive) }
 
-    private var sfPlaybackButtons: some View {
-        HStack(spacing: 48) {
-            // Previous (episode or channel)
-            if hasListNavigation {
-                Button {
-                    guard let idx = episodeListItems.firstIndex(where: { $0.id == item.id }),
-                          idx > 0 else { return }
-                    switchToEpisode(episodeListItems[idx - 1])
-                } label: {
-                    Label("Previous", systemImage: "backward.fill")
-                        .labelStyle(.iconOnly)
-                        .font(.title2.weight(.regular))
-                        .imageScale(.large)
-                        .padding(16)
-                        .glassEffect(.clear.interactive(), in: .circle)
-                }
-                .opacity(canGoPrev ? 1 : 0.3)
-                .disabled(!canGoPrev)
-            }
+    private func goToNeighbour(_ step: Int) {
+        guard let index = episodeListItems.firstIndex(where: { $0.id == item.id }),
+              episodeListItems.indices.contains(index + step) else { return }
+        switchToEpisode(episodeListItems[index + step])
+    }
 
-            // Play / Pause
-            Button { vm.togglePlayPause() } label: {
-                Group {
-                    if vm.isPlaying {
-                        Label("Pause", systemImage: "pause.fill")
-                    } else {
-                        Label("Play", systemImage: "play.fill")
-                    }
-                }
-                .font(.largeTitle.weight(.bold))
-                .imageScale(.large)
-                .labelStyle(.iconOnly)
-                .padding(24)
+    private func skipWithButton(_ seconds: Double) {
+        guard vm.totalSeconds > 0 else { vm.skip(seconds: Int(seconds)); return }
+        let target = max(0, min(vm.totalSeconds, (skipTarget ?? vm.currentSeconds) + seconds))
+        skipTarget = target
+        vm.seek(to: Float(target / vm.totalSeconds))
+        skipTargetTask?.cancel()
+        skipTargetTask = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { skipTarget = nil }
+        }
+    }
+
+    private func sfCentreButton(_ icon: String, label: String, size: CGFloat, iconSize: CGFloat,
+                                weight: Font.Weight = .medium, isOn: Bool = true,
+                                action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: iconSize, weight: weight))
+                .frame(width: size, height: size)
                 .glassEffect(.clear.interactive(), in: .circle)
+        }
+        .opacity(isOn ? 1 : 0.3)
+        .disabled(!isOn)
+        .accessibilityLabel(label)
+    }
+
+    /// Like Apple's: back, play, forward. Channels cannot skip and go to their neighbours instead.
+    private var sfPlaybackButtons: some View {
+        HStack(spacing: isInline ? 16 : 52) {
+            if isLive {
+                if hasListNavigation {
+                    sfCentreButton("backward.fill", label: String(localized: "Previous", bundle: Self.bundle), size: 64, iconSize: 24, isOn: canGoPrev) { goToNeighbour(-1) }
+                }
+            } else {
+                sfCentreButton("gobackward.10", label: String(localized: "Back 10 seconds", bundle: Self.bundle), size: 64, iconSize: 29) { skipWithButton(-10) }
             }
 
-            // Next (episode or channel)
-            if hasListNavigation {
-                Button {
-                    guard let idx = episodeListItems.firstIndex(where: { $0.id == item.id }),
-                          idx < episodeListItems.count - 1 else { return }
-                    switchToEpisode(episodeListItems[idx + 1])
-                } label: {
-                    Label("Next", systemImage: "forward.fill")
-                        .labelStyle(.iconOnly)
-                        .font(.title2.weight(.regular))
-                        .imageScale(.large)
-                        .padding(16)
-                        .glassEffect(.clear.interactive(), in: .circle)
+            sfCentreButton(vm.isPlaying ? "pause.fill" : "play.fill", label: vm.isPlaying ? String(localized: "Pause", bundle: Self.bundle) : String(localized: "Play", bundle: Self.bundle),
+                           size: 92, iconSize: 46) { vm.togglePlayPause() }
+
+            if isLive {
+                if hasListNavigation {
+                    sfCentreButton("forward.fill", label: String(localized: "Next", bundle: Self.bundle), size: 64, iconSize: 24, isOn: canGoNext) { goToNeighbour(1) }
                 }
-                .opacity(canGoNext ? 1 : 0.3)
-                .disabled(!canGoNext)
+            } else {
+                sfCentreButton("goforward.10", label: String(localized: "Forward 10 seconds", bundle: Self.bundle), size: 64, iconSize: 29) { skipWithButton(10) }
             }
         }
         .buttonStyle(JGOverlayButtonStyle(onPressed: { p in
             if p { stopTimer() } else { pokeTimer() }
         }))
+        .environment(\.layoutDirection, .leftToRight) // time runs to the right in every language
     }
 
     // MARK: - Playback Progress
 
-    @State private var sliderSize: CGSize = .zero
-
+    /// One glass capsule with the times on both sides of the bar, like Apple's.
     private var sfPlaybackProgress: some View {
-        VStack(spacing: 10) {
-            VStack(spacing: 5) {
+        HStack(spacing: 13) {
+            if isLive {
+                liveBadge
+                Capsule().fill(.white).frame(height: 8)
+            } else {
+                timeLabel { fmtTime(shownSeconds) }
                 sfCapsuleSlider
-                    .opacity(isLive ? 0.3 : 1)
-                    .allowsHitTesting(!isLive)
-                    .background(GeometryReader { g in
-                        Color.clear.onAppear { sliderSize = g.size }
-                            .onChange(of: g.size) { _, s in sliderSize = s }
-                    })
-
-                if isLive {
-                    EmptyView()
-                } else {
-                    LivePlaybackView(live: vm.live) { sfSplitTimestamp }
-                        .offset(y: isScrubbing ? 5 : 0)
-                        .frame(maxWidth: isScrubbing ? nil : max(0, sliderSize.width - 32))
+                timeLabel(alignment: .trailing) {
+                    showTotalTime ? fmtTime(vm.totalSeconds) : "\u{2212}" + fmtTime(max(0, vm.totalSeconds - shownSeconds))
                 }
             }
         }
-        .frame(maxWidth: .infinity)
-        .animation(.bouncy(duration: 0.4, extraBounce: 0.1), value: isScrubbing)
-        .overlay(alignment: .bottom) {
+        .padding(.horizontal, 17)
+        .frame(height: Self.controlHeight)
+        .glassEffect(.clear, in: .capsule)
+        .environment(\.layoutDirection, .leftToRight)
+        .overlay(alignment: .top) {
             if isSlowScrubbing {
                 HStack {
                     Image(systemName: "backward.fill")
                     Text(String(localized: "Slow Scrubbing", bundle: AppState.currentBundle))
                     Image(systemName: "forward.fill")
-                }.font(.caption).offset(y: 32)
+                }.font(.caption).offset(y: -26)
                     .transition(.opacity.animation(.linear(duration: 0.1)))
             }
         }
     }
 
-    private var liveBadgeStandalone: some View {
+    private var shownSeconds: Double { isScrubbing ? scrubbedSeconds : vm.currentSeconds }
+
+    /// As wide as the longest time of this film, so the bar keeps its length. A tap switches between
+    /// the remaining and the total time.
+    private func timeLabel(alignment: Alignment = .leading, _ text: @escaping () -> String) -> some View {
         Button {
-            // Reload live stream to catch up to real-time
+            showTotalTime.toggle()
+            pokeTimer()
+        } label: {
+            Text((alignment == .trailing ? "\u{2212}" : "") + fmtTime(vm.totalSeconds).map { $0.isNumber ? "0" : String($0) }.joined())
+                .hidden()
+                .overlay(alignment: alignment) { LivePlaybackView(live: vm.live) { Text(text()).fixedSize() } }
+                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(height: Self.controlHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// A tap loads the channel anew to catch up with the broadcast.
+    private var liveBadge: some View {
+        Button {
             Task {
                 vm.stop()
                 await vm.load(item: item, appState: appState)
             }
             pokeTimer()
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Circle().fill(JGColor.brand).frame(width: 7, height: 7)
                     .shadow(color: JGColor.brand.opacity(0.8), radius: 3)
                 Text(String(localized: "LIVE", bundle: AppState.currentBundle))
-                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.white)
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(height: Self.controlHeight)
+            .contentShape(Rectangle())
         }
-        .glassEffect(.clear.interactive(), in: .capsule)
         .buttonStyle(.plain)
     }
 
@@ -1030,9 +1131,6 @@ struct JellyGoPlayerView: View {
             : allSubs
 
         return HStack(spacing: 0) {
-            if isLive {
-                liveBadgeStandalone
-            }
             Spacer()
             if !isInline {
                 JGActionBarView(
@@ -1060,20 +1158,12 @@ struct JellyGoPlayerView: View {
                     onShowDelayBar: { showDelayBar = true },
                     onToggleHUD: { showHUD.toggle() }
                 ).equatable()
+                .sfVisible(!showDelayBar) // the delay bar takes its place
             }
         }
     }
 
     // Action bar buttons are in JGActionBarView (isolated Equatable struct)
-
-    private func sfActionPill(icon: String) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 18, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(minWidth: 18, minHeight: 18)
-            .padding(12)
-            .glassEffect(.clear.interactive(), in: .circle)
-    }
 
     // MARK: - Capsule Slider
 
@@ -1097,15 +1187,15 @@ struct JellyGoPlayerView: View {
         LivePlaybackView(live: vm.live) {
             JGProgressBar(progress: displayProgress, buffered: vm.bufferedPosition)
         }
-            .frame(height: isScrubbing ? 20 : 10)
-            .foregroundStyle(vm.isLoading ? AnyShapeStyle(Color.gray) : AnyShapeStyle(.primary))
+            .frame(height: isScrubbing ? 14 : 8)
+            .animation(.bouncy(duration: 0.4, extraBounce: 0.1), value: isScrubbing)
             .background(GeometryReader { g in
                 Color.clear.onAppear { sliderContentSize = g.size }
                     .onChange(of: g.size) { _, s in sliderContentSize = s }
             })
             .overlay {
                 Color.clear
-                    .frame(height: 44)
+                    .frame(height: Self.controlHeight)
                     .contentShape(Rectangle())
                     .highPriorityGesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .local)
@@ -1156,7 +1246,7 @@ struct JellyGoPlayerView: View {
                             }
                     )
             }
-            .frame(height: 10)
+            .frame(height: Self.controlHeight)
             .disabled(vm.isLoading)
             .animation(.linear(duration: 0.05), value: scrubbedSeconds)
             .onChange(of: isTouchingProgressBar) { _, touching in
@@ -1176,65 +1266,36 @@ struct JellyGoPlayerView: View {
             }
     }
 
-    // MARK: - Split Timestamp
-
     @State private var showTotalTime = false
-
-    private var sfSplitTimestamp: some View {
-        let cur = isScrubbing ? scrubbedSeconds : vm.currentSeconds
-        let total = vm.totalSeconds
-        let rem = max(0, total - cur)
-
-        return HStack {
-            Button { showTotalTime.toggle() } label: {
-                HStack(spacing: 2) {
-                    Text(fmtTime(cur))
-                    Group { Text("/"); Text(fmtTime(vm.currentSeconds)) }
-                        .foregroundStyle(.secondary).sfVisible(isScrubbing)
-                }
-            }.foregroundStyle(.primary, .secondary)
-
-            Spacer()
-
-            Button { showTotalTime.toggle() } label: {
-                HStack(spacing: 2) {
-                    Group { Text(fmtTime(max(0, total - vm.currentSeconds))); Text("/") }
-                        .foregroundStyle(.secondary).sfVisible(isScrubbing)
-                    Text(showTotalTime ? fmtTime(total) : "-\(fmtTime(rem))")
-                }
-            }.foregroundStyle(.primary, .secondary)
-        }
-        .monospacedDigit().font(.caption2).lineLimit(1)
-        .foregroundStyle(isScrubbing ? .primary : .secondary, .secondary)
-    }
 
     // MARK: - Stats HUD
 
-    /// Hardware (VideoToolbox) or software decoding, as the engine really does it.
-    @ViewBuilder
-    private var decoderRow: some View {
-        let title = String(localized: "Decoder", bundle: Self.bundle)
-        switch vm.statsRoute.decoder {
-        case .unknown:
-            Text("\(title): —").foregroundStyle(.white.opacity(0.5))
-        case .hardware:
-            Text("\(title): \(String(localized: "Hardware", bundle: Self.bundle)) · VideoToolbox")
-                .foregroundStyle(JGColor.success)
-        case .notReported(let name):
-            Text("\(title): \(name)").foregroundStyle(.white.opacity(0.7))
-        case .software(let name):
-            Text("\(title): \(String(localized: "Software", bundle: Self.bundle)) · \(name)")
-                .foregroundStyle(JGColor.warning)
+    /// "AVPlayer · Hardware": what plays the video and what really decodes it.
+    private var playerRow: some View {
+        let route = vm.statsRoute
+        let player = [route.engine, route.player, vm.statsEngineLabel].first { !$0.isEmpty } ?? ""
+        let name = route.fellBackFrom.map { "\($0) → \(player)" } ?? player
+        let (decoder, color): (String?, Color) = switch route.decoder {
+        case .hardware: (String(localized: "Hardware", bundle: Self.bundle), JGColor.success)
+        case .software(let codec): ("\(String(localized: "Software", bundle: Self.bundle)) (\(codec))", JGColor.warning)
+        case .unknown, .notReported: (nil, .white)
+        }
+        return HStack(spacing: 4) {
+            Text(name).foregroundStyle(route.fellBackFrom == nil ? Color.white.opacity(0.75) : JGColor.warning)
+            if let decoder { Text("· \(decoder)").foregroundStyle(color) }
         }
     }
 
-    /// "Audio: DTS → AAC" if the server converts the sound; nil if it is copied like the video.
-    private var audioConversion: String? {
+    /// "AC3 5.1 English", or "DTS → AAC 5.1 English" if the server converts the sound.
+    private var audioRow: String {
+        // Channels rarely name a language.
+        let language = vm.statsAudioLabel == String(localized: "Unknown", bundle: Self.bundle) ? "" : vm.statsAudioLabel
+        let playing = language.isEmpty ? vm.statsAudioCodec : "\(vm.statsAudioCodec) \(language)"
         let source = vm.statsSourceAudioCodec
         let decoded = vm.statsAudioCodec.components(separatedBy: " ").first?.uppercased() ?? ""
-        guard !source.isEmpty, !decoded.isEmpty, decoded != "\u{2014}",
-              DeviceDecodeCapabilities.normalized(source) != DeviceDecodeCapabilities.normalized(decoded) else { return nil }
-        return "\(String(localized: "Audio", bundle: Self.bundle)): \(source) → \(decoded)"
+        guard localURL == nil, vm.statsPlayMethod == .remux, !source.isEmpty, !decoded.isEmpty, decoded != "\u{2014}",
+              DeviceDecodeCapabilities.normalized(source) != DeviceDecodeCapabilities.normalized(decoded) else { return playing }
+        return "\(source) → \(playing)"
     }
 
     @ViewBuilder
@@ -1256,25 +1317,12 @@ struct JellyGoPlayerView: View {
     private var statsHUD: some View {
         let isLocal = localURL != nil
         return VStack(alignment: .leading, spacing: 3) {
-            // ── Engine ──
-            Text(vm.statsEngineLabel)
-                .foregroundStyle(Color.white.opacity(0.75))
-            decoderRow
-            if let from = vm.statsRoute.fellBackFrom {
-                Text("\(String(localized: "Fallback", bundle: Self.bundle)): \(from) → \(vm.statsRoute.player)")
-                    .foregroundStyle(JGColor.warning.opacity(0.9))
-            }
-
-            // ── Source ──
-            Text(isLocal ? String(localized: "LOCAL FILE", bundle: Self.bundle) : vm.statsSourceURL)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .foregroundStyle(.gray)
+            playerRow
 
             // ── Media info ──
             Text([vm.statsVideoCodec, vm.statsVideoResolution,
                   vm.statsVideoBitDepth, vm.statsVideoRange].filter { !$0.isEmpty }.joined(separator: " "))
-            Text("\(vm.statsAudioCodec) \(vm.statsAudioLabel)")
+            Text(audioRow)
                 .foregroundStyle(.white.opacity(0.7))
 
             // ── Playback ──
@@ -1284,45 +1332,44 @@ struct JellyGoPlayerView: View {
                     Text("· \(vm.statsContainer)").foregroundStyle(.white.opacity(0.5))
                 }
             }
-            if !isLocal && vm.statsPlayMethod == .remux {
-                // Not Jellyfin's reasons: they explain why direct play failed, and the video is copied anyway.
-                if let audioConversion { Text(audioConversion).foregroundStyle(JGColor.info.opacity(0.9)) }
-            } else if !isLocal && vm.statsPlayMethod == .transcode {
+            if !isLocal, !vm.statsAddress.isEmpty {
+                Text(vm.statsAddress)
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            // Jellyfin also gives reasons for a remux, but those explain why direct play failed.
+            if !isLocal && vm.statsPlayMethod == .transcode {
                 if vm.statsIsManualQuality {
-                    Text(String(localized: "Reason: Manual quality (\(vm.selectedQuality.displayName))", bundle: Self.bundle))
+                    Text("\(String(localized: "Manual", bundle: Self.bundle)): \(vm.selectedQuality.displayName)")
                         .foregroundStyle(JGColor.warning.opacity(0.9))
                 } else if !vm.statsTranscodeReasons.isEmpty {
-                    Text("\(String(localized: "Reason", bundle: Self.bundle)): \(vm.statsTranscodeReasons.map { Self.readableReason($0) }.joined(separator: ", "))")
+                    Text(vm.statsTranscodeReasons.map { Self.readableReason($0) }.joined(separator: ", "))
                         .foregroundStyle(JGColor.warning.opacity(0.9))
                 }
             }
 
-            // ── Network / Disk ──
-            HStack(spacing: 6) {
-                if isLocal {
-                    Circle().fill(Color.white.opacity(0.75)).frame(width: 6, height: 6)
-                    Text(String(localized: "Disk", bundle: Self.bundle)).foregroundStyle(Color.white.opacity(0.75))
-                } else {
-                    let quality = Self.networkQuality(
-                        inputBitrate: vm.statsBitrateMbps,
-                        demuxBitrate: vm.statsDemuxBitrateMbps,
-                        dropped: vm.statsDroppedFrames,
-                        decoded: vm.statsDecodedFrames
-                    )
+            // ── Network ──
+            if !isLocal {
+                let quality = Self.networkQuality(
+                    inputBitrate: vm.statsBitrateMbps,
+                    demuxBitrate: vm.statsDemuxBitrateMbps,
+                    dropped: vm.statsDroppedFrames,
+                    decoded: vm.statsDecodedFrames
+                )
+                HStack(spacing: 6) {
                     Circle().fill(quality.color).frame(width: 6, height: 6)
-                    Text(quality.label).foregroundStyle(quality.color)
-                    // The stream's own bitrate (and data per hour); download speed is not shown,
-                    // it spikes far above the stream while the buffer fills.
+                    // The dot says enough while all is well.
+                    if let problem = quality.problem { Text(problem).foregroundStyle(quality.color) }
+                    // The stream's own bitrate; download speed is not shown, it spikes far above
+                    // the stream while the buffer fills.
                     if vm.statsDemuxBitrateMbps > 0 {
                         Text(String(format: "%.1f Mbps", locale: appState.currentLocale, vm.statsDemuxBitrateMbps))
-                        Text(String(format: String(localized: "≈ %.1f GB/h", bundle: Self.bundle),
-                                    locale: appState.currentLocale, vm.statsDemuxBitrateMbps * 0.45))
+                    }
+                    if vm.statsReadBytes > 0 {
+                        Text("\u{00B7} \(Self.formatBytes(vm.statsReadBytes))")
                             .foregroundStyle(.white.opacity(0.6))
                     }
-                }
-                if vm.statsReadBytes > 0 {
-                    Text("\u{00B7} \(Self.formatBytes(vm.statsReadBytes))")
-                        .foregroundStyle(.white.opacity(0.6))
                 }
             }
             if vm.statsDroppedFrames > 0 {
@@ -1346,15 +1393,10 @@ struct JellyGoPlayerView: View {
                     Text(String(format: "\u{00B7} %.0f fps", vm.statsFps))
                         .foregroundStyle(.white.opacity(0.7))
                 }
-                let thermalColor: Color = {
-                    switch vm.statsThermal {
-                    case "Serious": return JGColor.warning
-                    case "Critical": return JGColor.danger
-                    default: return .white.opacity(0.5)
-                    }
-                }()
-                Text("\u{00B7} \(vm.statsThermal)")
-                    .foregroundStyle(thermalColor)
+                if vm.statsThermal == .serious || vm.statsThermal == .critical {
+                    Text("\u{00B7} " + (vm.statsThermal == .critical ? String(localized: "Very Hot", bundle: Self.bundle) : String(localized: "Hot", bundle: Self.bundle)))
+                        .foregroundStyle(vm.statsThermal == .critical ? JGColor.danger : JGColor.warning)
+                }
             }
         }
         .font(.system(size: 10, weight: .medium, design: .monospaced))
@@ -1366,7 +1408,7 @@ struct JellyGoPlayerView: View {
     /// Network quality based on current input bitrate.
     /// inputBitrate = how fast data arrives from network. 0 means buffer is full (good) or no data (bad).
     /// demuxBitrate = how fast player consumes data. If input < demux consistently, buffering will happen.
-    private static func networkQuality(inputBitrate: Double, demuxBitrate: Double, dropped: Int32, decoded: Int32) -> (label: String, color: Color) {
+    private static func networkQuality(inputBitrate: Double, demuxBitrate: Double, dropped: Int32, decoded: Int32) -> (problem: String?, color: Color) {
         let b = AppState.currentBundle
         // No data flowing yet
         if inputBitrate == 0 && demuxBitrate == 0 && decoded == 0 {
@@ -1378,7 +1420,7 @@ struct JellyGoPlayerView: View {
             if demuxBitrate > 0 && inputBitrate > 0 && inputBitrate < demuxBitrate {
                 return (String(localized: "Slow", bundle: b), JGColor.warning)
             }
-            return (String(localized: "Good", bundle: b), JGColor.success)
+            return (nil, JGColor.success)
         }
         // Full analysis available (VLC / KSMEPlayer)
         let dropRate = decoded > 100 ? Double(dropped) / Double(decoded) : 0
@@ -1387,7 +1429,7 @@ struct JellyGoPlayerView: View {
             return (String(localized: "Slow", bundle: b), JGColor.warning)
         }
         if dropRate > 0.005 { return (String(localized: "Fair", bundle: b), JGColor.warning) }
-        return (String(localized: "Good", bundle: b), JGColor.success)
+        return (nil, JGColor.success)
     }
 
     private static func formatBytes(_ bytes: Int) -> String {
@@ -1400,7 +1442,7 @@ struct JellyGoPlayerView: View {
         return String(format: "%.2f GB", gb)
     }
 
-    private static let bundle = AppState.currentBundle
+    private static var bundle: Bundle { AppState.currentBundle }
     private static func readableReason(_ reason: String) -> String {
         switch reason {
         case "VideoCodecNotSupported": return String(localized: "Video codec not supported", bundle: bundle)
@@ -2127,7 +2169,7 @@ struct JellyGoPlayerView: View {
     /// its shape different from the screen's, on screen (not PiP / loading / inline).
     private func ambientActive(in size: CGSize) -> Bool {
         guard appState.ambientLight != .off, vm.supportsAmbientLight,
-              !isInline, !isAspectFilled, !vm.isPipActive, !vm.isLoading,
+              !isInline, applePlayer == nil, !isAspectFilled, !vm.isPipActive, !vm.isOnTelevision, !vm.isLoading,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return false }
         let v = vm.videoSize
         guard v.width > 0, v.height > 0, size.width > 0, size.height > 0 else { return false }
@@ -2255,34 +2297,7 @@ struct JellyGoPlayerView: View {
             return
         }
 
-        // Build candidate list: preferred → secondary → default (no random fallback)
-        let preferred = appState.preferredSubtitleLanguage.lowercased()
-        let secondary = appState.secondarySubtitleLanguage.lowercased()
-        var candidates: [JellyfinMediaStream] = []
-
-        // Helper to add streams for a language (non-SDH text first, then SDH, then forced)
-        func addLang(_ lang: String) {
-            guard !lang.isEmpty else { return }
-            let langStreams = subtitleStreams.filter { $0.language?.lowercased() == lang }
-            let nonForced = langStreams.filter { $0.isForced != true }
-            let forced = langStreams.filter { $0.isForced == true }
-            // Priority: non-SDH text → SDH text → non-SDH image → SDH image → forced
-            let sorted = nonForced.sorted { lhs, rhs in
-                if lhs.isSDH != rhs.isSDH { return !lhs.isSDH }
-                return lhs.canDownloadAsSRT && !rhs.canDownloadAsSRT
-            } + forced
-            for s in sorted where !candidates.contains(where: { $0.index == s.index }) { candidates.append(s) }
-        }
-
-        // 1. Preferred language
-        addLang(preferred)
-        // 2. Secondary language
-        addLang(secondary)
-        // 3. Default subtitle (if not already in list)
-        if let def = subtitleStreams.first(where: { $0.isDefault == true }), !candidates.contains(where: { $0.index == def.index }) {
-            candidates.append(def)
-        }
-
+        var candidates = appState.preferredSubtitles(in: subtitleStreams)
         // Pictures cannot be shown as text, and asking for them makes the server read the whole file.
         if localURL == nil { candidates.removeAll(where: \.isImageSubtitle) }
         guard !candidates.isEmpty else {
@@ -2447,14 +2462,14 @@ private struct JGProgressBar: View {
     @State private var sz: CGSize = .zero
 
     var body: some View {
-        Capsule().foregroundStyle(.secondary).opacity(0.2)
+        Capsule().fill(.white.opacity(0.25))
             .overlay(alignment: .leading) {
                 // Buffer indicator (light gray, behind playback)
                 if buffered > 0 {
                     let bw = sz.width * max(0, min(1, buffered)) + sz.height
                     Capsule()
                         .frame(width: bw).offset(x: -sz.height)
-                        .foregroundStyle(.white.opacity(0.15))
+                        .foregroundStyle(.white.opacity(0.3))
                 }
             }
             .overlay(alignment: .leading) {
@@ -2463,7 +2478,7 @@ private struct JGProgressBar: View {
                 Rectangle()
                     .clipShape(JGRoundedCorner(radius: sz.height / 2, corners: [.topLeft, .bottomLeft]))
                     .frame(width: w).offset(x: -sz.height)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
             }
             .background(GeometryReader { g in
                 Color.clear.onAppear { sz = g.size }
@@ -2591,7 +2606,7 @@ private struct JGMoreMenuView: View {
                 Picker(String(localized: "Subtitles", bundle: AppState.currentBundle), selection: $selectedSub) {
                     Text(String(localized: "Off", bundle: AppState.currentBundle)).tag(Int32(-1))
                     ForEach(subtitleStreams.sorted { ($0.languageName ?? "").localizedCompare($1.languageName ?? "") == .orderedDescending }, id: \.index) { s in
-                        Text(s.languageName ?? "Track \(s.index)")
+                        Text(s.languageName ?? String(localized: "Track \(s.index)", bundle: AppState.currentBundle))
                             .tag(Int32(s.index))
                     }
                 }
@@ -2666,7 +2681,7 @@ private struct JGMoreMenuView: View {
                 }
             }
         } label: {
-            Label("Quality \u{2022} \(currentQuality.displayName)", systemImage: "sparkles")
+            Label("\(String(localized: "Quality", bundle: AppState.currentBundle)) \u{2022} \(currentQuality.displayName)", systemImage: "sparkles")
         }
     }
 }
@@ -2728,7 +2743,7 @@ private struct JGSubtitleMenuView: View {
                     Button {
                         onSubtitleChanged(Int32(s.index))
                     } label: {
-                        let name = s.languageName ?? "Track \(s.index)"
+                        let name = s.languageName ?? String(localized: "Track \(s.index)", bundle: AppState.currentBundle)
                         if currentSubIdx == Int32(s.index) {
                             Label(name, systemImage: "checkmark")
                         } else {
@@ -2792,8 +2807,8 @@ private struct JGActionBarView: View {
         Image(systemName: icon)
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(minWidth: 18, minHeight: 18)
-            .padding(12)
+            .frame(width: 48, height: 44)
+            .contentShape(Rectangle())
     }
 
     private var divider: some View {
@@ -2871,7 +2886,7 @@ private struct JGActionBarView: View {
                     Button {
                         onSubtitleChanged(Int32(s.index))
                     } label: {
-                        let name = s.languageName ?? "Track \(s.index)"
+                        let name = s.languageName ?? String(localized: "Track \(s.index)", bundle: AppState.currentBundle)
                         if currentSubIdx == Int32(s.index) {
                             Label(name, systemImage: "checkmark")
                         } else {
@@ -2985,5 +3000,37 @@ extension JGActionBarView {
     }
 }
 
+/// The system's list of televisions and speakers.
+private struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.prioritizesVideoDevices = true
+        view.tintColor = .white
+        view.activeTintColor = .white
+        return view
+    }
 
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+}
 
+/// Shows a still view of the video (`PlayerEngineBackend.stillPicture`).
+private struct HeldPicture: UIViewRepresentable {
+    let picture: UIView
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        show(in: view)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        if picture.superview !== view { show(in: view) }
+    }
+
+    private func show(in view: UIView) {
+        view.subviews.forEach { $0.removeFromSuperview() }
+        picture.frame = view.bounds
+        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(picture)
+    }
+}

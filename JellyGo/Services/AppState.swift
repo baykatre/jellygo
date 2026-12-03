@@ -29,10 +29,18 @@ struct SavedAccount: Codable, Identifiable, Equatable {
 
 // MARK: - Enums
 
+/// Stored under the names of 1.3.4.
 enum PlayerEngine: String, CaseIterable, Identifiable {
-    case ksplayer = "KSPlayer"
+    /// Our interface: AVPlayer, and KSPlayer for what it cannot play. "KSPlayer" up to 1.3.4.
+    case automatic = "KSPlayer"
+    /// Our interface, always with KSPlayer.
+    case ksPlayer = "AlwaysKSPlayer"
+    /// Our interface, with VLC.
     case vlc = "VLC"
+    /// Apple's interface, which takes nothing but an `AVPlayer`.
+    case apple = "Apple"
     var id: String { rawValue }
+    var interfaceName: String { self == .apple ? "Apple" : "JellyGo" }
 }
 
 enum VideoQuality: String, CaseIterable, Identifiable {
@@ -57,6 +65,7 @@ enum VideoQuality: String, CaseIterable, Identifiable {
         case "480p": return "2 Mbps"
         case "360p": return "1 Mbps"
         case "Auto": return String(localized: "Auto", bundle: AppState.currentBundle)
+        case "Direct": return String(localized: "Direct", bundle: AppState.currentBundle)
         default: return storedValue
         }
     }
@@ -153,20 +162,15 @@ final class AppState: ObservableObject {
     @Published var closeAddAccountSheet: Bool = false  // set true to dismiss the sheet from anywhere
 
     // MARK: Playback
-    /// KSPlayer only: send everything AVPlayer can play to AVPlayer (MKV/TS remuxed by the
-    /// server). Off = MKV/TS H.264/HEVC, Dolby Vision 8.1/8.4 in MKV and AV1 the chip can decode
-    /// direct-play in FFmpeg; other Dolby Vision goes to AVPlayer. See `KSEngine.codecProfiles`.
-    @Published var preferAVPlayer: Bool = UserDefaults.standard.object(forKey: "jellygo.preferAVPlayer") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(preferAVPlayer, forKey: "jellygo.preferAVPlayer") }
-    }
-
-    @Published var playerEngine: PlayerEngine = PlayerEngine(
-        rawValue: UserDefaults.standard.string(forKey: "jellygo.playerEngine") ?? ""
-    ) ?? .ksplayer {
+    @Published var playerEngine: PlayerEngine = AppState.storedEngine {
         didSet { UserDefaults.standard.set(playerEngine.rawValue, forKey: "jellygo.playerEngine") }
     }
 
-    /// Glow from the picture's edges in the black bars beside the video (KSPlayer only).
+    nonisolated static var storedEngine: PlayerEngine {
+        PlayerEngine(rawValue: UserDefaults.standard.string(forKey: "jellygo.playerEngine") ?? "") ?? .automatic
+    }
+
+    /// Glow from the picture's edges in the black bars beside the video (not in Apple's screen, not with VLC).
     @Published var ambientLight: AmbientLightMode = AmbientLightMode(
         rawValue: UserDefaults.standard.string(forKey: "jellygo.ambientLight") ?? ""
     ) ?? .subtle {
@@ -304,6 +308,12 @@ final class AppState: ObservableObject {
 
     var currentLocale: Locale {
         appLanguage.isEmpty ? .current : Locale(identifier: appLanguage)
+    }
+
+    /// The app's language for names, dates and sizes made outside a view.
+    nonisolated static var textLocale: Locale {
+        let code = UserDefaults.standard.string(forKey: "jellygo.appLanguage") ?? ""
+        return code.isEmpty ? .current : Locale(identifier: code)
     }
 
     nonisolated static func bundle(for code: String) -> Bundle {
@@ -545,9 +555,9 @@ final class AppState: ObservableObject {
         let value: String? = alias.isEmpty ? nil : alias
         savedAccounts = savedAccounts.map { account in
             guard account.serverURL == ref.serverURL else { return account }
-            return SavedAccount(userId: account.userId, username: account.username,
-                                serverURL: account.serverURL, serverName: account.serverName,
-                                alias: value)
+            var renamed = account
+            renamed.alias = value
+            return renamed
         }
         persistAccountList()
     }
@@ -592,4 +602,42 @@ final class AppState: ObservableObject {
 
         withAnimation { isAuthenticated = false }
     }
+}
+
+extension AppState {
+    /// The subtitles to try, best first: preferred language, secondary, the file's default (no random fallback).
+    func preferredSubtitles(in streams: [JellyfinMediaStream]) -> [JellyfinMediaStream] {
+        let preferred = preferredSubtitleLanguage.lowercased()
+        let secondary = secondarySubtitleLanguage.lowercased()
+        var candidates: [JellyfinMediaStream] = []
+
+        // Helper to add streams for a language (non-SDH text first, then SDH, then forced)
+        func addLang(_ lang: String) {
+            guard !lang.isEmpty else { return }
+            let langStreams = streams.filter { $0.language?.lowercased() == lang }
+            let nonForced = langStreams.filter { $0.isForced != true }
+            let forced = langStreams.filter { $0.isForced == true }
+            // Priority: non-SDH text → SDH text → non-SDH image → SDH image → forced
+            let sorted = nonForced.sorted { lhs, rhs in
+                if lhs.isSDH != rhs.isSDH { return !lhs.isSDH }
+                return lhs.canDownloadAsSRT && !rhs.canDownloadAsSRT
+            } + forced
+            for s in sorted where !candidates.contains(where: { $0.index == s.index }) { candidates.append(s) }
+        }
+
+        // 1. Preferred language
+        addLang(preferred)
+        // 2. Secondary language
+        addLang(secondary)
+        // 3. Default subtitle (if not already in list)
+        if let def = streams.first(where: { $0.isDefault == true }), !candidates.contains(where: { $0.index == def.index }) {
+            candidates.append(def)
+        }
+        return candidates
+    }
+}
+
+extension Int64 {
+    /// A number of bytes as "1.2 GB" in the app's language.
+    nonisolated var sizeText: String { formatted(.byteCount(style: .file).locale(AppState.textLocale)) }
 }

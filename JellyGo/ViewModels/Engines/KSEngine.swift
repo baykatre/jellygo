@@ -4,9 +4,8 @@ import KSPlayer
 import AVFoundation
 import AVKit
 
-// MARK: - KS Engine
-
-final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
+/// Plays with KSPlayer's FFmpeg player: everything AVPlayer (`AppleEngine`) is not given or cannot play.
+final class KSEngine: NSObject, HybridEngine, @unchecked Sendable {
     weak var delegate: PlayerEngineDelegate?
     var onPipStopped: (() -> Void)?
     var onPipStarted: (() -> Void)?
@@ -21,29 +20,10 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
     private var _durationMs: Int32 = 0
     private var _videoSize: CGSize = .zero
     private var isLiveTV = false
-    /// The player KSPlayer was told to try first for the current stream (AVPlayer for files
-    /// it can open). If playback ends up on KSMEPlayer instead, KSPlayer fell back.
-    private var firstPlayerIsAVPlayer = false
-    /// The HLS master playlist's PQ variant carries Dolby Vision (SUPPLEMENTAL-CODECS dvh1/dav1).
-    /// AVPlayer reports such a stream as plain HDR10; this tells the stats it is DV.
-    private var hlsPQVariantIsDolbyVision = false
-    private var hlsPlaylistTask: Task<Void, Never>?
-    /// Watches that AVPlayer plays again after a seek.
-    private var seekWatch: Task<Void, Never>?
-    /// The AVPlayer item that was given the resume position before it was ready.
-    private weak var avPlayerOpenedAtResume: AVPlayerItem?
-    /// The stream comes from `LocalRemux` on this device.
-    private var isLocalRemux = false
-    private weak var localRemux: LocalRemux?
-    /// The same for a channel (`LiveRemux`).
-    private var isLiveRemux = false
-    /// VideoToolbox was already asked about the decoder for AVPlayer's current stream.
-    private var askedForAVPlayerDecoder = false
-    private var externalPlaybackObservation: NSKeyValueObservation?
-    private var playStateObservation: NSKeyValueObservation?
+    /// AVPlayer was tried before.
+    private var fellBackFromAVPlayer = false
     /// Last route reported to the delegate.
     private var route = EngineRouteInfo(engine: "KSPlayer")
-    private var liveURL: URL?
     private var liveStatsTimer: Timer?
 #if DEBUG
     private var debugOpenStartedAt: CFTimeInterval = 0
@@ -53,13 +33,12 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
     private var debugFreezeLogged = false
 #endif
     /// Persistent container view — player.view is added/removed dynamically
-    private let containerView = KSPassthroughView()
+    private let containerView = PlayerSurfaceView()
     /// Shared KS options instance — kept alive for PiP display-layer toggling.
     private var currentOptions: JellyGoKSOptions?
     /// KVO observation on AVPictureInPictureController.isPictureInPictureActive.
     private var pipObservation: NSKeyValueObservation?
-    /// CATextLayer for rendering subtitles visible in PiP window.
-    private var pipSubtitleLayer: CATextLayer?
+    private let pipSubtitles = PipSubtitles()
 
     override init() {
         super.init()
@@ -69,12 +48,10 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         // the nearest prior keyframe and the target timestamp, which stalls 4K HEVC MKVs with
         // wide keyframe gaps (up to ~10 s) while readThread buffers hundreds of MBs unthrottled.
         KSOptions.isAccurateSeek = false
-        // Hybrid: AVPlayer first (native HW, low CPU), KSMEPlayer fallback (broad codec)
-        KSOptions.firstPlayerType = KSAVPlayer.self
+        KSOptions.canBackgroundPlay = false
+        KSOptions.firstPlayerType = KSMEPlayer.self
+        KSOptions.audioPlayerType = FFmpegSound.self
         KSOptions.secondPlayerType = KSMEPlayer.self
-#if DEBUG
-        Self.logAVPlayerErrors()
-#endif
     }
 
     // MARK: - Playback
@@ -96,13 +73,11 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
 #endif
 
         isLiveTV = options["isLiveTV"] as? Bool ?? false
-        liveURL = isLiveTV ? url : nil
-        localRemux = options["localRemux"] as? LocalRemux
-        isLiveRemux = options["isLiveRemux"] as? Bool == true
-        isLocalRemux = localRemux != nil || isLiveRemux
-        askedForAVPlayerDecoder = false
+        fellBackFromAVPlayer = options["fellBackFromAVPlayer"] as? Bool == true
 
         let ksOptions = JellyGoKSOptions()
+        // NowPlayingManager does.
+        ksOptions.registerRemoteControll = false
         // External Live TV lists may require their own User-Agent / Referer.
         if let ua = options["httpUserAgent"] as? String, !ua.isEmpty { ksOptions.userAgent = ua }
         if let ref = options["httpReferrer"] as? String, !ref.isEmpty { ksOptions.referer = ref }
@@ -111,8 +86,6 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         }
 
         if isLiveTV {
-            // Live TV: force FFmpeg backend (KSMEPlayer) — AVPlayer can't handle infinite HTTP streams
-            // FFmpeg reads continuously from the stream without Content-Length issues
             ksOptions.isLoopPlay = false
             // Channels stay on FFmpeg's own VideoToolbox path.
             ksOptions.preservesDynamicHDR = false
@@ -121,25 +94,7 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
             ksOptions.maxAnalyzeDuration = 1_000_000
             ksOptions.preferredForwardBufferDuration = 8
             ksOptions.maxBufferDuration = 30
-            // Repackaged on this device it is a stream for AVPlayer; if that fails, the view model
-            // starts the channel again with FFmpeg.
-            KSOptions.firstPlayerType = isLiveRemux ? KSAVPlayer.self : KSMEPlayer.self
-            KSOptions.secondPlayerType = KSOptions.firstPlayerType
-            firstPlayerIsAVPlayer = isLiveRemux
         } else {
-            // Normal content: AVPlayer first, KSMEPlayer fallback — except for containers
-            // AVPlayer cannot open. Trying AVPlayer on an MKV only fails after a while, which
-            // made every MKV start slowly before KSMEPlayer took over.
-            let container = ((options["container"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                             ?? url.pathExtension).lowercased()
-            let avPlayerCannotOpen: Set<String> = ["mkv", "webm", "avi", "wmv", "asf", "flv", "ogg", "ogm", "ogv", "rm", "rmvb", "divx", "vob"]
-            let skipAVPlayer = container.split(separator: ",").contains { avPlayerCannotOpen.contains(String($0)) }
-                || options["avPlayerCannotPlay"] as? Bool == true
-                || Self.isMatroskaFile(url)
-            KSOptions.firstPlayerType = skipAVPlayer ? KSMEPlayer.self : KSAVPlayer.self
-            // A local remux exists only for AVPlayer: if that fails, the view model asks the server.
-            KSOptions.secondPlayerType = isLocalRemux ? KSAVPlayer.self : KSMEPlayer.self
-            firstPlayerIsAVPlayer = !skipAVPlayer
             // KSMEPlayer reads progressive HTTPS through URLSession (system TLS, hardware AES)
             // in reusable byte ranges; see URLSessionAVIOContext.
             ksOptions.useSystemNetworking = true
@@ -158,20 +113,8 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         shouldDisableSubs = options["disableSubs"] as? Bool ?? false
         currentOptions = ksOptions
         reportRoute(EngineRouteInfo(engine: "KSPlayer"))
-        hlsPlaylistTask?.cancel()
-        hlsPQVariantIsDolbyVision = false
-        if url.path.lowercased().hasSuffix(".m3u8"), !isLiveTV {
-            hlsPlaylistTask = Task { [weak self] in
-                let isDV = await Self.masterPlaylistHasDolbyVisionPQ(url)
-                guard !Task.isCancelled else { return }
-                self?.hlsPQVariantIsDolbyVision = isDV
-            }
-        }
-
         let layer = KSPlayerLayer(url: url, options: ksOptions, delegate: self)
         self.playerLayer = layer
-        prepareForLocalRemux(layer: layer)
-        openAVPlayerAtResumePosition(layer: layer, startTimeMs: startTimeMs)
 #if DEBUG
         if isLiveTV {
             print("[ZAP-KS] create elapsed=\(CACurrentMediaTime() - requestTime)s buffer=\(ksOptions.preferredForwardBufferDuration)s max=\(ksOptions.maxBufferDuration)s fastStart=\(ksOptions.isSecondOpen)")
@@ -205,80 +148,33 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         }
 
         // Attach player's rendering view to the persistent container synchronously
-        containerView.subviews.forEach { $0.removeFromSuperview() }
-        if let pv = layer.player.view {
-            pv.translatesAutoresizingMaskIntoConstraints = false
-            containerView.addSubview(pv)
-            NSLayoutConstraint.activate([
-                pv.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-                pv.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-                pv.topAnchor.constraint(equalTo: containerView.topAnchor),
-                pv.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
-            ])
-        }
+        containerView.show(layer.player.view)
 
         layer.play()
-        if isLocalRemux { startLocalRemuxEarly() }
     }
 
     // MARK: - Ambient light frames
 
-    /// Video output attached to KSAVPlayer's current item (re-attached when the item changes).
-    private var ambientOutput: AVPlayerItemVideoOutput?
-    private weak var ambientOutputItem: AVPlayerItem?
     private var lastAmbientBuffer: ObjectIdentifier?
     private let ambientScaler = AmbientFrameScaler()
 
     var supportsAmbientFrames: Bool { true }
 
-    /// The frame on screen now. KSAVPlayer: read from an `AVPlayerItemVideoOutput`
-    /// (works for HLS, unlike KSPlayer's image-generator thumbnail). KSMEPlayer: the last
-    /// frame its Metal view drew (set on the main thread by its display link).
+    /// The last frame KSPlayer's view drew (set on the main thread by its display link).
     func ambientFrame() -> CVPixelBuffer? {
-        guard let player = playerLayer?.player else { return nil }
-        if let me = player as? KSMEPlayer {
-            guard let buffer = me.videoOutput?.pixelBuffer else { return nil }
-            // Same frame as last time (paused / between frames): nothing new to sample.
-            let ref = ObjectIdentifier(buffer as AnyObject)
-            if ref == lastAmbientBuffer { return nil }
-            lastAmbientBuffer = ref
-            // Hardware-decoded frame: scale it down in hardware. Software-decoded frames
-            // (rare codecs) have no CVPixelBuffer and get no ambient light.
-            guard let cv = buffer.cvPixelBuffer else { return nil }
-            return ambientScaler.scale(cv)
-        }
-        if let av = player as? KSAVPlayer {
-            guard let item = av.player.currentItem else { return nil }
-            if ambientOutputItem !== item {
-                if let old = ambientOutput, let oldItem = ambientOutputItem { oldItem.remove(old) }
-                // Ask for a tiny frame: AVFoundation scales it in hardware, so we never
-                // touch a full-size picture.
-                let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                    kCVPixelBufferWidthKey as String: 160,
-                    kCVPixelBufferHeightKey as String: 90,
-                ])
-                item.add(output)
-                ambientOutput = output
-                ambientOutputItem = item
-            }
-            guard let output = ambientOutput else { return nil }
-            let time = output.itemTime(forHostTime: CACurrentMediaTime())
-            guard output.hasNewPixelBuffer(forItemTime: time),
-                  let cv = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil)
-            else { return nil }
-            return cv
-        }
-        return nil
+        guard let buffer = ffmpegPlayer?.videoOutput?.pixelBuffer else { return nil }
+        // Same frame as last time (paused / between frames): nothing new to sample.
+        let ref = ObjectIdentifier(buffer as AnyObject)
+        if ref == lastAmbientBuffer { return nil }
+        lastAmbientBuffer = ref
+        // Hardware-decoded frame: scale it down in hardware. Software-decoded frames
+        // (rare codecs) have no CVPixelBuffer and get no ambient light.
+        return buffer.cvPixelBuffer.flatMap(ambientScaler.scale)
     }
 
+    private var ffmpegPlayer: KSMEPlayer? { playerLayer?.player as? KSMEPlayer }
+
     func stop() {
-        seekWatch?.cancel()
-        externalPlaybackObservation = nil
-        playStateObservation = nil
-        if let output = ambientOutput, let item = ambientOutputItem { item.remove(output) }
-        ambientOutput = nil
-        ambientOutputItem = nil
         liveStatsTimer?.invalidate()
         liveStatsTimer = nil
         removePipSubtitleLayer()
@@ -287,7 +183,7 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         playerLayer?.stop()
         playerLayer = nil
         currentOptions = nil
-        containerView.subviews.forEach { $0.removeFromSuperview() }
+        containerView.show(nil)
         _isPlaying = false
         _position = 0
         _currentTimeMs = 0
@@ -315,65 +211,12 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
         doSeek(to: TimeInterval(ms) / 1000.0)
     }
 
-    private func prepareForLocalRemux(layer: KSPlayerLayer) {
-        guard isLocalRemux, let av = layer.player as? KSAVPlayer, let original = av.player.currentItem else { return }
-        if let localRemux {
-            let item = LocalRemuxItem(asset: original.asset)
-            item.localRemux = localRemux
-            item.onSeek = { [weak self] in self?.startLocalRemuxEarly() }
-            item.preferredForwardBufferDuration = original.preferredForwardBufferDuration
-            av.player.replaceCurrentItem(with: item)
-        }
-        // Nothing to skip to in a channel.
-        if isLiveRemux { av.pipController?.requiresLinearPlayback = true }
-        // Keeps "waiting for data" apart from "paused", also when the system seeks or pauses.
-        av.player.automaticallyWaitsToMinimizeStalling = true
-        var wasPaused = true
-        playStateObservation = av.player.observe(\.timeControlStatus) { [weak self, weak layer] player, _ in
-            Task { @MainActor in
-                guard let self, let layer, self.playerLayer === layer else { return }
-                let isPaused = player.timeControlStatus == .paused
-                defer { wasPaused = isPaused }
-                guard isPaused != wasPaused else { return }
-                // The picture in picture window pauses and starts AVPlayer itself. KSPlayer has to
-                // know, or it starts a paused film as soon as the buffer changes.
-                if isPaused, av.playbackState == .playing, av.loadState == .playable {
-                    layer.pause()
-                } else if !isPaused, av.playbackState == .paused {
-                    layer.play()
-                }
-                // Not after a stall: that one needs AVPlayer's own patience.
-                if player.timeControlStatus == .waitingToPlayAtSpecifiedRate { self.startLocalRemuxEarly() }
-            }
-        }
-    }
-
-    /// AVPlayer ignores `startPlayTime`. Seeking only once it was ready loaded the beginning of
-    /// the film first and made Jellyfin start its remux twice; a seek on the item before it is
-    /// ready makes AVPlayer request the segments at the resume position straight away.
-    private func openAVPlayerAtResumePosition(layer: KSPlayerLayer, startTimeMs: Int32) {
-        avPlayerOpenedAtResume = nil
-        guard !isLiveTV, startTimeMs > 0, let av = layer.player as? KSAVPlayer,
-              let item = av.player.currentItem, item.status == .unknown else { return }
-        // Without a completion handler: AVFoundation raises for one while the item is not ready.
-        item.seek(to: CMTime(value: CMTimeValue(startTimeMs), timescale: 1000),
-                  toleranceBefore: .positiveInfinity, toleranceAfter: .positiveInfinity,
-                  completionHandler: nil)
-        avPlayerOpenedAtResume = item
-    }
-
-    /// Only while that same item plays: KSPlayer may have fallen back to FFmpeg meanwhile.
-    var isOpeningAtResumePosition: Bool {
-        guard let item = avPlayerOpenedAtResume, let av = playerLayer?.player as? KSAVPlayer else { return false }
-        return av.player.currentItem === item
-    }
-
     private func doSeek(to time: TimeInterval) {
         guard let layer = playerLayer else { return }
         // KSMEPlayer resumes after a seek once half of preferredForwardBufferDuration is
         // buffered (a fixed threshold, independent of network speed). Use a short one while
         // seeking; restored to the normal value at bufferFinished.
-        if !isLiveTV, layer.player is KSMEPlayer {
+        if !isLiveTV {
             layer.options.preferredForwardBufferDuration = Self.quickStartBuffer
         }
         if layer.player.seekable {
@@ -383,98 +226,7 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
                 if finished { self?.playerLayer?.play() }
             }
         }
-        guard _isPlaying else { return }
-        if !isLocalRemux { ensureAVPlayerResumes(after: time) }
     }
-
-    /// AVPlayer judges the connection by how fast a segment arrives. From `LocalRemux` that is the
-    /// pace of the source, so it waited for seconds with the picture already there. Start as soon
-    /// as a second is buffered; a connection that is really too slow pauses it again.
-    private func startLocalRemuxEarly() {
-        seekWatch?.cancel()
-        guard let av = playerLayer?.player as? KSAVPlayer else { return }
-        // An AirPlay receiver cannot reach an address on this device. Reported like any other
-        // failure of the local remux, so playback continues through the server.
-        if externalPlaybackObservation == nil {
-            externalPlaybackObservation = av.player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] player, _ in
-                guard player.isExternalPlaybackActive else { return }
-                Task { @MainActor in self?.delegate?.engineStateChanged(isPlaying: false, isBuffering: false, error: "AirPlay") }
-            }
-        }
-        seekWatch = Task { [weak self] in
-            var last = Double.infinity, moved = 0, tries = 0, hasPlayed = false
-            while let isLive = self?.isLiveRemux, isLive || tries < 300 {
-                tries += 1
-                try? await Task.sleep(for: .milliseconds(100))
-                guard !Task.isCancelled, let self, self.playerLayer?.player === av else { return }
-                guard let item = av.player.currentItem, item.status == .readyToPlay else { continue }
-                let now = item.currentTime()
-                // Right after a seek the player still says it is playing: believe only the clock.
-                let step = now.seconds - last
-                last = now.seconds
-                moved = step > 0 && step < 0.5 ? moved + 1 : 0
-                // A channel never arrives faster than it plays, so AVPlayer would wait for ever
-                // after a stall as well: keep watching.
-                if moved >= 3 { if isLive { hasPlayed = true } else { return } }
-                guard av.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { continue }
-                let buffered = item.loadedTimeRanges.map(\.timeRangeValue)
-                    .first { $0.containsTime(now) }.map { ($0.end - now).seconds } ?? 0
-                if buffered >= (isLive ? (hasPlayed ? 2 : 0.5) : 1) { av.player.playImmediately(atRate: av.playbackRate) }
-            }
-        }
-    }
-
-    /// KSPlayer pauses AVPlayer while it seeks and starts it again only when a seek reports
-    /// "finished" and AVPlayer then changes its buffer flags. If one of those is missed the film
-    /// stays paused with a full buffer. Start it when the data is there but playback is not.
-    private func ensureAVPlayerResumes(after target: TimeInterval) {
-        seekWatch?.cancel()
-        guard !isLiveTV, let av = playerLayer?.player as? KSAVPlayer, let item = av.player.currentItem else { return }
-        seekWatch = Task { [weak self] in
-            var waited = 0.0
-            while waited < 30 {
-                try? await Task.sleep(for: .milliseconds(500))
-                waited += 0.5
-                guard !Task.isCancelled, let self, self._isPlaying, av.player.currentItem === item else { return }
-                if av.player.rate > 0 { return }
-                let now = item.currentTime()
-                let buffered = item.loadedTimeRanges.map(\.timeRangeValue)
-                    .first { $0.containsTime(now) }.map { ($0.end - now).seconds } ?? 0
-                guard waited >= 1.5, item.isPlaybackLikelyToKeepUp || item.isPlaybackBufferFull || buffered >= 8 else { continue }
-#if DEBUG
-                routeLog("seek \(Int(target)): paused with \(Int(buffered))s buffered after \(waited)s, starting (play=\(av.playbackState) load=\(av.loadState))")
-#endif
-                self.playerLayer?.play()
-                if av.player.rate == 0 { av.player.playImmediately(atRate: av.playbackRate) }
-            }
-#if DEBUG
-            routeLog("seek \(Int(target)): no playback after 30s, status=\(item.status.rawValue) empty=\(item.isPlaybackBufferEmpty) error=\(String(describing: (item.error as NSError?)?.code))")
-#endif
-        }
-    }
-
-#if DEBUG
-    private static var logsAVPlayerErrors = false
-    /// AVPlayer's own errors: KSPlayer drops them when it falls back to FFmpeg.
-    private static func logAVPlayerErrors() {
-        guard !logsAVPlayerErrors else { return }
-        logsAVPlayerErrors = true
-        let center = NotificationCenter.default
-        center.addObserver(forName: AVPlayerItem.newErrorLogEntryNotification, object: nil, queue: .main) { note in
-            guard let event = (note.object as? AVPlayerItem)?.errorLog()?.events.last else { return }
-            let line = "avplayer error log \(event.errorStatusCode) \(event.errorDomain) \(event.errorComment ?? "-")"
-            MainActor.assumeIsolated { routeLog(line) }
-        }
-        center.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { note in
-            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
-            let line = "avplayer failed: \(error?.domain ?? "-") \(error?.code ?? 0) \(error?.localizedDescription ?? "-")"
-            MainActor.assumeIsolated { routeLog(line) }
-        }
-        center.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { routeLog("avplayer stalled") }
-        }
-    }
-#endif
 
     func setRate(_ rate: Float) {
         playerLayer?.player.playbackRate = rate
@@ -549,7 +301,7 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
 
     /// KSMEPlayer demuxes and decodes every text subtitle track of the file while it plays.
     private var ffmpegSubtitleTracks: [FFmpegAssetTrack]? {
-        guard let player = playerLayer?.player as? KSMEPlayer else { return nil }
+        guard let player = ffmpegPlayer else { return nil }
         return player.tracks(mediaType: .subtitle).compactMap { $0 as? FFmpegAssetTrack }
             // Closed captions found inside the video stream are not a track of the file.
             .filter { !$0.codecName.lowercased().hasPrefix("eia_608") }
@@ -595,8 +347,12 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
 
     // MARK: - Video Surface
 
+    @MainActor func stillPicture() -> UIView? {
+        containerView.subviews.isEmpty ? nil : containerView.snapshotView(afterScreenUpdates: false)
+    }
+
     @MainActor func makeVideoSurface() -> AnyView {
-        AnyView(KSVideoSurface(containerView: containerView))
+        AnyView(PlayerSurface(view: containerView))
     }
 
     // MARK: - Picture-in-Picture
@@ -630,254 +386,16 @@ final class KSEngine: NSObject, PlayerEngineBackend, @unchecked Sendable {
 
     // MARK: - PiP Subtitles (CATextLayer overlay)
 
-    private func findVideoLayer() -> CALayer? {
-        guard let playerView = playerLayer?.player.view else { return nil }
-        return findDisplayLayer(in: playerView.layer)
-    }
-
-    private func findDisplayLayer(in layer: CALayer) -> CALayer? {
-        if layer is AVSampleBufferDisplayLayer || layer is AVPlayerLayer {
-            return layer
-        }
-        for sub in layer.sublayers ?? [] {
-            if let found = findDisplayLayer(in: sub) { return found }
-        }
-        return nil
-    }
-
     func addPipSubtitleLayer() {
-        guard pipSubtitleLayer == nil else { return }
-        guard let targetLayer = playerLayer?.player.view?.layer else { return }
-
-        let textLayer = CATextLayer()
-        textLayer.isWrapped = true
-        textLayer.alignmentMode = .center
-        textLayer.contentsScale = UIScreen.main.scale
-        textLayer.fontSize = 16
-        textLayer.foregroundColor = UIColor.white.cgColor
-        textLayer.shadowColor = UIColor.black.cgColor
-        textLayer.shadowRadius = 3
-        textLayer.shadowOpacity = 1.0
-        textLayer.shadowOffset = CGSize(width: 0, height: 1)
-        textLayer.truncationMode = .end
-        textLayer.backgroundColor = UIColor.black.withAlphaComponent(0.55).cgColor
-        textLayer.cornerRadius = 4
-        textLayer.string = ""
-        textLayer.isHidden = true
-
-        let bounds = targetLayer.bounds
-        let height: CGFloat = 60
-        let hPad: CGFloat = 20
-        textLayer.frame = CGRect(x: hPad, y: bounds.height - height - 12,
-                                 width: bounds.width - hPad * 2, height: height)
-        textLayer.zPosition = 9999
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        targetLayer.addSublayer(textLayer)
-        CATransaction.commit()
-
-        pipSubtitleLayer = textLayer
+        if let layer = playerLayer?.player.view?.layer { pipSubtitles.add(to: layer) }
     }
-
-    func removePipSubtitleLayer() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        pipSubtitleLayer?.removeFromSuperlayer()
-        CATransaction.commit()
-        pipSubtitleLayer = nil
-    }
-
-    func updatePipSubtitleText(_ text: String) {
-        guard let layer = pipSubtitleLayer else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-
-        if text.isEmpty {
-            layer.isHidden = true
-            layer.string = ""
-        } else {
-            let style = NSMutableParagraphStyle()
-            style.alignment = .center
-            style.lineBreakMode = .byWordWrapping
-            let font = UIFont.systemFont(ofSize: 16, weight: .semibold)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: UIColor.white,
-                .paragraphStyle: style,
-            ]
-            layer.string = NSAttributedString(string: text, attributes: attrs)
-            layer.isHidden = false
-
-            if let parent = layer.superlayer {
-                let parentBounds = parent.bounds
-                let hPad: CGFloat = 20
-                let maxWidth = parentBounds.width - hPad * 2
-                let textSize = (text as NSString).boundingRect(
-                    with: CGSize(width: maxWidth - 16, height: .greatestFiniteMagnitude),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading],
-                    attributes: attrs, context: nil).size
-                let layerHeight = min(textSize.height + 12, 80)
-                let layerWidth = min(textSize.width + 16, maxWidth)
-                let x = (parentBounds.width - layerWidth) / 2
-                layer.frame = CGRect(x: x, y: parentBounds.height - layerHeight - 12,
-                                     width: layerWidth, height: layerHeight)
-            }
-        }
-
-        CATransaction.commit()
-    }
+    func removePipSubtitleLayer() { pipSubtitles.remove() }
+    func updatePipSubtitleText(_ text: String) { pipSubtitles.update(text) }
 
     // MARK: - Capabilities
 
-    /// AVPlayer renders every Dolby Vision profile (5 included) natively, and `codecProfiles`
-    /// sends it what FFmpeg cannot render, so DV is copied to AVPlayer instead of re-encoded.
-    var needsDoviTranscode: Bool { false }
-    /// KSMEPlayer opens directly at `startPlayTime`, KSAVPlayer through
-    /// `openAVPlayerAtResumePosition`; anything else needs a seek.
-    var needsManualResumeSeek: Bool {
-        !isOpeningAtResumePosition && !(playerLayer?.player is KSMEPlayer && (currentOptions?.startPlayTime ?? 0) > 0)
-    }
-    var resumeSeekTimeoutMs: Int { 15000 }
-    var resumeSeekSettleDelay: TimeInterval { 0 }
-    var reportsTranscodeTimeRelative: Bool { true }
-    var handlesBrightnessBoost: Bool { false }
-    var needsContainerRemux: Bool { true }
-
-    /// AVPlayer opens MP4/MOV and decodes H.264/HEVC/AV1 in hardware. KSPlayer's FFmpeg opens
-    /// everything else and hands H.264/HEVC/VP9 to VideoToolbox; AV1 goes to VideoToolbox through
-    /// our own decoder in the KSPlayer fork (libdav1d, CPU, where the chip has no AV1 decoder).
-    /// So does HEVC in MKV/MP4 with Dolby Vision 8.1/8.4 or HDR10+, whose per-frame metadata
-    /// FFmpeg's own VideoToolbox path loses; this decoder passes it on to the display.
-    /// Which player gets what, chosen by Settings → "Prefer Apple Player" (`preferAVPlayer`).
-    ///
-    /// On: whatever AVPlayer can play goes to it — directly for
-    /// MP4/MOV, MKV repackaged on this device (`LocalRemux`), and other containers (TS...) and
-    /// whatever that cannot handle through a server remux (video copied into fMP4 HLS). FFmpeg only direct-plays what AVPlayer cannot decode: VP9, MPEG-2, VC-1,
-    /// MPEG-4 Part 2 (Xvid/DivX) and 10-bit H.264. Lower CPU in the app (part of it is only
-    /// moved into iOS media daemons, which the in-app CPU figure does not count), native
-    /// HDR10+/Dolby Vision; costs a server remux per play, slower seeking, DTS/TrueHD → AAC and
-    /// one audio track per stream.
-    ///
-    /// Off (default since 1.3.3): MKV/TS H.264/HEVC direct-play in FFmpeg (VideoToolbox hardware decode, all audio
-    /// kept, no server work, instant seeking), and so does AV1 in MKV/WebM when the chip decodes
-    /// it, and Dolby Vision 8.1/8.4 in HEVC MKV/WebM. Other Dolby Vision goes to AVPlayer: FFmpeg
-    /// shows only its base layer, and profile 5 has none.
-    ///
-    /// Either way AVPlayer refuses HEVC with the hev1/dvhe sample entry, so such MP4/MOV files
-    /// are remuxed (the server writes an Apple tag) when they must reach AVPlayer.
-    /// Live TV, "Direct" quality and downloaded MKV files always use FFmpeg; they never ask the server.
-    private var preferAVPlayer: Bool { AppState.shared?.preferAVPlayer ?? false }
-    var usesLocalRemux: Bool { preferAVPlayer }
-
-    private static let ffmpegContainers = "mkv,webm,ts,m2ts,mpegts,avi"
-    private static let ffmpegAV1Containers = "mkv,webm"
-    /// Containers whose HEVC reaches KSPlayer's own decoder (transport streams do not).
-    private static let ffmpegDolbyVisionContainers = "mkv,webm"
-    private static let ffmpegTransportContainers = "ts,m2ts,mpegts,avi"
-    private static let nonDolbyVisionRanges = "SDR|HDR10|HLG|HDR10Plus|Unknown"
-    /// Dolby Vision 8.1 and 8.4. DOVI is profile 5 (or 10.0), DOVIWithSDR 8.2, DOVIWithEL* profile 7.
-    private static let ffmpegDolbyVisionRanges = DeviceDecodeCapabilities.dolbyVision
-        ? "DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG" : ""
-
-    var codecProfiles: [[String: Any]] {
-        let hev1Refused: [[String: Any]] = [
-            ["Condition": "NotEquals", "Property": "VideoCodecTag", "Value": "hev1", "IsRequired": false],
-            ["Condition": "NotEquals", "Property": "VideoCodecTag", "Value": "dvhe", "IsRequired": false],
-        ]
-        if preferAVPlayer {
-            return [
-                // H.264 in FFmpeg's containers only when AVPlayer cannot decode it (10-bit, Hi10P).
-                [
-                    "Type": "Video",
-                    "Codec": "h264",
-                    "Container": Self.ffmpegContainers,
-                    "Conditions": [
-                        ["Condition": "GreaterThanEqual", "Property": "VideoBitDepth", "Value": "10", "IsRequired": false],
-                    ],
-                ],
-                ["Type": "Video", "Codec": "hevc", "Container": "mp4,m4v,mov", "Conditions": hev1Refused],
-            ]
-        }
-        let ffmpegRanges = [Self.nonDolbyVisionRanges, Self.ffmpegDolbyVisionRanges].filter { !$0.isEmpty }.joined(separator: "|")
-        let avPlayerDolbyVision = JellyfinMediaRequestBuilder.dolbyVisionRangeTypes.split(separator: "|")
-            .filter { !Self.ffmpegDolbyVisionRanges.split(separator: "|").contains($0) }.joined(separator: "|")
-        return [
-            // HEVC in FFmpeg's containers, with the Dolby Vision it can render; the rest goes to AVPlayer.
-            [
-                "Type": "Video",
-                "Codec": "hevc",
-                "Container": Self.ffmpegDolbyVisionContainers,
-                "Conditions": [
-                    ["Condition": "EqualsAny", "Property": "VideoRangeType", "Value": ffmpegRanges, "IsRequired": false],
-                ],
-            ],
-            [
-                "Type": "Video",
-                "Codec": "hevc",
-                "Container": Self.ffmpegTransportContainers,
-                "Conditions": [
-                    ["Condition": "EqualsAny", "Property": "VideoRangeType",
-                     "Value": Self.nonDolbyVisionRanges, "IsRequired": false],
-                ],
-            ],
-            // AV1 only without Dolby Vision (profile 10).
-            [
-                "Type": "Video",
-                "Codec": "av1",
-                "Container": Self.ffmpegAV1Containers,
-                "Conditions": [
-                    ["Condition": "EqualsAny", "Property": "VideoRangeType",
-                     "Value": Self.nonDolbyVisionRanges, "IsRequired": false],
-                ],
-            ],
-            // DV that only AVPlayer renders is remuxed when it is tagged hev1/dvhe; other hev1
-            // files direct-play in FFmpeg (the engine skips AVPlayer for them).
-            [
-                "Type": "Video",
-                "Codec": "hevc",
-                "Container": "mp4,m4v,mov",
-                "ApplyConditions": [
-                    ["Condition": "EqualsAny", "Property": "VideoRangeType",
-                     "Value": avPlayerDolbyVision, "IsRequired": false],
-                ],
-                "Conditions": hev1Refused,
-            ],
-        ]
-    }
-
-    var directPlayProfiles: [[String: String]] {
-        var ffmpegCodecs = ["h264", "mpeg2video", "vc1", "mpeg4", "msmpeg4v3"]
-        if !preferAVPlayer, DeviceDecodeCapabilities.hevc { ffmpegCodecs.insert("hevc", at: 1) }
-        if DeviceDecodeCapabilities.vp9 { ffmpegCodecs.append("vp9") }
-        var profiles = [
-            // AVPlayer: decodes H.264/HEVC (and AV1 on A17 Pro/M3+) in hardware.
-            [
-                "Container": "mp4,m4v,mov",
-                "Type": "Video",
-                "VideoCodec": JellyfinMediaRequestBuilder.hardwareVideoCodecs(av1: true, vp9: false),
-                "AudioCodec": JellyfinMediaRequestBuilder.avPlayerAudioCodecs,
-            ],
-            // FFmpeg: H.264/HEVC only when Apple Player is not preferred (10-bit H.264 always),
-            // plus codecs AVPlayer cannot play.
-            [
-                "Container": Self.ffmpegContainers,
-                "Type": "Video",
-                "VideoCodec": ffmpegCodecs.joined(separator: ","),
-                "AudioCodec": JellyfinMediaRequestBuilder.ffmpegAudioCodecs,
-            ],
-        ]
-        // AV1 in FFmpeg only in hardware: libdav1d needs ~300% CPU for 4K60.
-        if !preferAVPlayer, DeviceDecodeCapabilities.av1 {
-            profiles.append([
-                "Container": Self.ffmpegAV1Containers,
-                "Type": "Video",
-                "VideoCodec": "av1",
-                "AudioCodec": JellyfinMediaRequestBuilder.ffmpegAudioCodecs,
-            ])
-        }
-        return profiles
-    }
+    /// Opened at `startPlayTime` there is nothing to seek.
+    var needsManualResumeSeek: Bool { (currentOptions?.startPlayTime ?? 0) <= 0 }
 }
 
 // MARK: - KSPlayerLayerDelegate
@@ -895,7 +413,7 @@ extension KSEngine: KSPlayerLayerDelegate {
         switch state {
         case .readyToPlay, .bufferFinished:
             // Back to the normal rebuffer threshold once the quick start/seek has played.
-            if state == .bufferFinished, !isLiveTV, layer.player is KSMEPlayer,
+            if state == .bufferFinished, !isLiveTV,
                layer.options.preferredForwardBufferDuration == Self.quickStartBuffer {
                 layer.options.preferredForwardBufferDuration = KSOptions.preferredForwardBufferDuration
             }
@@ -920,11 +438,6 @@ extension KSEngine: KSPlayerLayerDelegate {
                     delegate?.engineVideoSizeChanged(size)
                 }
                 reportRoute(currentRoute(layer: layer))
-                // KSAVPlayer: large buffer (keeps on seek). KSMEPlayer: default (flushes on seek).
-                if layer.player is KSAVPlayer {
-                    layer.options.preferredForwardBufferDuration = 60
-                    layer.options.maxBufferDuration = 600
-                }
             }
         case .buffering:
             delegate?.engineStateChanged(isPlaying: _isPlaying, isBuffering: true, error: nil)
@@ -932,9 +445,7 @@ extension KSEngine: KSPlayerLayerDelegate {
             _isPlaying = false
             delegate?.engineStateChanged(isPlaying: false, isBuffering: false, error: nil)
         case .playedToTheEnd:
-            if isLiveRemux {
-                delegate?.engineStateChanged(isPlaying: false, isBuffering: false, error: "ended")
-            } else if isLiveTV {
+            if isLiveTV {
                 // Live stream buffer exhausted — reconnect
                 print("[LIVETV] playedToTheEnd — reconnecting...")
                 delegate?.engineStateChanged(isPlaying: true, isBuffering: true, error: nil)
@@ -944,7 +455,7 @@ extension KSEngine: KSPlayerLayerDelegate {
                 delegate?.engineStateChanged(isPlaying: false, isBuffering: false, error: nil)
             }
         case .error:
-            if isLiveTV, !isLiveRemux {
+            if isLiveTV {
                 // Live stream error — attempt reconnect
                 print("[LIVETV] error state — reconnecting...")
                 delegate?.engineStateChanged(isPlaying: true, isBuffering: true, error: nil)
@@ -991,118 +502,55 @@ extension KSEngine: KSPlayerLayerDelegate {
         stats.audioInfo = decodedAudioInfo(layer: layer)
         stats.bufferedSeconds = layer.player.playableTime
         if let info = layer.player.dynamicInfo {
-            // KSMEPlayer path — full stats from FFmpeg. videoBitrate/audioBitrate are measured
-            // from the demuxed packets, i.e. the stream's own bitrate (no network figure here).
+            // Measured from the demuxed packets, i.e. the stream's own bitrate (no network figure here).
             stats.demuxBitrateMbps = Double(info.videoBitrate + info.audioBitrate) / 1_000_000
             stats.readBytes = Int(info.bytesRead)
             stats.droppedFrames = Int32(info.droppedVideoFrameCount + info.droppedVideoPacketCount)
             stats.fps = info.displayFPS
-        } else if let avPlayer = (layer.player as? KSAVPlayer)?.player,
-                  let event = avPlayer.currentItem?.accessLog()?.events.last {
-            // KSAVPlayer path — stats from AVPlayer accessLog. observedBitrate is the download
-            // speed (hundreds of Mbps while filling the buffer), not the stream's bitrate.
-            stats.inputBitrateMbps = max(0, event.observedBitrate) / 1_000_000
-            let media = max(0, event.averageVideoBitrate) + max(0, event.averageAudioBitrate)
-            stats.demuxBitrateMbps = (media > 0 ? media : max(0, event.indicatedBitrate)) / 1_000_000
-            stats.readBytes = Int(event.numberOfBytesTransferred)
         }
         delegate?.engineStatsUpdated(stats)
     }
 
+    private static func codec(of track: FFmpegAssetTrack) -> String {
+        // KSPlayer appends a descriptor profile (e.g. "h264 (Baseline)").
+        track.codecName.components(separatedBy: " (").first?.uppercased() ?? ""
+    }
+
+    private func currentTrack(_ type: AVFoundation.AVMediaType, layer: KSPlayerLayer) -> FFmpegAssetTrack? {
+        let tracks = layer.player.tracks(mediaType: type)
+        return (tracks.first(where: { $0.isEnabled }) ?? tracks.first) as? FFmpegAssetTrack
+    }
+
     /// Codec + channel layout of the audio track being played ("AAC 2.0", "EAC3 5.1").
     private func decodedAudioInfo(layer: KSPlayerLayer) -> String {
-        let tracks = layer.player.tracks(mediaType: .audio)
-        guard let track = tracks.first(where: { $0.isEnabled }) ?? tracks.first else { return "" }
-        var codec = ""
-        var channels = 0
-        if let ffmpegTrack = track as? FFmpegAssetTrack {
-            codec = ffmpegTrack.codecName.components(separatedBy: " (").first?.uppercased() ?? ""
-        }
-        if let desc = track.formatDescription,
-           let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee {
-            channels = Int(asbd.mChannelsPerFrame)
-            if codec.isEmpty {
-                switch asbd.mFormatID {
-                case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2: codec = "AAC"
-                case kAudioFormatAC3: codec = "AC3"
-                case kAudioFormatEnhancedAC3: codec = "EAC3"
-                case kAudioFormatMPEGLayer3: codec = "MP3"
-                case kAudioFormatOpus: codec = "OPUS"
-                case kAudioFormatFLAC: codec = "FLAC"
-                case kAudioFormatAppleLossless: codec = "ALAC"
-                case kAudioFormatLinearPCM: codec = "PCM"
-                default: codec = ""
-                }
-            }
-        }
-        guard !codec.isEmpty else { return "" }
-        let layout: String
-        switch channels {
-        case 1: layout = "1.0"
-        case 2: layout = "2.0"
-        case 6: layout = "5.1"
-        case 8: layout = "7.1"
-        case 0: layout = ""
-        default: layout = "\(channels)ch"
-        }
-        return layout.isEmpty ? codec : "\(codec) \(layout)"
+        guard let track = currentTrack(.audio, layer: layer) else { return "" }
+        let codec = Self.codec(of: track)
+        let channels = track.formatDescription.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
+        return codec.isEmpty ? "" : codec + EngineStats.channelLayout(Int(channels ?? 0))
     }
 
     private func decodedVideoInfo(layer: KSPlayerLayer) -> EngineVideoInfo? {
-        let tracks = layer.player.tracks(mediaType: .video)
-        guard let track = tracks.first(where: { $0.isEnabled }) ?? tracks.first else { return nil }
-        let codec: String
-        if let ffmpegTrack = track as? FFmpegAssetTrack {
-            // KSPlayer appends a descriptor profile (e.g. "h264 (Baseline)").
-            // Keep only the codec identifier in the compact video statistics row.
-            codec = ffmpegTrack.codecName.components(separatedBy: " (").first?.uppercased() ?? ""
-        } else {
-            switch track.codecType {
-            case kCMVideoCodecType_H264: codec = "H264"
-            case kCMVideoCodecType_HEVC: codec = "HEVC"
-            case kCMVideoCodecType_AV1: codec = "AV1"
-            default:
-                let code = track.codecType
-                codec = String(bytes: [UInt8((code >> 24) & 255), UInt8((code >> 16) & 255),
-                                       UInt8((code >> 8) & 255), UInt8(code & 255)], encoding: .ascii)?
-                    .trimmingCharacters(in: .whitespaces).uppercased() ?? ""
-            }
-        }
+        guard let track = currentTrack(.video, layer: layer) else { return nil }
         let size = layer.player.naturalSize
-        let resolution = size.width > 0 && size.height > 0
-            ? "\(Int(size.width))×\(Int(size.height))" : ""
-        var range: String
-        // FFmpeg: `dynamicRange` says Dolby Vision as soon as the file has it, so start from the
+        // `track.dynamicRange` says Dolby Vision as soon as the file has it, so start from the
         // base layer; what its frames really carry to the display is added below.
-        let ffmpegTrack = track as? FFmpegAssetTrack
-        switch ffmpegTrack == nil ? track.dynamicRange : track.formatDescription?.dynamicRange {
+        var range: String
+        switch track.formatDescription?.dynamicRange {
         case .sdr?: range = "SDR"
         case .hdr10?: range = "HDR10"
         case .hlg?: range = "HLG"
         case .dolbyVision?: range = "DOVI"
         default: range = ""
         }
-        if let dynamicHDR = ffmpegTrack?.dynamicHDR {
-            if dynamicHDR.contains(.dolby) {
-                range = "DOVI"
-            } else if dynamicHDR.contains(.hdr10Plus) {
-                range = "HDR10+"
-            }
-        }
-        // AVPlayer reports DV profile 8 as its HDR10 base. Over HLS it picked the PQ variant,
-        // which the master playlist marks as Dolby Vision: AVPlayer renders the DV layer.
-        if layer.player is KSAVPlayer, range == "HDR10", hlsPQVariantIsDolbyVision {
+        if track.dynamicHDR.contains(.dolby) {
             range = "DOVI"
-        }
-        // Files: the DV configuration box in the sample description.
-        if layer.player is KSAVPlayer, range != "DOVI", let desc = track.formatDescription,
-           let atoms = CMFormatDescriptionGetExtension(desc, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any],
-           atoms.keys.contains(where: { ["dvcC", "dvvC", "dvwC"].contains($0) }) {
-            range = "DOVI"
+        } else if track.dynamicHDR.contains(.hdr10Plus) {
+            range = "HDR10+"
         }
         // The frame on screen if KSPlayer has it, else what the stream says.
-        let bitDepth = (layer.player as? KSMEPlayer)?.videoOutput?.pixelBuffer?.bitDepth ?? track.bitDepth
-        return EngineVideoInfo(codec: codec, resolution: resolution,
+        let bitDepth = ffmpegPlayer?.videoOutput?.pixelBuffer?.bitDepth ?? track.bitDepth
+        return EngineVideoInfo(codec: Self.codec(of: track),
+                               resolution: size.width > 0 && size.height > 0 ? "\(Int(size.width))×\(Int(size.height))" : "",
                                bitDepth: bitDepth > 0 ? "\(bitDepth)-bit" : "", range: range)
     }
 
@@ -1114,43 +562,11 @@ extension KSEngine: KSPlayerLayerDelegate {
         delegate?.engineRouteUpdated(newRoute)
     }
 
-    /// Downloads are all saved as `{id}.mp4`, even an original-quality MKV, so the extension
-    /// cannot be trusted. Matroska/WebM files start with the EBML magic 1A 45 DF A3.
-    private static func isMatroskaFile(_ url: URL) -> Bool {
-        guard url.isFileURL, let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? handle.close() }
-        let head = (try? handle.read(upToCount: 4)) ?? Data()
-        return head == Data([0x1A, 0x45, 0xDF, 0xA3])
-    }
-
-    /// Reads an HLS master playlist and says whether its PQ variant is Dolby Vision. Jellyfin
-    /// writes DV profile 8 as `VIDEO-RANGE=PQ … SUPPLEMENTAL-CODECS="dvh1.08.06/db1p"`.
-    private static func masterPlaylistHasDolbyVisionPQ(_ url: URL) async -> Bool {
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let text = String(data: data, encoding: .utf8) else { return false }
-        return text.split(separator: "\n").contains { line in
-            line.hasPrefix("#EXT-X-STREAM-INF") && line.contains("VIDEO-RANGE=PQ")
-                && (line.contains("dvh1") || line.contains("dvhe") || line.contains("dav1"))
-        }
-    }
-
-    /// Which player runs the stream and which decoder it uses, from what KSPlayer opened.
+    /// The decoder in use, from what KSPlayer opened.
     private func currentRoute(layer: KSPlayerLayer) -> EngineRouteInfo {
-        var info = EngineRouteInfo(engine: "KSPlayer")
-        let track = layer.player.tracks(mediaType: .video).first { $0.isEnabled }
-            ?? layer.player.tracks(mediaType: .video).first
-        if layer.player is KSAVPlayer {
-            info.player = "AVPlayer"
-            // Found out by `findAVPlayerDecoder` once the stream's format is known.
-            info.decoder = route.player == "AVPlayer" ? route.decoder : .unknown
-        } else {
-            info.player = "FFmpeg"
-            if firstPlayerIsAVPlayer { info.fellBackFrom = "AVPlayer" }
-            if let ffmpegTrack = track as? FFmpegAssetTrack {
-                info.decoder = Self.decoder(of: ffmpegTrack)
-            }
-        }
-        return info
+        EngineRouteInfo(engine: "KSPlayer", player: "FFmpeg",
+                        decoder: currentTrack(.video, layer: layer).map { Self.decoder(of: $0) } ?? .unknown,
+                        fellBackFrom: fellBackFromAVPlayer ? "AVPlayer" : nil)
     }
 
     /// The decoder that made the latest frame, as KSPlayer reports it; unknown until there is one.
@@ -1163,27 +579,12 @@ extension KSEngine: KSPlayerLayerDelegate {
     /// Follows what KSPlayer reports with the frames: it changes when VideoToolbox rejects a
     /// stream (e.g. 10-bit H.264) or has to be given up in the middle of one.
     private func refineDecoderFromFrames(layer: KSPlayerLayer) {
-        if layer.player is KSAVPlayer { findAVPlayerDecoder(layer: layer) }
         guard route.player == "FFmpeg",
               let track = layer.player.tracks(mediaType: .video).first(where: { $0.isEnabled }) as? FFmpegAssetTrack
         else { return }
         var refined = route
         refined.decoder = Self.decoder(of: track)
         reportRoute(refined)
-    }
-
-    private func findAVPlayerDecoder(layer: KSPlayerLayer) {
-        guard !askedForAVPlayerDecoder, route.player == "AVPlayer" else { return }
-        let tracks = layer.player.tracks(mediaType: .video)
-        guard let format = (tracks.first { $0.isEnabled } ?? tracks.first)?.formatDescription else { return }
-        askedForAVPlayerDecoder = true
-        Task { [weak self] in
-            let hardware = await Task.detached { DeviceDecodeCapabilities.usesHardware(for: format) }.value
-            guard let self, self.playerLayer === layer, self.route.player == "AVPlayer" else { return }
-            var refined = self.route
-            refined.decoder = hardware.map { $0 ? .hardware : .software("VideoToolbox") } ?? .notReported("AVFoundation")
-            self.reportRoute(refined)
-        }
     }
 
     private func pollLiveStats(layer: KSPlayerLayer) {
@@ -1238,7 +639,9 @@ extension KSEngine: KSPlayerLayerDelegate {
 
     func player(layer: KSPlayerLayer, finish error: Error?) {
         if let error {
-            if isLiveTV, !isLiveRemux {
+            #if DEBUG
+            #endif
+            if isLiveTV {
                 // Live stream finish with error — attempt reconnect
                 print("[LIVETV] finish error: \(error.localizedDescription) — reconnecting...")
                 delegate?.engineStateChanged(isPlaying: true, isBuffering: true, error: nil)
@@ -1254,76 +657,7 @@ extension KSEngine: KSPlayerLayerDelegate {
     func player(layer: KSPlayerLayer, bufferedCount: Int, consumeTime: TimeInterval) {}
 }
 
-// MARK: - KS Video Surface
-
-struct KSVideoSurface: UIViewRepresentable {
-    let containerView: KSPassthroughView
-
-    func makeUIView(context: Context) -> KSPassthroughView {
-        // Transparent: the SwiftUI layer behind already paints black, and the ambient light
-        // has to show through the letterbox area around the picture.
-        containerView.makeTransparent()
-        return containerView
-    }
-
-    func updateUIView(_ uiView: KSPassthroughView, context: Context) {}
-}
-
-/// Passes all touches through to SwiftUI so gesture modifiers on the ZStack work correctly.
-final class KSPassthroughView: UIView {
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
-
-    /// Clears the background of this view and the player views inside it. KSMEPlayer draws
-    /// into a CAMetalLayer, which is opaque by default and turns its clear colour into black.
-    func makeTransparent() {
-        func clear(_ view: UIView) {
-            view.backgroundColor = .clear
-            view.isOpaque = false
-            clearLayers(view.layer)
-            view.subviews.forEach(clear)
-        }
-        func clearLayers(_ layer: CALayer) {
-            layer.isOpaque = false
-            layer.backgroundColor = nil
-            layer.sublayers?.forEach(clearLayers)
-        }
-        clear(self)
-    }
-
-    override func didAddSubview(_ subview: UIView) {
-        super.didAddSubview(subview)
-        makeTransparent()
-    }
-}
-
 // MARK: - Custom KSOptions (force HW decode, skip rotation SW fallback)
-
-/// The stream of a local remux. Every seek ends up here, also those of the system: the buttons of
-/// the picture in picture window send AVPlayer without asking the app.
-private nonisolated final class LocalRemuxItem: AVPlayerItem, @unchecked Sendable {
-    nonisolated(unsafe) weak var localRemux: LocalRemux?
-    nonisolated(unsafe) var onSeek: (@MainActor () -> Void)?
-
-    /// AVPlayer has to be sent to a keyframe, unless it already holds everything from there up to
-    /// the wanted picture: then it can go to exactly that one.
-    override func seek(to wanted: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime, completionHandler: ((Bool) -> Void)?) {
-        guard let localRemux else {
-            super.seek(to: wanted, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter, completionHandler: completionHandler)
-            return
-        }
-        let now = currentTime().seconds
-        let isLoaded = localRemux.canShow(wanted.seconds, loaded: loadedTimeRanges.map(\.timeRangeValue))
-        let time = isLoaded ? wanted.seconds : localRemux.start(for: wanted.seconds, from: now)
-#if DEBUG
-        let line = String(format: "seek from %.1f to %.1f: going to %.1f", now, wanted.seconds, time)
-        Task { @MainActor in routeLog(line) }
-#endif
-        let tolerance: CMTime = isLoaded ? .zero : .positiveInfinity
-        super.seek(to: CMTime(seconds: time, preferredTimescale: 1000), toleranceBefore: tolerance, toleranceAfter: tolerance,
-                   completionHandler: completionHandler)
-        if let onSeek { Task { @MainActor in onSeek() } }
-    }
-}
 
 final class JellyGoKSOptions: KSOptions {
     /// When true, routes frames through AVSampleBufferDisplayLayer for PiP support.
@@ -1356,6 +690,40 @@ final class JellyGoKSOptions: KSOptions {
         super.init()
         autoRotate = false
         autoSelectEmbedSubtitle = false
+    }
+
+    /// How many frames in a row came late for the sound.
+    private nonisolated(unsafe) var lateFrames = 0
+#if DEBUG
+    private nonisolated(unsafe) var debugLag: (sum: Double, count: Int, dropped: Int, since: CFTimeInterval) = (0, 0, 0, 0)
+#endif
+
+    /// KSPlayer leaves the picture up to four frames behind the sound (166 ms in a film), and as the
+    /// display runs at the film's own rate it never catches up by itself. Skip single frames until it has.
+    nonisolated override func videoClockSync(main: KSClock, nextVideoTime: TimeInterval, fps: Double,
+                                             frameCount: Int) -> (Double, ClockProcessType) {
+        var (ahead, action) = super.videoClockSync(main: main, nextVideoTime: nextVideoTime, fps: fps, frameCount: frameCount)
+        guard case .next = action else {
+            if case .remain = action {} else { lateFrames = 0 }
+            return (ahead, action)
+        }
+        lateFrames = ahead < -0.75 / fps ? lateFrames + 1 : 0
+        // The clock jumps a little with every block of sound: only a lasting delay counts.
+        if lateFrames >= 5, frameCount > 1 {
+            lateFrames = 0
+            action = .dropNextFrame
+        }
+#if DEBUG
+        debugLag.sum += ahead
+        debugLag.count += 1
+        if case .dropNextFrame = action { debugLag.dropped += 1 }
+        let now = CACurrentMediaTime()
+        if now - debugLag.since > 3 {
+            routeLog(String(format: "sync picture %+.0f ms to the sound at %.2f fps, %d skipped", debugLag.sum / Double(debugLag.count) * 1000, fps, debugLag.dropped))
+            debugLag = (0, 0, 0, now)
+        }
+#endif
+        return (ahead, action)
     }
 
     /// Always route frames through AVSampleBufferDisplayLayer so PiP is ready instantly.

@@ -17,7 +17,6 @@
 "Address" = "Adresse";
 "Language Settings" = "Paramètres de langue";
 "Sign Out" = "Se déconnecter";
-"Are you sure you want to sign out?" = "Voulez-vous vraiment vous déconnecter ?";
 "Cancel" = "Annuler";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "Lire";
-"More Info" = "Plus d'infos";
-"Continue  %@" = "Continuer  %@";
 "Play  S%lldE%lld" = "Lire  S%lldE%lld";
-"Continue  S%lldE%lld" = "Continuer  S%lldE%lld";
 "Add to Favorites" = "Ajouter aux favoris";
 "Remove from Favorites" = "Retirer des favoris";
 "Watched" = "Vu";
 "Unwatched" = "Non vu";
 "Go to Detail" = "Voir les détails";
 "Save" = "Enregistrer";
-"Rate" = "Noter";
-"Favorite" = "Favori";
 "Download" = "Télécharger";
 
 /* Detail */
-"Select Season" = "Sélectionner une saison";
 "Season" = "Saison";
 "Cast & Crew" = "Casting et équipe";
 
@@ -55,20 +48,16 @@
 "Episode" = "Épisode";
 
 /* Runtime */
-"%lld min." = "%lld min.";
 "%lld min" = "%lld min";
 
 /* Auth */
 "Server Address" = "Adresse du serveur";
 "Connect" = "Connecter";
-"Sign in" = "Se connecter";
 "Username" = "Nom d'utilisateur";
 "Password" = "Mot de passe";
 "Sign In" = "Se connecter";
-"Login" = "Connexion";
 
 /* Library */
-"No Libraries Found" = "Aucune bibliothèque trouvée";
 "Movies" = "Films";
 "TV Shows" = "Séries";
 "Music" = "Musique";
@@ -77,10 +66,7 @@
 "Playlists" = "Listes de lecture";
 
 /* Accounts */
-"Accounts" = "Comptes";
 "Add" = "Ajouter";
-"Tap to switch · Long press to remove" = "Appuyez pour changer · Appui long pour supprimer";
-"Switch to %@" = "Passer à %@";
 "Edit Label" = "Modifier l'étiquette";
 "Remove Account" = "Supprimer le compte";
 "Remove %@ from this device?" = "Supprimer %@ de cet appareil ?";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "Paramètres";
 "Playback" = "Lecture";
-"Player Engine" = "Moteur de lecture";
+"Player" = "Lecteur";
+"Interface" = "Interface";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer, ou KSPlayer pour ce qu’il ne lit pas. Le serveur convertit certains formats audio.";
+"The server converts what AVPlayer can't play." = "Le serveur convertit ce qu'AVPlayer ne peut pas lire.";
+"Plays almost every audio format without conversion." = "Lit presque tous les formats audio sans conversion.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "Lit presque tous les formats audio sans conversion. Certains formats HDR ne sont pas pris en charge.";
+"Recommended" = "Recommandé";
 "Default Quality" = "Qualité par défaut";
-"Auto (WiFi → Direct, Cellular → 720p)" = "Auto (WiFi → Direct, Mobile → 720p)";
 "Audio" = "Audio";
 "Audio & Subtitles" = "Audio et sous-titres";
 "Preferred Language" = "Langue préférée";
 "Subtitles" = "Sous-titres";
 "Enable by Default" = "Activer par défaut";
-"Appearance" = "Apparence";
-"Theme" = "Thème";
-"Light" = "Clair";
-"Dark" = "Sombre";
 "Home Screen" = "Écran d'accueil";
 "Choose which sections appear on the home screen." = "Choisissez les sections affichées sur l'écran d'accueil.";
-"Storage" = "Stockage";
 "Downloaded Content" = "Contenu téléchargé";
 "Image Cache" = "Cache d'images";
 "Clear Cache" = "Vider le cache";
-"Cache" = "Cache";
 "About" = "À propos";
 "Version" = "Version";
 "Jellyfin Project" = "Projet Jellyfin";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "Téléchargements";
 "No Downloads" = "Aucun téléchargement";
-"Downloaded content will appear here." = "Le contenu téléchargé apparaîtra ici.";
 
 /* Errors */
 "Invalid server address" = "Adresse du serveur invalide";
@@ -138,7 +122,6 @@
 "Delete Download" = "Supprimer le téléchargement";
 "Special Episodes" = "Épisodes spéciaux";
 "Episode %lld" = "Épisode %lld";
-"Delete Episode?" = "Supprimer l'épisode ?";
 
 /* Detail Extended */
 "Download This Episode" = "Télécharger cet épisode";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld saisons";
 "1 Episode" = "1 épisode";
 "%lld Episodes" = "%lld épisodes";
-"Critic" = "Critique";
-"Download started" = "Téléchargement démarré";
 
 /* Library Extended */
 "Favorites" = "Favoris";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "Qualité";
 "Dismiss" = "Fermer";
+"Playing on TV" = "Lecture sur le téléviseur";
+"The TV couldn't play this. It must be on the same network as this device." = "Le téléviseur n’a pas pu lire ce contenu. Il doit être sur le même réseau que cet appareil.";
 "Playback error" = "Erreur de lecture";
 "Select an episode to play" = "Sélectionner un épisode à lire";
 "No playable source found" = "Aucune source lisible trouvée";
-"Tracks" = "Pistes";
 "Stats" = "Statistiques";
 "Done" = "Terminé";
 
 /* Offline */
 "Offline" = "Hors ligne";
 "You're offline. Download content while connected to browse here." = "Vous êtes hors ligne. Téléchargez du contenu pendant que vous êtes connecté.";
-"No internet connection — showing downloaded content" = "Pas de connexion — affichage du contenu téléchargé";
 
 /* Home Extended */
 "Download Started" = "Téléchargement démarré";
@@ -191,8 +172,6 @@
 "Active" = "Actif";
 "Session expired. Re-add the account from settings." = "Session expirée. Rajoutez le compte depuis les paramètres.";
 "App Language" = "Langue de l'app";
-"Restart App" = "Redémarrer l'app";
-"The app will close to apply the new language." = "L'app va se fermer pour appliquer la nouvelle langue.";
 
 /* Overview */
 "Show More" = "Voir plus";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "Défilement lent";
 "Subtitle Delay" = "Délai des sous-titres";
+"%@ earlier" = "%@ plus tôt";
+"%@ later" = "%@ plus tard";
 "Secondary Language" = "Langue secondaire";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "Scanner";
 "Scanning…" = "Analyse en cours…";
 "Add New Server" = "Ajouter un nouveau serveur";
-"Hide" = "Masquer";
 "OK" = "OK";
 "Music Videos" = "Clips musicaux";
 "Collections" = "Collections";
@@ -253,13 +233,10 @@
 "Direct play error" = "Erreur de lecture directe";
 "Resolution not supported" = "Résolution non prise en charge";
 "Sample rate not supported" = "Fréquence d'échantillonnage non prise en charge";
-"Reason" = "Raison";
-"Reason: Manual quality (%@)" = "Raison : Qualité manuelle (%@)";
 "Connecting" = "Connexion";
 "Poor" = "Mauvaise";
 "Slow" = "Lente";
 "Fair" = "Correcte";
-"Good" = "Bonne";
 
 /* Playback */
 "Resume" = "Reprendre";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "Supprimer tous les téléchargements de “%@” ?";
 
 /* Selection Mode */
-"Select All" = "Tout sélectionner";
-"Deselect All" = "Tout désélectionner";
 "Delete Selected (%lld)" = "Supprimer la sélection (%lld)";
 "Remove %lld downloads (%@)?" = "Supprimer %lld téléchargements (%@) ?";
 "Delete (%lld)" = "Supprimer (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "Vitesse";
 
 /* Quick Connect */
-"Buffering" = "Mise en mémoire tampon";
 "Quick Connect" = "Connexion rapide";
 "Waiting for approval…" = "En attente d'approbation…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "ex. Maison, Distant, VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Libellé affiché sur le badge de l'écran d'accueil et les bulles de compte. Laissez vide pour utiliser l'adresse du serveur.";
 
 /* Stats HUD */
-"LOCAL FILE" = "FICHIER LOCAL";
 "LOCAL PLAY" = "LECTURE LOCALE";
 "TRANSCODE" = "TRANSCODAGE";
 "DIRECT PLAY" = "LECTURE DIRECTE";
-"Disk" = "Disque";
 "Dropped: %lld frames" = "Perdues : %lld images";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "Aucune Chaîne";
 "No live TV channels found on this server." = "Aucune chaîne de TV en direct trouvée sur ce serveur.";
 "Channels" = "Chaînes";
-"Watch" = "Regarder";
 "Retry" = "Réessayer";
 "LIVE" = "EN DIRECT";
-"Add to Favorites" = "Ajouter aux favoris";
-"Remove from Favorites" = "Retirer des favoris";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "Achat unique. Mises à jour à vie.";
 "Get Lifetime Access" = "Obtenir l'accès à vie";
 "One-time purchase. No subscription. Family Sharing supported." = "Achat unique. Pas d'abonnement. Partage familial pris en charge.";
-"Product not available. Try again later." = "Produit non disponible. Réessayez plus tard.";
 "Purchase pending approval." = "Achat en attente d'approbation.";
-"Pro Active" = "Pro actif";
 "Upgrade to Pro" = "Passer à Pro";
 "Download Settings" = "Réglages des téléchargements";
 "Downloads Tab" = "Onglet Téléchargements";
@@ -462,7 +428,7 @@
 "Ambient Light" = "Lumière d’ambiance";
 "Subtle" = "Discrète";
 "Strong" = "Forte";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Remplit les bandes noires à côté de la vidéo avec les couleurs des bords de l’image. Visible lorsque la vidéo est ajustée à l’écran.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "Remplit les bandes noires à côté de la vidéo avec les couleurs des bords de l’image.";
 
 "Details" = "Détails";
 "Director" = "Réalisateur";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "Auto";
-"Decoder" = "Décodeur";
 "Hardware" = "Matériel";
 "Software" = "Logiciel";
-"Fallback" = "Repli";
 "ORIGINAL FILE" = "FICHIER ORIGINAL";
 "DIRECT STREAM" = "FLUX DIRECT";
 "Fit" = "Ajuster";
 "No Audio" = "Pas d’audio";
 "No Subtitles" = "Aucun sous-titre";
-"≈ %.1f GB/h" = "≈ %.1f Go/h";
-"Prefer Apple Player" = "Préférer le lecteur Apple";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Activé : le lecteur d’Apple est utilisé dès que possible, ce qui demande moins de processeur. Les fichiers MKV sont réempaquetés sur cet appareil sans réencoder la vidéo ; le serveur peut convertir l’audio DTS et TrueHD. Désactivé : les fichiers MKV sont lus directement, avec tous les formats audio.";
 "Interrupted" = "Interrompu";
 "Restart Download" = "Relancer le téléchargement";
 "Selected playback quality is unavailable" = "La qualité de lecture sélectionnée n’est pas disponible";
@@ -493,3 +454,21 @@
 "Redeem Code" = "Utiliser un code";
 "Delete All (%lld episodes)" = "Tout supprimer (%lld épisodes)";
 "%@ on %@ is already in your account list." = "%1$@ sur %2$@ figure déjà dans votre liste de comptes.";
+"Previous" = "Précédent";
+"Next" = "Suivant";
+"Back 10 seconds" = "Reculer de 10 secondes";
+"Forward 10 seconds" = "Avancer de 10 secondes";
+"Track %lld" = "Piste %lld";
+"Commentary" = "Commentaires";
+"Forced" = "Forcés";
+"Dub" = "Doublage";
+"Unknown" = "Inconnu";
+"Hot" = "Chaud";
+"Very Hot" = "Très chaud";
+"Actor" = "Acteur";
+"GuestStar" = "Invité";
+"Writer" = "Scénariste";
+"Producer" = "Producteur";
+"Composer" = "Compositeur";
+"Creator" = "Créateur";
+"Shown in the account menu. Leave empty to use the server address." = "Affiché dans le menu des comptes. Laissez vide pour utiliser l’adresse du serveur.";

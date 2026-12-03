@@ -24,9 +24,7 @@ struct DownloadsView: View {
     private var totalSizeFormatted: String {
         let bytes = dm.downloads.compactMap(\.fileSize).reduce(0, +)
         guard bytes > 0 else { return "" }
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: bytes)
+        return bytes.sizeText
     }
 
     var body: some View {
@@ -243,7 +241,7 @@ struct DownloadsView: View {
         let parts: [String] = [
             seasonCount > 0 ? localized("1 Season", "%lld Seasons", seasonCount) : nil,
             localized("1 Episode", "%lld Episodes", episodeCount),
-            totalSize > 0 ? ByteCountFormatter().string(fromByteCount: totalSize) : nil
+            totalSize > 0 ? totalSize.sizeText : nil
         ].compactMap { $0 }
         return Text(parts.joined(separator: " \u{00B7} "))
             .font(.caption)
@@ -263,7 +261,7 @@ struct DownloadsView: View {
                     ? String(format: bundle.localizedString(forKey: "%lld h %lld m", value: nil, table: nil), Int64(hours), Int64(mins))
                     : String(format: bundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(mins))
             },
-            item.fileSize.flatMap { $0 > 0 ? ByteCountFormatter().string(fromByteCount: $0) : nil }
+            item.fileSize.flatMap { $0 > 0 ? $0.sizeText : nil }
         ].compactMap { $0 }
         return Text(parts.joined(separator: " \u{00B7} "))
             .font(.caption)

@@ -128,17 +128,23 @@ private struct FittedSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         let isRegular = horizontalSizeClass == .regular
-        content
-            .frame(minWidth: isRegular ? 440 : nil, maxWidth: isRegular ? 500 : nil)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
-                if abs(new - height) > 1 { height = new }
-            }
-            .presentationDetents(isRegular ? [.large] : [.height(height)])
-            .presentationSizing(.fitted)
-            .presentationDragIndicator(isRegular ? .hidden : .visible)
-            .presentationCornerRadius(isRegular ? 28 : 32)
-            .presentationBackground(JGColor.sheet)
+        // A scroll view holds the content to the top of the sheet. Without it the content is laid out anew
+        // when the keyboard lifts the sheet, and slides after it.
+        ScrollView {
+            content
+                .frame(minWidth: isRegular ? 440 : nil, maxWidth: isRegular ? 500 : nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
+                    if abs(new - height) > 1 { height = new }
+                }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: isRegular ? height : nil)
+        .presentationDetents(isRegular ? [.large] : [.height(height)])
+        .presentationSizing(.fitted)
+        .presentationDragIndicator(isRegular ? .hidden : .visible)
+        .presentationCornerRadius(isRegular ? 28 : 32)
+        .presentationBackground(JGColor.sheet)
     }
 }
 

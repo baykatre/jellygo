@@ -6,7 +6,7 @@ import Libavcodec
 import Libavformat
 import Libavutil
 
-/// Repackages an MKV into fMP4 HLS on this device, so AVPlayer can play it without the server
+/// Repackages an MKV or MP4 into fMP4 HLS on this device, so AVPlayer can play it without the server
 /// remuxing anything: the original file is read once (byte ranges), video and audio packets are
 /// copied untouched, and the text subtitles come out of the same data.
 ///
@@ -26,6 +26,10 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         var startSeconds: Double
         /// Jellyfin's VideoRangeType; files often state colours only inside the video stream.
         var videoRange: String
+        /// Offered to AVPlayer inside the stream; empty if the app draws them itself.
+        var subtitles: [HLSSubtitle] = []
+        var menu: AppleMenu?
+        var forAirPlay = false
     }
 
     struct Failure: Error { let reason: String }
@@ -58,6 +62,8 @@ nonisolated final class LocalRemux: @unchecked Sendable {
     private struct SubtitleTrack {
         var isImage: Bool
         var isASS: Bool
+        /// From an MP4: the text comes with its length and styles.
+        var isTimedText: Bool
         var timeBase: Double
         var lines: [(start: Double, end: Double, text: String)] = []
         var known: Set<String> = []
@@ -97,7 +103,10 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         return remux
     }
 
-    private init(source: Source) { self.source = source }
+    private init(source: Source) {
+        self.source = source
+        files = SubtitleFiles(source.subtitles, delay: source.menu?.delay ?? 0)
+    }
 
     var masterURL: URL { server!.url(for: "master.m3u8") }
 
@@ -121,6 +130,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         lock.unlock()
         open.forEach { $0.finish(failed: true) }
         network?.close()
+        files.stop()
         server?.stop()
     }
 
@@ -128,6 +138,14 @@ nonisolated final class LocalRemux: @unchecked Sendable {
     func appCameBack() { server?.checkListening() }
 
     // MARK: Subtitles
+
+    /// For the ones in Apple's menu, see `SubtitleFiles.delay`.
+    func delaySubtitles(_ seconds: Double) {
+        lock.lock()
+        files.delay = seconds
+        lock.broadcast()
+        lock.unlock()
+    }
 
     /// One entry per subtitle track inside the file; true = pictures, no text.
     var subtitleTracks: [Bool] {
@@ -144,7 +162,8 @@ nonisolated final class LocalRemux: @unchecked Sendable {
 
     // MARK: State
 
-    private let source: Source
+    fileprivate let source: Source
+    private let files: SubtitleFiles
     private var network: URLSessionAVIOContext?
     private var server: LocalRemuxServer?
 
@@ -162,9 +181,13 @@ nonisolated final class LocalRemux: @unchecked Sendable {
     private var videoIndex = -1
     private var audioIndex = -1
     private var subtitleOfStream: [Int: Int] = [:]
-    /// Segment start times: seconds, and the same in the video track's time base.
+    /// Segment start times: seconds, and as the file's index has them, in the video track's time base.
     private var starts: [Double] = []
-    private var startPts: [Int64] = []
+    private var startStamps: [Int64] = []
+    /// An MP4's index has the decode times, a Matroska file's the display times.
+    private var indexHasDecodeTimes = false
+    /// FFmpeg goes one keyframe too far back in an MP4 if asked for the time before the keyframe is shown.
+    private var seekDelay: Int64 = 0
     private var duration = 0.0
     private var frameRate = 0.0
     private var bandwidth = 0
@@ -188,6 +211,8 @@ nonisolated final class LocalRemux: @unchecked Sendable {
     private let lock = NSCondition()
     private var segments: [Int: Segment] = [:]
     private var subtitles: [SubtitleTrack] = []
+    /// Segments whose part of the file was read, so their subtitle lines are known.
+    private var read: Set<Int> = []
     private var header: Data?
     private var next = 0
     private var jump: Int?
@@ -241,10 +266,12 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         av_dict_set(&options, "reconnect", "1", 0)
         defer { av_dict_free(&options) }
         // Frees the context itself when it fails.
-        try check(avformat_open_input(&ic, source.url.absoluteString, nil, &options), "open")
+        try check(avformat_open_input(&ic, source.url.isFileURL ? source.url.path : source.url.absoluteString, nil, &options), "open")
         input = ic
         guard let ic else { throw Failure(reason: "open") }
-        guard String(cString: ic.pointee.iformat.pointee.name).contains("matroska") else { throw Failure(reason: "not Matroska") }
+        let format = String(cString: ic.pointee.iformat.pointee.name)
+        indexHasDecodeTimes = format.contains("mp4")
+        guard indexHasDecodeTimes || format.contains("matroska") else { throw Failure(reason: "format \(format)") }
 
         var audio = 0
         for i in 0..<Int(ic.pointee.nb_streams) {
@@ -259,10 +286,13 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                 if audio == source.audioTrack { audioIndex = i; wanted = true }
                 audio += 1
             case AVMEDIA_TYPE_SUBTITLE:
-                let bitmap = avcodec_descriptor_get(parameters.codec_id).map { $0.pointee.props & (1 << 16) != 0 } ?? true
+                // Closed captions are no text either.
+                let bitmap = parameters.codec_id == AV_CODEC_ID_EIA_608
+                    || avcodec_descriptor_get(parameters.codec_id).map { $0.pointee.props & (1 << 16) != 0 } ?? true
                 subtitleOfStream[i] = subtitles.count
                 subtitles.append(SubtitleTrack(
                     isImage: bitmap, isASS: parameters.codec_id == AV_CODEC_ID_ASS || parameters.codec_id == AV_CODEC_ID_SSA,
+                    isTimedText: parameters.codec_id == AV_CODEC_ID_MOV_TEXT,
                     timeBase: av_q2d(stream.pointee.time_base)))
                 wanted = !bitmap
             default:
@@ -273,20 +303,26 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         guard videoIndex >= 0, audioIndex >= 0 else { throw Failure(reason: "no video or audio track") }
 
         let video = ic.pointee.streams[videoIndex]!
-        duration = Double(ic.pointee.duration) / 1_000_000
+        // An MP4 states it for each track.
+        duration = ic.pointee.duration > 0 ? Double(ic.pointee.duration) / 1_000_000
+            : Double(video.pointee.duration) * av_q2d(video.pointee.time_base)
         guard duration > 1 else { throw Failure(reason: "no duration") }
         bandwidth = max(1_000_000, Int(Double(avio_size(ic.pointee.pb)) * 8 / duration))
         frameRate = video.pointee.avg_frame_rate.den > 0 ? av_q2d(video.pointee.avg_frame_rate) : 0
 
         // The first seek makes the demuxer read the file's index.
         try check(av_seek_frame(ic, Int32(videoIndex), 0, AVSEEK_FLAG_BACKWARD), "index")
+        // How much later than its decode time a keyframe is shown. Where this differs along the film, the
+        // playlist is off by a frame; the segments are cut by the decode times.
+        let delay = indexHasDecodeTimes ? try displayDelay() : 0
+        seekDelay = delay
         var last = -Double.infinity
         for i in 0..<avformat_index_get_entries_count(video) {
             guard let entry = avformat_index_get_entry(video, i)?.pointee, entry.flags & AVINDEX_KEYFRAME != 0 else { continue }
-            let time = Double(entry.timestamp) * av_q2d(video.pointee.time_base)
+            let time = Double(entry.timestamp + delay) * av_q2d(video.pointee.time_base)
             guard time - last >= Self.minSegment else { continue }
             starts.append(time)
-            startPts.append(entry.timestamp)
+            startStamps.append(entry.timestamp)
             last = time
         }
         let longest = starts.indices.map(length).max() ?? 0
@@ -331,6 +367,18 @@ nonisolated final class LocalRemux: @unchecked Sendable {
     func canShow(_ seconds: Double, loaded: [CMTimeRange]) -> Bool {
         let keyframe = start(for: seconds)
         return loaded.contains { $0.start.seconds <= keyframe && $0.end.seconds > seconds + 1 }
+    }
+
+    private func displayDelay() throws -> Int64 {
+        var packet = av_packet_alloc()
+        defer { av_packet_free(&packet) }
+        while true {
+            try check(av_read_frame(input, packet), "first frame")
+            defer { av_packet_unref(packet) }
+            guard let frame = packet?.pointee, Int(frame.stream_index) == videoIndex else { continue }
+            try check(av_seek_frame(input, Int32(videoIndex), 0, AVSEEK_FLAG_BACKWARD), "index")
+            return frame.pts == Self.noTime || frame.dts == Self.noTime ? 0 : frame.pts - frame.dts
+        }
     }
 
     private func readFirstPackets(_ video: UnsafeMutablePointer<AVStream>) throws {
@@ -463,6 +511,8 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                 + constraints.map { "." + String($0, radix: 16, uppercase: true) }.joined()
             videoTag = Self.tag("hvc1")
         case AV_CODEC_ID_AV1:
+            // Few televisions decode it; the server converts it.
+            guard !source.forAirPlay else { throw Failure(reason: "AV1 for a television") }
             guard x.count > 3, x[0] == 0x81 else { throw Failure(reason: "AV1 header") }
             let depth = x[2] & 0x40 == 0 ? 8 : (x[2] & 0x20 != 0 ? 12 : 10)
             videoCodec = String(format: "av01.%d.%02d%@.%02d", x[1] >> 5, x[1] & 0x1F, x[2] & 0x80 != 0 ? "H" : "M", depth)
@@ -516,8 +566,11 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             if let size = videoSize { info += ",RESOLUTION=\(size.width)x\(size.height)" }
             if frameRate > 0 { info += String(format: ",FRAME-RATE=%.3f", frameRate) }
             info += ",VIDEO-RANGE=\(videoRange)"
+            if !source.subtitles.isEmpty { info += ",SUBTITLES=\"subs\"" }
+            if source.menu != nil { info += ",AUDIO=\"audio\"" }
+            let media = (source.menu?.media ?? "") + HLSSubtitles.media(source.subtitles)
             _ = send("application/vnd.apple.mpegurl",
-                     Data("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:\(info)\nvideo.m3u8\n".utf8))
+                     Data("#EXTM3U\n#EXT-X-VERSION:7\n\(media)#EXT-X-STREAM-INF:\(info)\nvideo.m3u8\n".utf8))
         case "video.m3u8":
             let target = Int((starts.indices.map { length($0) / Double(pieces($0)) }.max() ?? 0).rounded(.up))
             var text = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(target)\n#EXT-X-PLAYLIST-TYPE:VOD\n"
@@ -534,6 +587,10 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             let data = header
             lock.unlock()
             _ = send("video/mp4", data)
+        case "menu.json":
+            _ = send("application/json", source.menu?.json)
+        case _ where path.hasPrefix("sub"):
+            subtitleResponse(to: path, send)
         default:
             let numbers = path.dropLast(4).split(separator: "_").compactMap { Int($0) }
             guard path.hasSuffix(".m4s"), numbers.count == 2, starts.indices.contains(numbers[0]),
@@ -543,6 +600,41 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             }
             stream(segment(numbers[0]), piece: numbers[1], isLast: numbers[1] == pieces(numbers[0]) - 1, send)
         }
+    }
+
+    /// See `HLSSubtitles.numbers`. Subtitles in the file come segment by segment, the server's as a whole.
+    private func subtitleResponse(to path: String, _ send: (_ type: String, _ data: Data?) -> Bool) {
+        guard let (i, segment) = HLSSubtitles.numbers(in: path), source.subtitles.indices.contains(i)
+        else { _ = send("", nil); return }
+        let track = source.subtitles[i].fileTrack
+        if path.hasSuffix(".m3u8") {
+            _ = send("application/vnd.apple.mpegurl", HLSSubtitles.playlist(
+                track == nil ? [("sub\(i).vtt", duration)] : starts.indices.map { ("sub\(i)_\($0).vtt", length($0)) }))
+            return
+        }
+        guard let track else { files.send(i, mediaStart: Self.timeShift, send); return }
+        guard let n = segment, starts.indices.contains(n) else { _ = send("", nil); return }
+        guard send("begin text", nil), send("segment", HLSSubtitles.header(mediaStart: Self.timeShift)) else { return }
+        let delay = files.delay
+        // What is shown in this segment stands that much earlier or later in the file.
+        let start = starts[n] - delay, end = starts[n] + length(n) - delay
+        // Lines shown earlier may stand in a later segment. Those before this one are not waited for:
+        // after a jump nobody reads them.
+        let last = max(n, starts.lastIndex { $0 < end } ?? n)
+        lock.lock()
+        while !(n...last).allSatisfy(read.contains), !stopped {
+            if lock.wait(until: Date().addingTimeInterval(1)) { continue }
+            lock.unlock()
+            let wanted = send("segment", Data("\n".utf8))
+            lock.lock()
+            if !wanted { lock.unlock(); return }
+        }
+        let lines = subtitles.indices.contains(track) ? subtitles[track].lines.filter { $0.start < end && $0.end > start } : []
+        lock.unlock()
+        let entries = lines.sorted { $0.start < $1.start }.compactMap { line in
+            SubtitleEntry.plainText(line.text).map { SubtitleEntry(index: 0, start: line.start, end: line.end, text: $0) }
+        }
+        if entries.isEmpty || send("segment", HLSSubtitles.cues(entries, delay: delay)) { _ = send("end", nil) }
     }
 
     private var videoSize: (width: Int32, height: Int32)? {
@@ -619,7 +711,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
 
         while true {
             lock.lock()
-            while !stopped, jump == nil, next >= starts.count || next > lastRequested + 1 || isFarAhead { lock.wait() }
+            while !stopped, jump == nil, next >= starts.count || next > readAhead || isFarAhead { lock.wait() }
             if stopped { lock.unlock(); return }
             let target = jump
             jump = nil
@@ -632,7 +724,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                 }
             }
             let n = next
-            for (i, segment) in segments where (i < lastRequested - 1 || i > lastRequested + 2) && i != n && segment.done { segments[i] = nil }
+            for (i, segment) in segments where (i < lastRequested - 1 || i > readAhead + 1) && i != n && segment.done { segments[i] = nil }
             let segment = segments[n] ?? Segment()
             segments[n] = segment
             lock.unlock()
@@ -644,12 +736,15 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                     network?.recover()
                     input!.pointee.pb.pointee.error = 0
                     input!.pointee.pb.pointee.eof_reached = 0
-                    try check(av_seek_frame(input, Int32(videoIndex), startPts[n], AVSEEK_FLAG_BACKWARD), "seek")
+                    try check(av_seek_frame(input, Int32(videoIndex), startStamps[n] + seekDelay, AVSEEK_FLAG_BACKWARD), "seek")
                     try openOutput()
                 }
                 if !segment.done { try autoreleasepool { try produce(n, into: segment, &packet!, &held) } }
                 failures = 0
-                lock.lock(); if jump == nil { next = n + 1 }; lock.unlock()
+                lock.lock()
+                if jump == nil { next = n + 1 }
+                if !source.subtitles.isEmpty { read.insert(n); lock.broadcast() }
+                lock.unlock()
             } catch {
                 lock.lock()
                 let interrupted = stopped || error is Cancelled
@@ -671,6 +766,14 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                 lock.unlock()
             }
         }
+    }
+
+    /// The last segment to read for now: one more than AVPlayer wants, and further if subtitles are shown
+    /// earlier than they stand in the file. AVPlayer does not like to wait for them. Call with `lock` held.
+    private var readAhead: Int {
+        let i = lastRequested + 1, delay = files.delay
+        guard delay < 0, starts.indices.contains(i) else { return i }
+        return max(i, starts.lastIndex { $0 < starts[i] + length(i) - delay } ?? i)
     }
 
     /// Call with `lock` held.
@@ -748,7 +851,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         let audioBase = input.pointee.streams[audioIndex]!.pointee.time_base
         let start = starts[n]
         let end = n + 1 < starts.count ? starts[n + 1] : Double.infinity
-        let endPts = n + 1 < starts.count ? startPts[n + 1] : Int64.max
+        let endStamp = n + 1 < starts.count ? startStamps[n + 1] : Int64.max
         var videoDone = false, audioDone = false
         var fragmentStart: Double?
         let pieceCount = pieces(n), pieceLength = length(n) / Double(pieceCount)
@@ -799,7 +902,9 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             if p.pointee.pts == Self.noTime { return true }
             if Int(p.pointee.stream_index) == videoIndex {
                 if videoDone { return false }
-                if p.pointee.flags & AV_PKT_FLAG_KEY != 0, p.pointee.pts >= endPts { videoDone = true; return false }
+                // The seek may still have ended at an earlier keyframe.
+                if indexHasDecodeTimes, p.pointee.dts < startStamps[n] { return true }
+                if p.pointee.flags & AV_PKT_FLAG_KEY != 0, (indexHasDecodeTimes ? p.pointee.dts : p.pointee.pts) >= endStamp { videoDone = true; return false }
                 guard let copy = av_packet_clone(p) else { throw Failure(reason: "memory") }
                 queue.append(copy)
                 times.append(p.pointee.pts)
@@ -870,9 +975,15 @@ nonisolated final class LocalRemux: @unchecked Sendable {
 
     private func keepSubtitle(_ packet: UnsafeMutablePointer<AVPacket>, _ track: Int) {
         guard let data = packet.pointee.data, packet.pointee.size > 0, packet.pointee.pts != Self.noTime else { return }
-        var text = String(decoding: UnsafeBufferPointer(start: data, count: Int(packet.pointee.size)), as: UTF8.self)
+        var bytes = UnsafeBufferPointer(start: data, count: Int(packet.pointee.size))[...]
         lock.lock()
         defer { lock.unlock() }
+        if subtitles[track].isTimedText {
+            // Empty ones fill the time between two lines.
+            guard bytes.count > 2, case let length = Int(bytes[0]) << 8 | Int(bytes[1]), length > 0 else { return }
+            bytes = bytes.dropFirst(2).prefix(length)
+        }
+        var text = String(decoding: bytes, as: UTF8.self)
         let start = Double(packet.pointee.pts) * subtitles[track].timeBase
         let length = Double(packet.pointee.duration) * subtitles[track].timeBase
         if subtitles[track].isASS {
@@ -890,7 +1001,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
 extension LocalRemux {
     nonisolated fileprivate func startServer() throws {
         if let parameters = input?.pointee.streams[videoIndex]?.pointee.codecpar?.pointee { size = (parameters.width, parameters.height) }
-        let server = try LocalRemuxServer { [weak self] path, send in
+        let server = try LocalRemuxServer(forAirPlay: source.forAirPlay) { [weak self] path, send in
             guard let self else { _ = send("", nil); return }
             self.response(to: path, send: send)
         }

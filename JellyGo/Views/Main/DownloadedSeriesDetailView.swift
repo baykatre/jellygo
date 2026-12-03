@@ -267,7 +267,7 @@ struct DownloadedSeriesDetailView: View {
                 }
 
                 if let date = earliestDate {
-                    Text(String(format: String(localized: "Downloaded %@", bundle: AppState.currentBundle), date.formatted(.relative(presentation: .named))))
+                    Text(String(format: String(localized: "Downloaded %@", bundle: AppState.currentBundle), date.formatted(.relative(presentation: .named).locale(AppState.textLocale))))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.7))
                 }
@@ -427,7 +427,7 @@ struct DownloadedSeriesDetailView: View {
                 infoRow(
                     icon: "arrow.down.circle",
                     label: String(localized: "Downloaded", bundle: AppState.currentBundle),
-                    value: movie.addedDate.formatted(date: .abbreviated, time: .shortened)
+                    value: movie.addedDate.formatted(.dateTime.day().month().year().hour().minute().locale(AppState.textLocale))
                 )
             }
             .background(Color(.secondarySystemGroupedBackground))

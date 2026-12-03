@@ -17,7 +17,6 @@
 "Address" = "Adres";
 "Language Settings" = "Taalinstellingen";
 "Sign Out" = "Uitloggen";
-"Are you sure you want to sign out?" = "Weet je zeker dat je wilt uitloggen?";
 "Cancel" = "Annuleren";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "Afspelen";
-"More Info" = "Meer info";
-"Continue  %@" = "Doorgaan  %@";
 "Play  S%lldE%lld" = "Afspelen  S%lldE%lld";
-"Continue  S%lldE%lld" = "Doorgaan  S%lldE%lld";
 "Add to Favorites" = "Toevoegen aan favorieten";
 "Remove from Favorites" = "Verwijderen uit favorieten";
 "Watched" = "Bekeken";
 "Unwatched" = "Niet bekeken";
 "Go to Detail" = "Ga naar details";
 "Save" = "Opslaan";
-"Rate" = "Beoordelen";
-"Favorite" = "Favoriet";
 "Download" = "Downloaden";
 
 /* Detail */
-"Select Season" = "Seizoen selecteren";
 "Season" = "Seizoen";
 "Cast & Crew" = "Cast en crew";
 
@@ -55,20 +48,16 @@
 "Episode" = "Aflevering";
 
 /* Runtime */
-"%lld min." = "%lld min.";
 "%lld min" = "%lld min";
 
 /* Auth */
 "Server Address" = "Serveradres";
 "Connect" = "Verbinden";
-"Sign in" = "Inloggen";
 "Username" = "Gebruikersnaam";
 "Password" = "Wachtwoord";
 "Sign In" = "Inloggen";
-"Login" = "Inloggen";
 
 /* Library */
-"No Libraries Found" = "Geen bibliotheken gevonden";
 "Movies" = "Films";
 "TV Shows" = "Series";
 "Music" = "Muziek";
@@ -77,10 +66,7 @@
 "Playlists" = "Afspeellijsten";
 
 /* Accounts */
-"Accounts" = "Accounts";
 "Add" = "Toevoegen";
-"Tap to switch · Long press to remove" = "Tik om te wisselen · Lang indrukken om te verwijderen";
-"Switch to %@" = "Overschakelen naar %@";
 "Edit Label" = "Label bewerken";
 "Remove Account" = "Account verwijderen";
 "Remove %@ from this device?" = "%@ van dit apparaat verwijderen?";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "Instellingen";
 "Playback" = "Afspelen";
-"Player Engine" = "Speler";
+"Player" = "Speler";
+"Interface" = "Interface";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer, of KSPlayer voor wat die niet afspeelt. De server converteert sommige audioformaten.";
+"The server converts what AVPlayer can't play." = "De server converteert wat AVPlayer niet kan afspelen.";
+"Plays almost every audio format without conversion." = "Speelt bijna elk audioformaat zonder conversie.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "Speelt bijna elk audioformaat zonder conversie. Sommige HDR-formaten worden niet ondersteund.";
+"Recommended" = "Aanbevolen";
 "Default Quality" = "Standaardkwaliteit";
-"Auto (WiFi → Direct, Cellular → 720p)" = "Auto (WiFi → Direct, Mobiel → 720p)";
 "Audio" = "Audio";
 "Audio & Subtitles" = "Audio en ondertitels";
 "Preferred Language" = "Voorkeurstaal";
 "Subtitles" = "Ondertitels";
 "Enable by Default" = "Standaard inschakelen";
-"Appearance" = "Weergave";
-"Theme" = "Thema";
-"Light" = "Licht";
-"Dark" = "Donker";
 "Home Screen" = "Startscherm";
 "Choose which sections appear on the home screen." = "Kies welke secties op het startscherm worden weergegeven.";
-"Storage" = "Opslag";
 "Downloaded Content" = "Gedownloade inhoud";
 "Image Cache" = "Afbeeldingscache";
 "Clear Cache" = "Cache wissen";
-"Cache" = "Cache";
 "About" = "Over";
 "Version" = "Versie";
 "Jellyfin Project" = "Jellyfin-project";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "Downloads";
 "No Downloads" = "Geen downloads";
-"Downloaded content will appear here." = "Gedownloade inhoud verschijnt hier.";
 
 /* Errors */
 "Invalid server address" = "Ongeldig serveradres";
@@ -138,7 +122,6 @@
 "Delete Download" = "Download verwijderen";
 "Special Episodes" = "Speciale afleveringen";
 "Episode %lld" = "Aflevering %lld";
-"Delete Episode?" = "Aflevering verwijderen?";
 
 /* Detail Extended */
 "Download This Episode" = "Deze aflevering downloaden";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld seizoenen";
 "1 Episode" = "1 aflevering";
 "%lld Episodes" = "%lld afleveringen";
-"Critic" = "Criticus";
-"Download started" = "Download gestart";
 
 /* Library Extended */
 "Favorites" = "Favorieten";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "Kwaliteit";
 "Dismiss" = "Sluiten";
+"Playing on TV" = "Speelt af op de tv";
+"The TV couldn't play this. It must be on the same network as this device." = "De tv kon dit niet afspelen. De tv moet op hetzelfde netwerk zitten als dit apparaat.";
 "Playback error" = "Afspeelfout";
 "Select an episode to play" = "Selecteer een aflevering om af te spelen";
 "No playable source found" = "Geen afspeelbare bron gevonden";
-"Tracks" = "Tracks";
 "Stats" = "Statistieken";
 "Done" = "Klaar";
 
 /* Offline */
 "Offline" = "Offline";
 "You're offline. Download content while connected to browse here." = "Je bent offline. Download inhoud terwijl je verbonden bent om hier te bladeren.";
-"No internet connection — showing downloaded content" = "Geen internetverbinding — gedownloade inhoud wordt getoond";
 
 /* Home Extended */
 "Download Started" = "Download gestart";
@@ -191,8 +172,6 @@
 "Active" = "Actief";
 "Session expired. Re-add the account from settings." = "Sessie verlopen. Voeg het account opnieuw toe vanuit instellingen.";
 "App Language" = "App-taal";
-"Restart App" = "App herstarten";
-"The app will close to apply the new language." = "De app wordt gesloten om de nieuwe taal toe te passen.";
 
 /* Overview */
 "Show More" = "Meer weergeven";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "Langzaam scrubben";
 "Subtitle Delay" = "Ondertitelvertraging";
+"%@ earlier" = "%@ eerder";
+"%@ later" = "%@ later";
 "Secondary Language" = "Tweede taal";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "Scannen";
 "Scanning…" = "Bezig met scannen…";
 "Add New Server" = "Nieuwe server toevoegen";
-"Hide" = "Verbergen";
 "OK" = "OK";
 "Music Videos" = "Muziekvideo's";
 "Collections" = "Collecties";
@@ -253,13 +233,10 @@
 "Direct play error" = "Fout bij direct afspelen";
 "Resolution not supported" = "Resolutie niet ondersteund";
 "Sample rate not supported" = "Samplerate niet ondersteund";
-"Reason" = "Reden";
-"Reason: Manual quality (%@)" = "Reden: Handmatige kwaliteit (%@)";
 "Connecting" = "Verbinden";
 "Poor" = "Slecht";
 "Slow" = "Traag";
 "Fair" = "Matig";
-"Good" = "Goed";
 
 /* Playback */
 "Resume" = "Hervatten";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "Alle downloads van “%@” verwijderen?";
 
 /* Selection Mode */
-"Select All" = "Alles selecteren";
-"Deselect All" = "Alles deselecteren";
 "Delete Selected (%lld)" = "Selectie verwijderen (%lld)";
 "Remove %lld downloads (%@)?" = "%lld downloads verwijderen (%@)?";
 "Delete (%lld)" = "Verwijderen (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "Snelheid";
 
 /* Quick Connect */
-"Buffering" = "Bufferen";
 "Quick Connect" = "Snel verbinden";
 "Waiting for approval…" = "Wachten op goedkeuring…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "bijv. Thuis, Extern, VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Label weergegeven op de startschermbadge en accountbubbels. Laat leeg om het serveradres te gebruiken.";
 
 /* Stats HUD */
-"LOCAL FILE" = "LOKAAL BESTAND";
 "LOCAL PLAY" = "LOKAAL AFSPELEN";
 "TRANSCODE" = "TRANSCODERING";
 "DIRECT PLAY" = "DIRECT AFSPELEN";
-"Disk" = "Schijf";
 "Dropped: %lld frames" = "Verloren: %lld frames";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "Geen Kanalen";
 "No live TV channels found on this server." = "Geen live TV-kanalen gevonden op deze server.";
 "Channels" = "Kanalen";
-"Watch" = "Bekijken";
 "Retry" = "Opnieuw proberen";
 "LIVE" = "LIVE";
-"Add to Favorites" = "Toevoegen aan favorieten";
-"Remove from Favorites" = "Verwijderen uit favorieten";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "Eenmalige aankoop. Levenslange updates.";
 "Get Lifetime Access" = "Krijg levenslange toegang";
 "One-time purchase. No subscription. Family Sharing supported." = "Eenmalige aankoop. Geen abonnement. Delen met gezin ondersteund.";
-"Product not available. Try again later." = "Product niet beschikbaar. Probeer het later opnieuw.";
 "Purchase pending approval." = "Aankoop wacht op goedkeuring.";
-"Pro Active" = "Pro actief";
 "Upgrade to Pro" = "Upgrade naar Pro";
 "Download Settings" = "Downloadinstellingen";
 "Downloads Tab" = "Tabblad Downloads";
@@ -462,7 +428,7 @@
 "Ambient Light" = "Omgevingslicht";
 "Subtle" = "Subtiel";
 "Strong" = "Sterk";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Vult de zwarte balken naast de video met de kleuren aan de randen van het beeld. Zichtbaar wanneer de video in het scherm past.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "Vult de zwarte balken naast de video met de kleuren aan de randen van het beeld.";
 
 "Details" = "Details";
 "Director" = "Regisseur";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "Automatisch";
-"Decoder" = "Decoder";
 "Hardware" = "Hardware";
 "Software" = "Software";
-"Fallback" = "Terugval";
 "ORIGINAL FILE" = "ORIGINEEL BESTAND";
 "DIRECT STREAM" = "DIRECTE STREAM";
 "Fit" = "Passend";
 "No Audio" = "Geen audio";
 "No Subtitles" = "Geen ondertitels";
-"≈ %.1f GB/h" = "≈ %.1f GB/u";
-"Prefer Apple Player" = "Apple-speler verkiezen";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Aan: waar mogelijk wordt de speler van Apple gebruikt, wat minder CPU kost. MKV-bestanden worden op dit apparaat opnieuw verpakt zonder de video te hercoderen; de server kan DTS- en TrueHD-audio omzetten. Uit: MKV-bestanden spelen direct af, met alle audioformaten.";
 "Interrupted" = "Onderbroken";
 "Restart Download" = "Download opnieuw starten";
 "Selected playback quality is unavailable" = "De geselecteerde afspeelkwaliteit is niet beschikbaar";
@@ -493,3 +454,21 @@
 "Redeem Code" = "Code inwisselen";
 "Delete All (%lld episodes)" = "Alles verwijderen (%lld afleveringen)";
 "%@ on %@ is already in your account list." = "%1$@ op %2$@ staat al in je accountlijst.";
+"Previous" = "Vorige";
+"Next" = "Volgende";
+"Back 10 seconds" = "10 seconden terug";
+"Forward 10 seconds" = "10 seconden vooruit";
+"Track %lld" = "Spoor %lld";
+"Commentary" = "Commentaar";
+"Forced" = "Geforceerd";
+"Dub" = "Nasynchronisatie";
+"Unknown" = "Onbekend";
+"Hot" = "Heet";
+"Very Hot" = "Zeer heet";
+"Actor" = "Acteur";
+"GuestStar" = "Gastrol";
+"Writer" = "Schrijver";
+"Producer" = "Producent";
+"Composer" = "Componist";
+"Creator" = "Bedenker";
+"Shown in the account menu. Leave empty to use the server address." = "Wordt getoond in het accountmenu. Laat leeg om het serveradres te gebruiken.";

@@ -10,12 +10,16 @@ import Libavutil
 ///
 /// A live playlist makes AVPlayer start several entries behind and wait for them. So it gets a
 /// finished one, hours long, made of half-second pieces: it starts at the first piece, and the
-/// pieces that do not exist yet are answered as the channel delivers them.
+/// pieces that do not exist yet are answered as the channel delivers them. Apple's own screen gets a
+/// live one after all, with the same trick (`showsLive`).
 nonisolated final class LiveRemux: @unchecked Sendable {
     struct Source: Sendable {
         var url: URL
         var userAgent: String?
         var referrer: String?
+        /// For Apple's screen: a playlist that goes on, so it says "LIVE" instead of counting down hours.
+        var showsLive = false
+        var forAirPlay = false
     }
 
     private struct Failure: Error { let reason: String }
@@ -39,7 +43,7 @@ nonisolated final class LiveRemux: @unchecked Sendable {
                 do {
                     try openInput()
                     try describeStreams()
-                    server = try LocalRemuxServer { [weak self] path, send in
+                    server = try LocalRemuxServer(forAirPlay: source.forAirPlay) { [weak self] path, send in
                         guard let self else { _ = send("", nil); return }
                         self.response(to: path, send: send)
                     }
@@ -128,6 +132,9 @@ nonisolated final class LiveRemux: @unchecked Sendable {
     private var pieces: [Int: Data] = [:]
     private var finished = 0
     private var lastRequested = 0
+    /// The live playlist: how many pieces it has named, and since when.
+    private var listed = 0
+    private var listedAt = Date()
     private var header: Data?
     private var stopped = false
     private var failureHandler: (@Sendable () -> Void)?
@@ -151,13 +158,25 @@ nonisolated final class LiveRemux: @unchecked Sendable {
     // MARK: Channel
 
     private func openInput() throws {
+        // A keyframe brings the picture's size, and some channels send one only every few seconds.
+        // FFmpeg always reads for as long as it may, so it starts with little.
+        for seconds: Int64 in [1, 3, 8] {
+            closeInput()
+            try openInput(analyzing: seconds)
+            if videoIndex < 0 || parameters(videoIndex).width > 0 && parameters(videoIndex).extradata_size > 0 { return }
+            log("no keyframe within \(seconds) s")
+        }
+    }
+
+    private func openInput(analyzing seconds: Int64) throws {
         guard let context = avformat_alloc_context() else { throw Failure(reason: "memory") }
         var ic: UnsafeMutablePointer<AVFormatContext>? = context
         context.pointee.interrupt_callback = AVIOInterruptCB(callback: { opaque in
             let remux = Unmanaged<LiveRemux>.fromOpaque(opaque!).takeUnretainedValue()
             return remux.isStopped || Date().timeIntervalSince(remux.readStarted) > LiveRemux.readTimeout ? 1 : 0
         }, opaque: Unmanaged.passUnretained(self).toOpaque())
-        context.pointee.max_analyze_duration = 1_000_000
+        context.pointee.max_analyze_duration = seconds * 1_000_000
+        context.pointee.probesize = max(context.pointee.probesize, seconds * 4_000_000)
 
         var options: OpaquePointer?
         defer { av_dict_free(&options) }
@@ -206,6 +225,24 @@ nonisolated final class LiveRemux: @unchecked Sendable {
     private func response(to path: String, send: (_ type: String, _ data: Data?) -> Bool) {
         switch path {
         case "live.m3u8":
+            guard !source.showsLive else {
+                // Six more pieces than AVPlayer has asked for: it wants a few seconds before it starts, and
+                // the last ones may not exist yet. It complains about a list that stays the same, so that
+                // grows while a piece is late, too. Never drops what the player is still at.
+                lock.lock()
+                let now = Date()
+                if lastRequested + 6 > listed {
+                    (listed, listedAt) = (lastRequested + 6, now)
+                } else if now.timeIntervalSince(listedAt) > 0.8 {
+                    (listed, listedAt) = (listed + 1, now)
+                }
+                let first = max(0, lastRequested - 20), end = listed
+                lock.unlock()
+                var text = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:\(first)\n#EXT-X-START:TIME-OFFSET=0\n#EXT-X-MAP:URI=\"init.mp4\"\n"
+                for i in first..<end { text += "#EXTINF:\(Self.piece),\n\(i).m4s\n" }
+                _ = send("application/vnd.apple.mpegurl", Data(text.utf8))
+                return
+            }
             var text = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"init.mp4\"\n"
             for i in 0..<Self.pieceCount { text += "#EXTINF:\(Self.piece),\n\(i).m4s\n" }
             _ = send("application/vnd.apple.mpegurl", Data((text + "#EXT-X-ENDLIST\n").utf8))

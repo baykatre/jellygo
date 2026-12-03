@@ -31,7 +31,6 @@ struct HomeView: View {
     @State private var heroScrollOffset: CGFloat = 0
     @State private var homeViewportSize: CGSize = .zero
     @State private var showOverlay = true
-    @State private var badgeBounce = false
     @State private var showIPadSettings = false
 
     var body: some View {
@@ -97,6 +96,7 @@ struct HomeView: View {
             PaywallView()
                 .environmentObject(appState)
         }
+        .onChange(of: appState.playerEngine) { liveTvPlayerVM.engineSettingChanged() }
         .onChange(of: appState.showDownloadsTab) { _, shown in
             if !shown && selectedTab == .downloads { selectedTab = .home }
         }
@@ -272,36 +272,9 @@ struct HomeView: View {
             .toolbar {
                 if horizontalSizeClass == .regular {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showIPadSettings = true
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text(appState.username)
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                                avatarCircle(size: 28)
-                            }
-                            .padding(.leading, 6)
-                        }
-                        .contextMenu {
-                            Button {
-                                showIPadSettings = true
-                            } label: {
-                                Label(String(localized: "Settings", bundle: AppState.currentBundle), systemImage: "gearshape")
-                            }
-                            if appState.savedAccounts.count > 1 {
-                                Divider()
-                                ForEach(appState.savedAccounts) { account in
-                                    Button {
-                                        _ = appState.switchAccount(account)
-                                    } label: {
-                                        Label("\(account.username) · \(account.displayLabel)",
-                                              systemImage: account.id == "\(appState.userId)@\(appState.serverURL)" ? "checkmark.circle.fill" : "person.circle")
-                                    }
-                                }
-                            }
-                        }
+                        ProfileMenu(isInToolbar: true) { showIPadSettings = true }
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
             }
             .overlay(alignment: .top) {
@@ -314,19 +287,7 @@ struct HomeView: View {
 
                         Spacer()
 
-                        serverBadge
-                            .scaleEffect(badgeBounce ? 0.85 : 1.0)
-                            .animation(.spring(response: 0.3, dampingFraction: 0.4), value: badgeBounce)
-                            .onTapGesture { homePath.append(SettingsRoute.settings) }
-                            .onLongPressGesture(minimumDuration: 0.5, pressing: { pressing in
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    badgeBounce = pressing
-                                }
-                            }) {
-                                UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-                                switchToNextAccount()
-                                badgeBounce = false
-                            }
+                        ProfileMenu { homePath.append(SettingsRoute.settings) }
                     }
                     .padding(.horizontal, 20)
                     .pageTitleTopPadding()
@@ -388,8 +349,6 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Server Badge (top-trailing, over hero)
-
     private var sidebarLibraries: [JellyfinLibrary] {
         vm.libraries.filter { $0.collectionType != "livetv" }
     }
@@ -402,78 +361,6 @@ struct HomeView: View {
         case "photos":  return "photo.on.rectangle"
         case "books":   return "book"
         default:        return "folder"
-        }
-    }
-
-    private var serverBadge: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(appState.username)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-                Text(activeDisplayLabel)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .truncationMode(.middle)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-            }
-
-            avatarCircle(size: 48)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func avatarCircle(size: CGFloat) -> some View {
-        let url: URL? = {
-            if let local = DownloadManager.localUserAvatarURL(userId: appState.userId) { return local }
-            guard !appState.manualOffline else { return nil }
-            // AsyncImage cannot send headers → token as `ApiKey` query.
-            return JellyfinMediaRequestBuilder.mediaURL(
-                serverURL: appState.serverURL, path: "Users/\(appState.userId)/Images/Primary",
-                queryItems: [URLQueryItem(name: "maxWidth", value: "80")],
-                token: appState.token)
-        }()
-        return AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let img):
-                img.resizable()
-                   .scaledToFill()
-                   .frame(width: size, height: size)
-                   .clipShape(Circle())
-            default:
-                Circle()
-                    .fill(.white.opacity(0.25))
-                    .frame(width: size, height: size)
-                    .overlay {
-                        Text(appState.username.prefix(1).uppercased())
-                            .font(.system(size: size * 0.42, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-            }
-        }
-    }
-
-    private var activeDisplayLabel: String {
-        appState.savedAccounts
-            .first(where: { $0.id == "\(appState.userId)@\(appState.serverURL)" })?
-            .displayLabel
-            ?? URL(string: appState.serverURL)?.host
-            ?? appState.serverURL
-    }
-
-    private func switchToNextAccount() {
-        // Only cycle through the same user's servers
-        let sameUser = appState.savedAccounts.filter { $0.userId == appState.userId }
-        guard sameUser.count > 1 else { return }
-        let currentId = "\(appState.userId)@\(appState.serverURL)"
-        let currentIdx = sameUser.firstIndex(where: { $0.id == currentId }) ?? 0
-        for offset in 1..<sameUser.count {
-            let next = sameUser[(currentIdx + offset) % sameUser.count]
-            if appState.switchAccount(next) { return }
         }
     }
 
@@ -880,26 +767,11 @@ struct IPadSettingsSheetView: View {
                 showLocalPaywall = true
             }
         }
-        .sheet(isPresented: $showAddAccountSheet) {
-            ServerView(compact: true)
-                .environmentObject(appState)
-                .fittedSheet()
-                .onAppear { appState.isAddingAccount = true }
-                .onDisappear { appState.isAddingAccount = false }
-        }
+        .addAccountSheet(isPresented: $showAddAccountSheet)
         .sheet(isPresented: $showQuickConnect) {
             QuickConnectView(asSheet: true)
                 .environmentObject(appState)
                 .fittedSheet()
-        }
-        .onChange(of: appState.savedAccounts.count) { _, _ in
-            if showAddAccountSheet { showAddAccountSheet = false }
-        }
-        .onChange(of: appState.closeAddAccountSheet) { _, close in
-            if close {
-                showAddAccountSheet = false
-                appState.closeAddAccountSheet = false
-            }
         }
         .alert(loc("Quick Connect"), isPresented: $showQuickConnectOff) {
             Button(loc("OK"), role: .cancel) {}
@@ -985,7 +857,7 @@ struct SettingsView: View {
     // MARK: Current-value summaries (so a tile says something before it is opened)
 
     private var playbackSummary: String {
-        "\(appState.playerEngine.rawValue) · \(appState.defaultVideoQuality.displayName)"
+        "\(appState.playerEngine.interfaceName) · \(appState.defaultVideoQuality.displayName)"
     }
 
     private var languageSummary: String {
@@ -998,7 +870,7 @@ struct SettingsView: View {
     private var downloadsSummary: String {
         let bytes = DownloadManager.shared.downloads.reduce(Int64(0)) { $0 + ($1.fileSize ?? 0) }
         guard bytes > 0 else { return "—" }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        return bytes.sizeText
     }
 
     private var homeSummary: String {
@@ -1009,7 +881,7 @@ struct SettingsView: View {
 
     private var appLanguageSummary: String {
         let code = appState.appLanguage
-        guard code.count <= 3, let name = Locale.current.localizedString(forLanguageCode: code) else { return "" }
+        guard code.count <= 3, let name = AppState.textLocale.localizedString(forLanguageCode: code) else { return "" }
         return name.capitalized
     }
 
@@ -1303,13 +1175,7 @@ struct SettingsView: View {
             Text(loc("Quick Connect is turned off on this server."))
         }
         .toolbar(.hidden, for: .tabBar)
-        .sheet(isPresented: $showAddAccountSheet) {
-            ServerView(compact: true)
-                .environmentObject(appState)
-                .fittedSheet()
-                .onAppear { appState.isAddingAccount = true }
-                .onDisappear { appState.isAddingAccount = false }
-        }
+        .addAccountSheet(isPresented: $showAddAccountSheet)
         .sheet(isPresented: $showQuickConnect) {
             QuickConnectView(asSheet: true)
                 .environmentObject(appState)
@@ -1318,17 +1184,6 @@ struct SettingsView: View {
         .sheet(item: $editAliasAccount) { account in
             AliasEditSheet(account: account)
                 .environmentObject(appState)
-        }
-        // Close sheet when a new account is added
-        .onChange(of: appState.savedAccounts.count) { _, _ in
-            if showAddAccountSheet { showAddAccountSheet = false }
-        }
-        // Close sheet when duplicate is confirmed (OK tapped in LoginView alert)
-        .onChange(of: appState.closeAddAccountSheet) { _, close in
-            if close {
-                showAddAccountSheet = false
-                appState.closeAddAccountSheet = false
-            }
         }
         .alert(String(localized: "Sign Out", bundle: AppState.currentBundle), isPresented: $showLogoutAlert) {
             Button(String(localized: "Sign Out", bundle: AppState.currentBundle), role: .destructive) { appState.logout() }
@@ -1623,26 +1478,70 @@ struct QuickConnectView: View {
 struct PlaybackSettingsView: View {
     @EnvironmentObject private var appState: AppState
 
+    /// A toggle, because a picker's menu shows no second line under its choices.
+    private func interface(_ name: String, engine: PlayerEngine) -> some View {
+        let isOn = (appState.playerEngine == .apple) == (engine == .apple)
+        return Toggle(isOn: Binding { isOn } set: { _ in
+            if !isOn { withAnimation { appState.playerEngine = engine } }
+        }) {
+            Text(name)
+            if engine == .automatic { Text(String(localized: "Recommended", bundle: AppState.currentBundle)) }
+        }
+    }
+
+    private var playerNote: String {
+        switch appState.playerEngine {
+        case .automatic, .apple: String(localized: "AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats.", bundle: AppState.currentBundle)
+        case .ksPlayer: String(localized: "Plays almost every audio format without conversion.", bundle: AppState.currentBundle)
+        case .vlc: String(localized: "Plays almost every audio format without conversion. Some HDR formats aren't supported.", bundle: AppState.currentBundle)
+        }
+    }
+
     var body: some View {
         List {
         Group {
-            Section(String(localized: "Player Engine", bundle: AppState.currentBundle)) {
-                Picker(String(localized: "Player Engine", bundle: AppState.currentBundle),
-                       selection: $appState.playerEngine) {
-                    ForEach(PlayerEngine.allCases) { engine in
-                        Text(engine.rawValue).tag(engine)
+            Section {
+                Menu {
+                    interface("JellyGo", engine: .automatic)
+                    interface("Apple", engine: .apple)
+                } label: {
+                    HStack {
+                        Text(String(localized: "Interface", bundle: AppState.currentBundle)).foregroundStyle(Color.primary)
+                        Spacer()
+                        Text(appState.playerEngine.interfaceName)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote)
                     }
+                    .contentShape(.rect)
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
+                .tint(JGColor.brand)
+            } footer: {
+                if appState.playerEngine == .apple { Text(String(localized: "The server converts what AVPlayer can't play.", bundle: AppState.currentBundle)) }
             }
-            if appState.playerEngine == .ksplayer {
+            if appState.playerEngine != .apple {
                 Section {
-                    Toggle(String(localized: "Prefer Apple Player", bundle: AppState.currentBundle),
-                           isOn: $appState.preferAVPlayer)
+                    Picker(String(localized: "Player", bundle: AppState.currentBundle), selection: $appState.playerEngine) {
+                        HStack(spacing: 8) {
+                            Text(String(localized: "Auto", bundle: AppState.currentBundle))
+                            Text(String(localized: "Recommended", bundle: AppState.currentBundle))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(.white.opacity(0.1), in: .capsule)
+                        }
+                        .tag(PlayerEngine.automatic)
+                        Text("KSPlayer").tag(PlayerEngine.ksPlayer)
+                        Text("VLC").tag(PlayerEngine.vlc)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text(String(localized: "Player", bundle: AppState.currentBundle))
                 } footer: {
-                    Text(String(localized: "On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats.", bundle: AppState.currentBundle))
+                    Text(playerNote)
                 }
+            }
+            if appState.playerEngine == .automatic || appState.playerEngine == .ksPlayer {
                 Section {
                     Picker(String(localized: "Ambient Light", bundle: AppState.currentBundle),
                            selection: $appState.ambientLight) {
@@ -1654,7 +1553,7 @@ struct PlaybackSettingsView: View {
                 } header: {
                     Text(String(localized: "Ambient Light", bundle: AppState.currentBundle))
                 } footer: {
-                    Text(String(localized: "Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen.", bundle: AppState.currentBundle))
+                    Text(String(localized: "Fills the black bars beside the video with the colours at the edges of the picture.", bundle: AppState.currentBundle))
                 }
             }
             Section(String(localized: "Default Quality", bundle: AppState.currentBundle)) {
@@ -2063,7 +1962,7 @@ struct AliasEditSheet: View {
                 } header: {
                     Text(host)
                 } footer: {
-                    Text(String(localized: "Label shown in the home screen badge and account bubbles. Leave empty to use the server address.", bundle: AppState.currentBundle))
+                    Text(String(localized: "Shown in the account menu. Leave empty to use the server address.", bundle: AppState.currentBundle))
                 }
             }
             .navigationTitle(String(localized: "Edit Label", bundle: AppState.currentBundle))
@@ -2093,29 +1992,19 @@ private struct LanguagePicker: View {
     @Binding var selection: String
     let includeOff: Bool
 
+    private static let codes = ["ara", "aze", "chi", "dan", "nld", "eng", "per", "fra", "deu", "ita", "jpn", "kor", "pol", "por",
+                                "rus", "spa", "swe", "tur", "ukr"]
+
+    /// "German (Deutsch)" in the app's language, in its alphabetical order.
     private var languages: [(name: String, code: String)] {
-        [
-            (String(localized: "System Default"), ""),
-            ("Arabic (عربي)", "ara"),
-            ("Azerbaijani (Azərbaycanca)", "aze"),
-            ("Chinese (中文)", "chi"),
-            ("Danish (Dansk)", "dan"),
-            ("Dutch (Nederlands)", "nld"),
-            ("English", "eng"),
-            ("Farsi (فارسی)", "per"),
-            ("French (Français)", "fra"),
-            ("German (Deutsch)", "deu"),
-            ("Italian (Italiano)", "ita"),
-            ("Japanese (日本語)", "jpn"),
-            ("Korean (한국어)", "kor"),
-            ("Polish (Polski)", "pol"),
-            ("Portuguese (Português)", "por"),
-            ("Russian (Русский)", "rus"),
-            ("Spanish (Español)", "spa"),
-            ("Swedish (Svenska)", "swe"),
-            ("Turkish (Türkçe)", "tur"),
-            ("Ukrainian (Українська)", "ukr"),
-        ]
+        func name(_ code: String, in locale: Locale) -> String {
+            (locale.localizedString(forLanguageCode: code) ?? code).capitalized(with: locale)
+        }
+        let locale = AppState.textLocale
+        return Self.codes.map { code in
+            let here = name(code, in: locale), own = name(code, in: Locale(identifier: code))
+            return (here == own ? here : "\(here) (\(own))", code)
+        }.sorted { $0.0.compare($1.0, locale: locale) == .orderedAscending }
     }
 
     var body: some View {
@@ -2123,6 +2012,7 @@ private struct LanguagePicker: View {
             if includeOff {
                 Text(String(localized: "Off", bundle: AppState.currentBundle)).tag("off")
             }
+            Text(String(localized: "System Default", bundle: AppState.currentBundle)).tag("")
             ForEach(languages, id: \.code) { lang in
                 Text(verbatim: lang.name).tag(lang.code)
             }
@@ -2136,7 +2026,7 @@ private struct AppLanguagePicker: View {
     @Binding var selection: String
 
     private let uiLanguages: [(name: String, code: String)] = [
-        ("System Default", ""),
+        ("", ""),
         ("Azərbaycan dili", "az"),
         ("Dansk", "da"),
         ("Deutsch", "de"),
@@ -2160,7 +2050,7 @@ private struct AppLanguagePicker: View {
     var body: some View {
         Picker(String(localized: "App Language", bundle: AppState.currentBundle), selection: $selection) {
             ForEach(uiLanguages, id: \.code) { lang in
-                Text(verbatim: lang.name).tag(lang.code)
+                Text(verbatim: lang.code.isEmpty ? String(localized: "System Default", bundle: AppState.currentBundle) : lang.name).tag(lang.code)
             }
         }
     }

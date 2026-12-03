@@ -684,6 +684,15 @@ nonisolated enum LiveTvURLMasker {
         return c.string?.removingPercentEncoding ?? c.string ?? "•••"
     }
 
+    /// "host:port/…/123.ts": nothing between the two, because names, passwords and tokens are there.
+    static func shortAddress(_ url: URL) -> String {
+        guard let host = url.host() else { return url.lastPathComponent }
+        let server = url.port.map { "\(host):\($0)" } ?? host
+        let name = url.lastPathComponent
+        guard !name.isEmpty, name != "/" else { return server }
+        return "\(server)/…/\(name.count > 24 ? "\(name.prefix(6))…\(name.suffix(6))" : name)"
+    }
+
     /// Short label: host plus a masked path, for lists.
     static func shortLabel(_ string: String) -> String {
         guard let c = URLComponents(string: string), let host = c.host else { return mask(string) }

@@ -55,6 +55,15 @@ nonisolated enum JellyfinMediaRequestBuilder {
         ],
     ]]
 
+    /// For AVPlayer alone and for televisions: the server may copy H.264 unless it has 10 bits.
+    static let eightBitH264CodecProfiles: [[String: Any]] = [[
+        "Type": "Video",
+        "Codec": "h264",
+        "Conditions": [
+            ["Condition": "LessThanEqual", "Property": "VideoBitDepth", "Value": "8", "IsRequired": false],
+        ],
+    ]]
+
     /// Subtitle profiles when JellyGo renders subtitles itself: every format may stay inside the
     /// file, text formats may also be fetched as a side file. Nothing is burned into the video.
     static let selfRenderedSubtitleProfiles: [[String: String]] = {

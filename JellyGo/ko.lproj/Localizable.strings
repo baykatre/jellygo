@@ -17,7 +17,6 @@
 "Address" = "주소";
 "Language Settings" = "언어 설정";
 "Sign Out" = "로그아웃";
-"Are you sure you want to sign out?" = "로그아웃하시겠습니까?";
 "Cancel" = "취소";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "재생";
-"More Info" = "더보기";
-"Continue  %@" = "이어보기  %@";
 "Play  S%lldE%lld" = "재생  S%lldE%lld";
-"Continue  S%lldE%lld" = "이어보기  S%lldE%lld";
 "Add to Favorites" = "즐겨찾기에 추가";
 "Remove from Favorites" = "즐겨찾기에서 제거";
 "Watched" = "시청함";
 "Unwatched" = "미시청";
 "Go to Detail" = "상세 보기";
 "Save" = "저장";
-"Rate" = "평가";
-"Favorite" = "즐겨찾기";
 "Download" = "다운로드";
 
 /* Detail */
-"Select Season" = "시즌 선택";
 "Season" = "시즌";
 "Cast & Crew" = "출연진 및 제작진";
 
@@ -55,20 +48,16 @@
 "Episode" = "에피소드";
 
 /* Runtime */
-"%lld min." = "%lld분.";
 "%lld min" = "%lld분";
 
 /* Auth */
 "Server Address" = "서버 주소";
 "Connect" = "연결";
-"Sign in" = "로그인";
 "Username" = "사용자 이름";
 "Password" = "비밀번호";
 "Sign In" = "로그인";
-"Login" = "로그인";
 
 /* Library */
-"No Libraries Found" = "라이브러리를 찾을 수 없음";
 "Movies" = "영화";
 "TV Shows" = "TV 시리즈";
 "Music" = "음악";
@@ -77,10 +66,7 @@
 "Playlists" = "재생목록";
 
 /* Accounts */
-"Accounts" = "계정";
 "Add" = "추가";
-"Tap to switch · Long press to remove" = "탭하여 전환 · 길게 눌러 제거";
-"Switch to %@" = "%@로 전환";
 "Edit Label" = "레이블 편집";
 "Remove Account" = "계정 제거";
 "Remove %@ from this device?" = "이 기기에서 %@을(를) 제거하시겠습니까?";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "설정";
 "Playback" = "재생";
-"Player Engine" = "플레이어 엔진";
+"Player" = "플레이어";
+"Interface" = "인터페이스";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer, 재생할 수 없는 것은 KSPlayer. 일부 오디오 형식은 서버가 변환합니다.";
+"The server converts what AVPlayer can't play." = "AVPlayer에서 재생할 수 없는 것은 서버가 변환합니다.";
+"Plays almost every audio format without conversion." = "거의 모든 오디오 형식을 변환 없이 재생합니다.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "거의 모든 오디오 형식을 변환 없이 재생합니다. 일부 HDR 형식은 지원하지 않습니다.";
+"Recommended" = "추천";
 "Default Quality" = "기본 화질";
-"Auto (WiFi → Direct, Cellular → 720p)" = "자동 (WiFi → 직접 재생, 셀룰러 → 720p)";
 "Audio" = "오디오";
 "Audio & Subtitles" = "오디오 및 자막";
 "Preferred Language" = "선호 언어";
 "Subtitles" = "자막";
 "Enable by Default" = "기본으로 활성화";
-"Appearance" = "외관";
-"Theme" = "테마";
-"Light" = "라이트";
-"Dark" = "다크";
 "Home Screen" = "홈 화면";
 "Choose which sections appear on the home screen." = "홈 화면에 표시할 섹션을 선택하세요.";
-"Storage" = "저장 공간";
 "Downloaded Content" = "다운로드된 콘텐츠";
 "Image Cache" = "이미지 캐시";
 "Clear Cache" = "캐시 지우기";
-"Cache" = "캐시";
 "About" = "정보";
 "Version" = "버전";
 "Jellyfin Project" = "Jellyfin 프로젝트";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "다운로드";
 "No Downloads" = "다운로드 없음";
-"Downloaded content will appear here." = "다운로드한 콘텐츠가 여기에 표시됩니다.";
 
 /* Errors */
 "Invalid server address" = "잘못된 서버 주소";
@@ -138,7 +122,6 @@
 "Delete Download" = "다운로드 삭제";
 "Special Episodes" = "특별 에피소드";
 "Episode %lld" = "에피소드 %lld";
-"Delete Episode?" = "에피소드를 삭제하시겠습니까?";
 
 /* Detail Extended */
 "Download This Episode" = "이 에피소드 다운로드";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld 시즌";
 "1 Episode" = "1 에피소드";
 "%lld Episodes" = "%lld 에피소드";
-"Critic" = "평론가";
-"Download started" = "다운로드 시작됨";
 
 /* Library Extended */
 "Favorites" = "즐겨찾기";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "화질";
 "Dismiss" = "닫기";
+"Playing on TV" = "TV에서 재생 중";
+"The TV couldn't play this. It must be on the same network as this device." = "TV에서 재생할 수 없습니다. TV가 이 기기와 같은 네트워크에 있어야 합니다.";
 "Playback error" = "재생 오류";
 "Select an episode to play" = "재생할 에피소드 선택";
 "No playable source found" = "재생 가능한 소스를 찾을 수 없음";
-"Tracks" = "트랙";
 "Stats" = "통계";
 "Done" = "완료";
 
 /* Offline */
 "Offline" = "오프라인";
 "You're offline. Download content while connected to browse here." = "오프라인 상태입니다. 연결된 상태에서 콘텐츠를 다운로드하면 여기서 탐색할 수 있습니다.";
-"No internet connection — showing downloaded content" = "인터넷 연결 없음 — 다운로드된 콘텐츠 표시 중";
 
 /* Home Extended */
 "Download Started" = "다운로드 시작됨";
@@ -191,8 +172,6 @@
 "Active" = "활성";
 "Session expired. Re-add the account from settings." = "세션이 만료되었습니다. 설정에서 계정을 다시 추가하세요.";
 "App Language" = "앱 언어";
-"Restart App" = "앱 재시작";
-"The app will close to apply the new language." = "새 언어를 적용하기 위해 앱이 종료됩니다.";
 
 /* Overview */
 "Show More" = "더 보기";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "느린 탐색";
 "Subtitle Delay" = "자막 지연";
+"%@ earlier" = "%@ 빠르게";
+"%@ later" = "%@ 느리게";
 "Secondary Language" = "보조 언어";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "스캔";
 "Scanning…" = "스캔 중…";
 "Add New Server" = "새 서버 추가";
-"Hide" = "숨기기";
 "OK" = "확인";
 "Music Videos" = "뮤직 비디오";
 "Collections" = "컬렉션";
@@ -253,13 +233,10 @@
 "Direct play error" = "직접 재생 오류";
 "Resolution not supported" = "해상도 미지원";
 "Sample rate not supported" = "샘플 레이트 미지원";
-"Reason" = "이유";
-"Reason: Manual quality (%@)" = "이유: 수동 화질 선택 (%@)";
 "Connecting" = "연결 중";
 "Poor" = "나쁨";
 "Slow" = "느림";
 "Fair" = "보통";
-"Good" = "양호";
 
 /* Playback */
 "Resume" = "재개";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "“%@”의 모든 다운로드를 삭제하시겠습니까?";
 
 /* Selection Mode */
-"Select All" = "모두 선택";
-"Deselect All" = "모두 해제";
 "Delete Selected (%lld)" = "선택 삭제 (%lld)";
 "Remove %lld downloads (%@)?" = "%lld개 다운로드 삭제 (%@)?";
 "Delete (%lld)" = "삭제 (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "속도";
 
 /* Quick Connect */
-"Buffering" = "버퍼링 중";
 "Quick Connect" = "빠른 연결";
 "Waiting for approval…" = "승인 대기 중…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "예: 집, 원격, VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "홈 화면 배지와 계정 버블에 표시되는 레이블. 서버 주소를 사용하려면 비워두세요.";
 
 /* Stats HUD */
-"LOCAL FILE" = "로컬 파일";
 "LOCAL PLAY" = "로컬 재생";
 "TRANSCODE" = "트랜스코드";
 "DIRECT PLAY" = "다이렉트 재생";
-"Disk" = "디스크";
 "Dropped: %lld frames" = "드롭: %lld 프레임";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "채널 없음";
 "No live TV channels found on this server." = "이 서버에서 실시간 TV 채널을 찾을 수 없습니다.";
 "Channels" = "채널";
-"Watch" = "시청";
 "Retry" = "재시도";
 "LIVE" = "실시간";
-"Add to Favorites" = "즐겨찾기에 추가";
-"Remove from Favorites" = "즐겨찾기에서 제거";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "일회 구매. 평생 업데이트.";
 "Get Lifetime Access" = "평생 액세스 받기";
 "One-time purchase. No subscription. Family Sharing supported." = "일회 구매. 구독 없음. 가족 공유 지원.";
-"Product not available. Try again later." = "제품을 사용할 수 없습니다. 나중에 다시 시도하세요.";
 "Purchase pending approval." = "구매가 승인 대기 중입니다.";
-"Pro Active" = "Pro 활성";
 "Upgrade to Pro" = "Pro로 업그레이드";
 "Download Settings" = "다운로드 설정";
 "Downloads Tab" = "다운로드 탭";
@@ -462,7 +428,7 @@
 "Ambient Light" = "앰비언트 라이트";
 "Subtle" = "약하게";
 "Strong" = "강하게";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "영상 옆의 검은 여백을 화면 가장자리 색으로 채웁니다. 영상을 화면에 맞췄을 때 표시됩니다.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "영상 옆의 검은 여백을 화면 가장자리 색으로 채웁니다.";
 
 "Details" = "상세 정보";
 "Director" = "감독";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "자동";
-"Decoder" = "디코더";
 "Hardware" = "하드웨어";
 "Software" = "소프트웨어";
-"Fallback" = "대체 경로";
 "ORIGINAL FILE" = "원본 파일";
 "DIRECT STREAM" = "다이렉트 스트림";
 "Fit" = "맞춤";
 "No Audio" = "오디오 없음";
 "No Subtitles" = "자막 없음";
-"≈ %.1f GB/h" = "≈ %.1f GB/시간";
-"Prefer Apple Player" = "Apple 플레이어 우선";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "켬: 가능한 모든 곳에서 Apple 플레이어를 사용하므로 CPU 사용량이 줄어듭니다. MKV 파일은 영상을 다시 인코딩하지 않고 이 기기에서 다시 패키징되며, 서버가 DTS 및 TrueHD 오디오를 변환할 수 있습니다. 끔: MKV 파일을 모든 오디오 형식으로 바로 재생합니다.";
 "Interrupted" = "중단됨";
 "Restart Download" = "다운로드 다시 시작";
 "Selected playback quality is unavailable" = "선택한 재생 화질을 사용할 수 없습니다";
@@ -493,3 +454,21 @@
 "Redeem Code" = "코드 교환";
 "Delete All (%lld episodes)" = "모두 삭제 (에피소드 %lld개)";
 "%@ on %@ is already in your account list." = "%2$@의 %1$@ 계정은 이미 계정 목록에 있습니다.";
+"Previous" = "이전";
+"Next" = "다음";
+"Back 10 seconds" = "10초 뒤로";
+"Forward 10 seconds" = "10초 앞으로";
+"Track %lld" = "트랙 %lld";
+"Commentary" = "해설";
+"Forced" = "강제";
+"Dub" = "더빙";
+"Unknown" = "알 수 없음";
+"Hot" = "뜨거움";
+"Very Hot" = "매우 뜨거움";
+"Actor" = "배우";
+"GuestStar" = "특별 출연";
+"Writer" = "작가";
+"Producer" = "프로듀서";
+"Composer" = "작곡가";
+"Creator" = "크리에이터";
+"Shown in the account menu. Leave empty to use the server address." = "계정 메뉴에 표시됩니다. 비워 두면 서버 주소를 사용합니다.";

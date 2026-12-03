@@ -41,19 +41,27 @@ final class ImageCache {
             return img
         }
 
-        guard let image = await downloadImage(url: url, networkPriority: networkPriority) else { return nil }
-        return image
+        let (image, isEmpty) = await downloadImage(from: url, storeAs: url, networkPriority: networkPriority)
+        guard isEmpty, url.path.contains("/Images/") else { return image }
+
+        // Jellyfin keeps serving a resized copy that was written empty (its disk was full at the
+        // time) as "200, 0 bytes". Another quality makes it build a new copy from the original.
+        let retryURL = url.appending(queryItems: [URLQueryItem(name: "quality", value: "90")])
+        return await downloadImage(from: retryURL, storeAs: url, networkPriority: networkPriority).image
     }
 
-    private func downloadImage(url: URL, networkPriority: Float) async -> UIImage? {
+    /// `isEmpty` is true when the server answered 200 without any data.
+    private func downloadImage(from url: URL, storeAs cacheURL: URL,
+                               networkPriority: Float) async -> (image: UIImage?, isEmpty: Bool) {
         await withCheckedContinuation { continuation in
-            let task = URLSession.shared.dataTask(with: url) { [weak self] data, _, error in
+            let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
                 guard let data, error == nil, let image = UIImage(data: data) else {
-                    continuation.resume(returning: nil)
+                    let isOK = (response as? HTTPURLResponse)?.statusCode == 200
+                    continuation.resume(returning: (nil, error == nil && isOK && data?.isEmpty != false))
                     return
                 }
-                self?.store(data: data, image: image, for: url)
-                continuation.resume(returning: image)
+                self?.store(data: data, image: image, for: cacheURL)
+                continuation.resume(returning: (image, false))
             }
             task.priority = networkPriority
             task.resume()

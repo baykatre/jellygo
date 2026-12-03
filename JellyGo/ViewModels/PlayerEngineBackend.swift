@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import CoreVideo
 
 // MARK: - Player Engine Backend Protocol
@@ -91,6 +92,9 @@ protocol PlayerEngineBackend: AnyObject {
 
     // MARK: - PiP Subtitle Overlay
 
+    /// Has the engine draw a subtitle of the stream (by its Jellyfin index); nil: none.
+    func showPipSubtitle(_ index: Int32?)
+
     /// Add a CATextLayer to the video display layer for PiP subtitle rendering.
     func addPipSubtitleLayer()
 
@@ -102,6 +106,12 @@ protocol PlayerEngineBackend: AnyObject {
 
     /// Current video frame for the ambient light (see extension for the default).
     func ambientFrame() -> CVPixelBuffer?
+    /// The player for Apple's own screen; nil while something else plays.
+    var applePlayer: AVPlayer? { get }
+    /// Apple's screen has its own picture in picture.
+    var isApplePipActive: Bool { get set }
+    /// The picture on screen as a still view. Nil if the engine cannot give one.
+    @MainActor func stillPicture() -> UIView?
     var supportsAmbientFrames: Bool { get }
 
     /// The text subtitles this engine reads from the file it plays, one entry per subtitle track
@@ -161,6 +171,18 @@ struct EngineStats {
     var lostAudioBuffers: Int32 = 0
     var fps: Double = 0
     var bufferedSeconds: Double = 0  // how far ahead the buffer extends
+
+    /// " 5.1"; empty if unknown.
+    static func channelLayout(_ channels: Int) -> String {
+        switch channels {
+        case 0: ""
+        case 1: " 1.0"
+        case 2: " 2.0"
+        case 6: " 5.1"
+        case 8: " 7.1"
+        default: " \(channels)ch"
+        }
+    }
 }
 
 // MARK: - Ambient light frames
@@ -169,6 +191,10 @@ extension PlayerEngineBackend {
     /// The frame on screen right now, for the ambient light behind the video.
     /// Engines that cannot hand out frames cheaply return nil (no ambient light).
     func ambientFrame() -> CVPixelBuffer? { nil }
+    @MainActor func stillPicture() -> UIView? { nil }
+    func showPipSubtitle(_ index: Int32?) {}
+    var applePlayer: AVPlayer? { nil }
+    var isApplePipActive: Bool { get { false } set {} }
     var supportsAmbientFrames: Bool { false }
     var allowsAV1Transcode: Bool { true }
     var isOpeningAtResumePosition: Bool { false }

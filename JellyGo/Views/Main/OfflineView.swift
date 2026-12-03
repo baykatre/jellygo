@@ -273,10 +273,10 @@ struct OfflineView: View {
 
                     Spacer()
 
-                    offlineBadge
-                        .onTapGesture {
-                            if horizontalSizeClass == .regular { showIPadSettings = true } else { showSettings = true }
-                        }
+                    offlineMark
+                    ProfileMenu {
+                        if horizontalSizeClass == .regular { showIPadSettings = true } else { showSettings = true }
+                    }
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
                 .padding(.top, horizontalSizeClass == .regular ? 8 : 4)
@@ -315,60 +315,16 @@ struct OfflineView: View {
         }
     }
 
-    // MARK: - User Profile Badge
-
-    private var offlineBadge: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(appState.username)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-
-                HStack(spacing: 5) {
-                    Image(systemName: "wifi.slash")
-                        .font(.system(size: 9, weight: .bold))
-                    Text(String(localized: "Offline", bundle: AppState.currentBundle))
-                        .font(.caption.weight(.medium))
-                }
-                .foregroundStyle(JGColor.warning)
-                .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-            }
-
-            avatarCircle
+    private var offlineMark: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 9, weight: .bold))
+            Text(String(localized: "Offline", bundle: AppState.currentBundle))
+                .font(.caption.weight(.medium))
         }
-        .fixedSize()
-    }
-
-    private var avatarCircle: some View {
-        Group {
-            if let localURL = DownloadManager.localUserAvatarURL(userId: appState.userId) {
-                AsyncImage(url: localURL) { phase in
-                    switch phase {
-                    case .success(let img):
-                        img.resizable()
-                            .scaledToFill()
-                            .frame(width: 48, height: 48)
-                            .clipShape(Circle())
-                    default:
-                        avatarFallback
-                    }
-                }
-            } else {
-                avatarFallback
-            }
-        }
-    }
-
-    private var avatarFallback: some View {
-        Circle()
-            .fill(.white.opacity(0.25))
-            .frame(width: 48, height: 48)
-            .overlay {
-                Text(appState.username.prefix(1).uppercased())
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
+        .foregroundStyle(JGColor.warning)
+        .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
+        .padding(.trailing, 6)
     }
 
     // MARK: - Sections

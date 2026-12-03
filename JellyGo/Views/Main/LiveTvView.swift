@@ -119,9 +119,12 @@ struct LiveTvView: View {
             // when the screen comes back (throttled inside the view model).
             .onAppear { Task { await vm.refreshJellyfinIfStale() } }
         }
+        .onChange(of: appState.playerEngine) { currentChannel = nil }
         .fullScreenCover(isPresented: $isFullscreen, onDismiss: {
             AppDelegate.orientationLock = .portrait
             PlayerContainerView.rotate(to: .portrait)
+            // Apple's close button only takes the screen away.
+            if appState.playerEngine == .apple { playerVM.stop() }
             if let playingItem = playerVM.item {
                 // Sync channel if changed in fullscreen (user browsed channels while playing)
                 if playingItem.id != currentChannel?.id,

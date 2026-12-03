@@ -17,7 +17,6 @@
 "Address" = "Адреса";
 "Language Settings" = "Налаштування мови";
 "Sign Out" = "Вийти";
-"Are you sure you want to sign out?" = "Ви впевнені, що хочете вийти?";
 "Cancel" = "Скасувати";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "Відтворити";
-"More Info" = "Докладніше";
-"Continue  %@" = "Продовжити  %@";
 "Play  S%lldE%lld" = "Відтворити  S%lldE%lld";
-"Continue  S%lldE%lld" = "Продовжити  S%lldE%lld";
 "Add to Favorites" = "Додати до обраного";
 "Remove from Favorites" = "Видалити з обраного";
 "Watched" = "Переглянуто";
 "Unwatched" = "Не переглянуто";
 "Go to Detail" = "До деталей";
 "Save" = "Зберегти";
-"Rate" = "Оцінити";
-"Favorite" = "Обране";
 "Download" = "Завантажити";
 
 /* Detail */
-"Select Season" = "Вибрати сезон";
 "Season" = "Сезон";
 "Cast & Crew" = "Актори та знімальна група";
 
@@ -55,20 +48,16 @@
 "Episode" = "Епізод";
 
 /* Runtime */
-"%lld min." = "%lld хв.";
 "%lld min" = "%lld хв";
 
 /* Auth */
 "Server Address" = "Адреса сервера";
 "Connect" = "Підключитися";
-"Sign in" = "Увійти";
 "Username" = "Ім'я користувача";
 "Password" = "Пароль";
 "Sign In" = "Увійти";
-"Login" = "Вхід";
 
 /* Library */
-"No Libraries Found" = "Бібліотеки не знайдено";
 "Movies" = "Фільми";
 "TV Shows" = "Серіали";
 "Music" = "Музика";
@@ -77,10 +66,7 @@
 "Playlists" = "Плейлисти";
 
 /* Accounts */
-"Accounts" = "Облікові записи";
 "Add" = "Додати";
-"Tap to switch · Long press to remove" = "Торкніться для перемикання · Утримуйте для видалення";
-"Switch to %@" = "Перейти до %@";
 "Edit Label" = "Змінити мітку";
 "Remove Account" = "Видалити обліковий запис";
 "Remove %@ from this device?" = "Видалити %@ з цього пристрою?";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "Налаштування";
 "Playback" = "Відтворення";
-"Player Engine" = "Плеєр";
+"Player" = "Програвач";
+"Interface" = "Інтерфейс";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer, а для того, що він не відтворює, — KSPlayer. Деякі аудіоформати перетворює сервер.";
+"The server converts what AVPlayer can't play." = "Сервер перетворює те, що AVPlayer не може відтворити.";
+"Plays almost every audio format without conversion." = "Відтворює майже всі аудіоформати без перетворення.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "Відтворює майже всі аудіоформати без перетворення. Деякі формати HDR не підтримуються.";
+"Recommended" = "Рекомендовано";
 "Default Quality" = "Якість за замовчуванням";
-"Auto (WiFi → Direct, Cellular → 720p)" = "Авто (WiFi → Пряме, Мобільна мережа → 720p)";
 "Audio" = "Аудіо";
 "Audio & Subtitles" = "Аудіо та субтитри";
 "Preferred Language" = "Бажана мова";
 "Subtitles" = "Субтитри";
 "Enable by Default" = "Увімкнути за замовчуванням";
-"Appearance" = "Зовнішній вигляд";
-"Theme" = "Тема";
-"Light" = "Світла";
-"Dark" = "Темна";
 "Home Screen" = "Головний екран";
 "Choose which sections appear on the home screen." = "Оберіть, які розділи відображати на головному екрані.";
-"Storage" = "Сховище";
 "Downloaded Content" = "Завантажений контент";
 "Image Cache" = "Кеш зображень";
 "Clear Cache" = "Очистити кеш";
-"Cache" = "Кеш";
 "About" = "Про застосунок";
 "Version" = "Версія";
 "Jellyfin Project" = "Проект Jellyfin";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "Завантаження";
 "No Downloads" = "Немає завантажень";
-"Downloaded content will appear here." = "Завантажений вміст з'явиться тут.";
 
 /* Errors */
 "Invalid server address" = "Неправильна адреса сервера";
@@ -138,7 +122,6 @@
 "Delete Download" = "Видалити завантаження";
 "Special Episodes" = "Спеціальні епізоди";
 "Episode %lld" = "Епізод %lld";
-"Delete Episode?" = "Видалити епізод?";
 
 /* Detail Extended */
 "Download This Episode" = "Завантажити цей епізод";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld сезонів";
 "1 Episode" = "1 епізод";
 "%lld Episodes" = "%lld епізодів";
-"Critic" = "Критик";
-"Download started" = "Завантаження розпочато";
 
 /* Library Extended */
 "Favorites" = "Обране";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "Якість";
 "Dismiss" = "Закрити";
+"Playing on TV" = "Відтворюється на телевізорі";
+"The TV couldn't play this. It must be on the same network as this device." = "Телевізор не зміг це відтворити. Він має бути в одній мережі з цим пристроєм.";
 "Playback error" = "Помилка відтворення";
 "Select an episode to play" = "Виберіть епізод для відтворення";
 "No playable source found" = "Відтворюване джерело не знайдено";
-"Tracks" = "Доріжки";
 "Stats" = "Статистика";
 "Done" = "Готово";
 
 /* Offline */
 "Offline" = "Офлайн";
 "You're offline. Download content while connected to browse here." = "Ви офлайн. Завантажте вміст при наявності з'єднання, щоб переглядати його тут.";
-"No internet connection — showing downloaded content" = "Немає підключення до інтернету — відображається завантажений вміст";
 
 /* Home Extended */
 "Download Started" = "Завантаження розпочато";
@@ -191,8 +172,6 @@
 "Active" = "Активно";
 "Session expired. Re-add the account from settings." = "Сесія закінчилась. Повторно додайте обліковий запис у налаштуваннях.";
 "App Language" = "Мова застосунку";
-"Restart App" = "Перезапустити застосунок";
-"The app will close to apply the new language." = "Застосунок закриється для застосування нової мови.";
 
 /* Overview */
 "Show More" = "Показати більше";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "Повільна перемотка";
 "Subtitle Delay" = "Затримка субтитрів";
+"%@ earlier" = "на %@ раніше";
+"%@ later" = "на %@ пізніше";
 "Secondary Language" = "Друга мова";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "Сканувати";
 "Scanning…" = "Сканування…";
 "Add New Server" = "Додати новий сервер";
-"Hide" = "Сховати";
 "OK" = "ОК";
 "Music Videos" = "Музичні відео";
 "Collections" = "Колекції";
@@ -253,13 +233,10 @@
 "Direct play error" = "Помилка прямого відтворення";
 "Resolution not supported" = "Роздільна здатність не підтримується";
 "Sample rate not supported" = "Частота дискретизації не підтримується";
-"Reason" = "Причина";
-"Reason: Manual quality (%@)" = "Причина: Ручний вибір якості (%@)";
 "Connecting" = "Підключення";
 "Poor" = "Погане";
 "Slow" = "Повільне";
 "Fair" = "Середнє";
-"Good" = "Добре";
 
 /* Playback */
 "Resume" = "Продовжити";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "Видалити всі завантаження для “%@”?";
 
 /* Selection Mode */
-"Select All" = "Вибрати все";
-"Deselect All" = "Зняти виділення";
 "Delete Selected (%lld)" = "Видалити вибрані (%lld)";
 "Remove %lld downloads (%@)?" = "Видалити %lld завантажень (%@)?";
 "Delete (%lld)" = "Видалити (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "Швидкість";
 
 /* Quick Connect */
-"Buffering" = "Буферизація";
 "Quick Connect" = "Швидке підключення";
 "Waiting for approval…" = "Очікування схвалення…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "напр. Дім, Віддалений, VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Мітка на значку головного екрана та в бульбашках акаунтів. Залиште порожнім, щоб використовувати адресу сервера.";
 
 /* Stats HUD */
-"LOCAL FILE" = "ЛОКАЛЬНИЙ ФАЙЛ";
 "LOCAL PLAY" = "ЛОКАЛЬНЕ ВІДТВОРЕННЯ";
 "TRANSCODE" = "ТРАНСКОДУВАННЯ";
 "DIRECT PLAY" = "ПРЯМЕ ВІДТВОРЕННЯ";
-"Disk" = "Диск";
 "Dropped: %lld frames" = "Втрачено: %lld кадрів";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "Немає каналів";
 "No live TV channels found on this server." = "На цьому сервері не знайдено каналів прямої трансляції.";
 "Channels" = "Канали";
-"Watch" = "Дивитися";
 "Retry" = "Повторити";
 "LIVE" = "НАЖИВО";
-"Add to Favorites" = "Додати до обраного";
-"Remove from Favorites" = "Видалити з обраного";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "Одноразова покупка. Довічні оновлення.";
 "Get Lifetime Access" = "Отримати довічний доступ";
 "One-time purchase. No subscription. Family Sharing supported." = "Одноразова покупка. Без підписки. Підтримка Сімейного доступу.";
-"Product not available. Try again later." = "Продукт недоступний. Спробуйте пізніше.";
 "Purchase pending approval." = "Покупка очікує підтвердження.";
-"Pro Active" = "Pro активний";
 "Upgrade to Pro" = "Перейти на Pro";
 "Download Settings" = "Параметри завантажень";
 "Downloads Tab" = "Вкладка «Завантаження»";
@@ -462,7 +428,7 @@
 "Ambient Light" = "Фонове підсвічування";
 "Subtle" = "Слабке";
 "Strong" = "Сильне";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Заповнює чорні смуги поруч із відео кольорами країв зображення. Працює, коли відео вписане в екран.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "Заповнює чорні смуги поруч із відео кольорами країв зображення.";
 
 "Details" = "Деталі";
 "Director" = "Режисер";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "Авто";
-"Decoder" = "Декодер";
 "Hardware" = "Апаратний";
 "Software" = "Програмний";
-"Fallback" = "Резервний шлях";
 "ORIGINAL FILE" = "ОРИГІНАЛЬНИЙ ФАЙЛ";
 "DIRECT STREAM" = "ПРЯМИЙ ПОТІК";
 "Fit" = "За розміром";
 "No Audio" = "Без звуку";
 "No Subtitles" = "Без субтитрів";
-"≈ %.1f GB/h" = "≈ %.1f ГБ/год";
-"Prefer Apple Player" = "Віддавати перевагу плеєру Apple";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Увімк.: плеєр Apple використовується скрізь, де можливо, що знижує навантаження на процесор. Файли MKV перепаковуються на цьому пристрої без перекодування відео; сервер може перетворювати звук DTS і TrueHD. Вимк.: файли MKV відтворюються напряму, з усіма форматами звуку.";
 "Interrupted" = "Перервано";
 "Restart Download" = "Почати завантаження заново";
 "Selected playback quality is unavailable" = "Вибрана якість відтворення недоступна";
@@ -493,3 +454,21 @@
 "Redeem Code" = "Активувати код";
 "Delete All (%lld episodes)" = "Видалити все (епізодів: %lld)";
 "%@ on %@ is already in your account list." = "%1$@ на %2$@ уже є у вашому списку облікових записів.";
+"Previous" = "Попереднє";
+"Next" = "Наступне";
+"Back 10 seconds" = "Назад на 10 секунд";
+"Forward 10 seconds" = "Вперед на 10 секунд";
+"Track %lld" = "Доріжка %lld";
+"Commentary" = "Коментарі";
+"Forced" = "Форсовані";
+"Dub" = "Дубляж";
+"Unknown" = "Невідомо";
+"Hot" = "Гаряче";
+"Very Hot" = "Дуже гаряче";
+"Actor" = "Актор";
+"GuestStar" = "Запрошена зірка";
+"Writer" = "Сценарист";
+"Producer" = "Продюсер";
+"Composer" = "Композитор";
+"Creator" = "Творець";
+"Shown in the account menu. Leave empty to use the server address." = "Показується в меню акаунтів. Залиште порожнім, щоб використовувати адресу сервера.";

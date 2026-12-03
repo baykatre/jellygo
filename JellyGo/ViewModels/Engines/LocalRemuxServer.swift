@@ -2,14 +2,16 @@ import Foundation
 import Network
 
 /// The tiny HTTP server AVPlayer reads `LocalRemux` through. It listens on this device only
-/// (loopback), and every path starts with a random key so other apps cannot read the film.
+/// (loopback), or for AirPlay on the local network: there the television fetches the film itself.
+/// Every path starts with a random key so nobody else can read it.
 nonisolated final class LocalRemuxServer: @unchecked Sendable {
     /// Answers one path through `send(type, data)`:
-    /// a complete body (`data` with its media type); or "begin", "segment" parts and "end";
+    /// a complete body (`data` with its media type); or "begin" ("begin text"), "segment" parts and "end";
     /// "failed" breaks the connection off, so AVPlayer does not take a cut segment for a whole one.
     typealias Handler = (_ path: String, _ send: (_ type: String, _ data: Data?) -> Bool) -> Void
 
     private let handler: Handler
+    private let host: String
     private let key = UUID().uuidString
     private let queue = DispatchQueue(label: "jellygo.remux.http", qos: .userInitiated, attributes: .concurrent)
     private let lock = NSLock()
@@ -20,12 +22,33 @@ nonisolated final class LocalRemuxServer: @unchecked Sendable {
 
     struct NotListening: Error {}
 
-    init(handler: @escaping Handler) throws {
+    init(forAirPlay: Bool = false, handler: @escaping Handler) throws {
+        guard let host = forAirPlay ? Self.networkAddress : "127.0.0.1" else { throw NotListening() }
+        self.host = host
         self.handler = handler
         try listen()
     }
 
-    func url(for path: String) -> URL { URL(string: "http://127.0.0.1:\(port.rawValue)/\(key)/\(path)")! }
+    func url(for path: String) -> URL { URL(string: "http://\(host):\(port.rawValue)/\(key)/\(path)")! }
+
+    /// This device in the Wi-Fi (or Ethernet). Not the address of a VPN, where no television is.
+    private static var networkAddress: String? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return nil }
+        defer { freeifaddrs(first) }
+        var found: [String: String] = [:]
+        for entry in sequence(first: first, next: { $0?.pointee.ifa_next }) {
+            guard let interface = entry?.pointee, let address = interface.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+                  interface.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+            let name = String(cString: interface.ifa_name)
+            var text = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard name.hasPrefix("en"), getnameinfo(address, socklen_t(address.pointee.sa_len), &text, socklen_t(text.count),
+                                                    nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let number = String(cString: text)
+            if !number.hasPrefix("169.254.") { found[name] = number }
+        }
+        return found["en0"] ?? found.min { $0.key < $1.key }?.value
+    }
 
     func stop() {
         lock.lock()
@@ -59,7 +82,7 @@ nonisolated final class LocalRemuxServer: @unchecked Sendable {
 
     private func listen() throws {
         let parameters = NWParameters.tcp
-        parameters.requiredInterfaceType = .loopback
+        if host == "127.0.0.1" { parameters.requiredInterfaceType = .loopback }
         parameters.allowLocalEndpointReuse = true
         let listener = try NWListener(using: parameters, on: port)
         let settled = DispatchSemaphore(value: 0)
@@ -130,8 +153,10 @@ nonisolated final class LocalRemuxServer: @unchecked Sendable {
         var usable = true
         handler(String(path.dropFirst(prefix.count))) { type, data in
             switch type {
-            case "begin":
-                usable = send(connection, Data("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nTransfer-Encoding: chunked\r\n\r\n".utf8))
+            case "begin", "begin text":
+                // Subtitles are asked for again when their delay changes.
+                let media = type == "begin" ? "video/mp4" : "text/vtt\r\nCache-Control: no-store"
+                usable = send(connection, Data("HTTP/1.1 200 OK\r\nContent-Type: \(media)\r\nTransfer-Encoding: chunked\r\n\r\n".utf8))
             case "segment":
                 let body = data ?? Data()
                 usable = send(connection, Data((String(body.count, radix: 16) + "\r\n").utf8) + body + Data("\r\n".utf8))

@@ -33,15 +33,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         }
 
         // Pre-warm the selected player engine on a background thread
-        let enginePref = PlayerEngine(rawValue: UserDefaults.standard.string(forKey: "jellygo.playerEngine") ?? "") ?? .vlc
+        let enginePref = AppState.storedEngine
         DispatchQueue.global(qos: .utility).async {
-            switch enginePref {
-            case .vlc:
-                let _ = VLCMediaPlayer()
-            case .ksplayer:
-                // KSPlayer initializes lazily; no pre-warm needed
-                break
-            }
+            // KSPlayer initializes lazily; no pre-warm needed
+            if enginePref == .vlc { let _ = VLCMediaPlayer() }
         }
         return true
     }

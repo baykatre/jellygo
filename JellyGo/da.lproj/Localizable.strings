@@ -17,7 +17,6 @@
 "Address" = "Adresse";
 "Language Settings" = "Sprogindstillinger";
 "Sign Out" = "Log ud";
-"Are you sure you want to sign out?" = "Er du sikker på, at du vil logge ud?";
 "Cancel" = "Annuller";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "Afspil";
-"More Info" = "Mere info";
-"Continue  %@" = "Fortsæt  %@";
 "Play  S%lldE%lld" = "Afspil  S%lldE%lld";
-"Continue  S%lldE%lld" = "Fortsæt  S%lldE%lld";
 "Add to Favorites" = "Tilføj til favoritter";
 "Remove from Favorites" = "Fjern fra favoritter";
 "Watched" = "Set";
 "Unwatched" = "Ikke set";
 "Go to Detail" = "Gå til detaljer";
 "Save" = "Gem";
-"Rate" = "Bedøm";
-"Favorite" = "Favorit";
 "Download" = "Download";
 
 /* Detail */
-"Select Season" = "Vælg sæson";
 "Season" = "Sæson";
 "Cast & Crew" = "Skuespillere og crew";
 
@@ -55,20 +48,16 @@
 "Episode" = "Afsnit";
 
 /* Runtime */
-"%lld min." = "%lld min.";
 "%lld min" = "%lld min";
 
 /* Auth */
 "Server Address" = "Serveradresse";
 "Connect" = "Opret forbindelse";
-"Sign in" = "Log ind";
 "Username" = "Brugernavn";
 "Password" = "Adgangskode";
 "Sign In" = "Log ind";
-"Login" = "Login";
 
 /* Library */
-"No Libraries Found" = "Ingen biblioteker fundet";
 "Movies" = "Film";
 "TV Shows" = "TV-serier";
 "Music" = "Musik";
@@ -77,10 +66,7 @@
 "Playlists" = "Afspilningslister";
 
 /* Accounts */
-"Accounts" = "Konti";
 "Add" = "Tilføj";
-"Tap to switch · Long press to remove" = "Tryk for at skifte · Hold nede for at fjerne";
-"Switch to %@" = "Skift til %@";
 "Edit Label" = "Rediger etiket";
 "Remove Account" = "Fjern konto";
 "Remove %@ from this device?" = "Fjern %@ fra denne enhed?";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "Indstillinger";
 "Playback" = "Afspilning";
-"Player Engine" = "Afspiller";
+"Player" = "Afspiller";
+"Interface" = "Grænseflade";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer, eller KSPlayer til det, den ikke kan afspille. Serveren konverterer nogle lydformater.";
+"The server converts what AVPlayer can't play." = "Serveren konverterer det, AVPlayer ikke kan afspille.";
+"Plays almost every audio format without conversion." = "Afspiller næsten alle lydformater uden konvertering.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "Afspiller næsten alle lydformater uden konvertering. Nogle HDR-formater understøttes ikke.";
+"Recommended" = "Anbefalet";
 "Default Quality" = "Standardkvalitet";
-"Auto (WiFi → Direct, Cellular → 720p)" = "Auto (WiFi → Direkte, Mobil → 720p)";
 "Audio" = "Lyd";
 "Audio & Subtitles" = "Lyd og undertekster";
 "Preferred Language" = "Foretrukket sprog";
 "Subtitles" = "Undertekster";
 "Enable by Default" = "Aktivér som standard";
-"Appearance" = "Udseende";
-"Theme" = "Tema";
-"Light" = "Lyst";
-"Dark" = "Mørkt";
 "Home Screen" = "Startskærm";
 "Choose which sections appear on the home screen." = "Vælg hvilke sektioner der vises på startskærmen.";
-"Storage" = "Lagring";
 "Downloaded Content" = "Downloadet indhold";
 "Image Cache" = "Billedcache";
 "Clear Cache" = "Ryd cache";
-"Cache" = "Cache";
 "About" = "Om";
 "Version" = "Version";
 "Jellyfin Project" = "Jellyfin-projektet";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "Downloads";
 "No Downloads" = "Ingen downloads";
-"Downloaded content will appear here." = "Downloadet indhold vises her.";
 
 /* Errors */
 "Invalid server address" = "Ugyldig serveradresse";
@@ -138,7 +122,6 @@
 "Delete Download" = "Slet download";
 "Special Episodes" = "Specialafsnit";
 "Episode %lld" = "Afsnit %lld";
-"Delete Episode?" = "Slet afsnit?";
 
 /* Detail Extended */
 "Download This Episode" = "Download dette afsnit";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld sæsoner";
 "1 Episode" = "1 afsnit";
 "%lld Episodes" = "%lld afsnit";
-"Critic" = "Kritiker";
-"Download started" = "Download startet";
 
 /* Library Extended */
 "Favorites" = "Favoritter";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "Kvalitet";
 "Dismiss" = "Luk";
+"Playing on TV" = "Afspilles på tv’et";
+"The TV couldn't play this. It must be on the same network as this device." = "Tv’et kunne ikke afspille dette. Det skal være på samme netværk som denne enhed.";
 "Playback error" = "Afspilningsfejl";
 "Select an episode to play" = "Vælg et afsnit at afspille";
 "No playable source found" = "Ingen afspillelig kilde fundet";
-"Tracks" = "Spor";
 "Stats" = "Statistik";
 "Done" = "Færdig";
 
 /* Offline */
 "Offline" = "Offline";
 "You're offline. Download content while connected to browse here." = "Du er offline. Download indhold, mens du er forbundet, for at gennemse det her.";
-"No internet connection — showing downloaded content" = "Ingen internetforbindelse — viser downloadet indhold";
 
 /* Home Extended */
 "Download Started" = "Download startet";
@@ -191,8 +172,6 @@
 "Active" = "Aktiv";
 "Session expired. Re-add the account from settings." = "Session udløbet. Tilføj kontoen igen fra indstillinger.";
 "App Language" = "App-sprog";
-"Restart App" = "Genstart app";
-"The app will close to apply the new language." = "Appen lukkes for at anvende det nye sprog.";
 
 /* Overview */
 "Show More" = "Vis mere";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "Langsom søgning";
 "Subtitle Delay" = "Undertekstforsinkelse";
+"%@ earlier" = "%@ tidligere";
+"%@ later" = "%@ senere";
 "Secondary Language" = "Sekundært sprog";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "Scan";
 "Scanning…" = "Scanner…";
 "Add New Server" = "Tilføj ny server";
-"Hide" = "Skjul";
 "OK" = "OK";
 "Music Videos" = "Musikvideoer";
 "Collections" = "Samlinger";
@@ -253,13 +233,10 @@
 "Direct play error" = "Fejl ved direkte afspilning";
 "Resolution not supported" = "Opløsning ikke understøttet";
 "Sample rate not supported" = "Samplerate ikke understøttet";
-"Reason" = "Årsag";
-"Reason: Manual quality (%@)" = "Årsag: Manuel kvalitet (%@)";
 "Connecting" = "Forbinder";
 "Poor" = "Dårlig";
 "Slow" = "Langsom";
 "Fair" = "Middel";
-"Good" = "God";
 
 /* Playback */
 "Resume" = "Genoptag";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "Fjern alle downloads for “%@”?";
 
 /* Selection Mode */
-"Select All" = "Vælg alle";
-"Deselect All" = "Fravælg alle";
 "Delete Selected (%lld)" = "Slet valgte (%lld)";
 "Remove %lld downloads (%@)?" = "Fjern %lld downloads (%@)?";
 "Delete (%lld)" = "Slet (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "Hastighed";
 
 /* Quick Connect */
-"Buffering" = "Indlæser";
 "Quick Connect" = "Quick Connect";
 "Waiting for approval…" = "Venter på godkendelse…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "f.eks. Hjem, Fjern, VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Etiket vist på startskærmens badge og kontobobler. Lad stå tom for at bruge serveradressen.";
 
 /* Stats HUD */
-"LOCAL FILE" = "LOKAL FIL";
 "LOCAL PLAY" = "LOKAL AFSPILNING";
 "TRANSCODE" = "TRANSKODNING";
 "DIRECT PLAY" = "DIREKTE AFSPILNING";
-"Disk" = "Disk";
 "Dropped: %lld frames" = "Tabte: %lld billeder";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "Ingen Kanaler";
 "No live TV channels found on this server." = "Ingen live TV-kanaler fundet på denne server.";
 "Channels" = "Kanaler";
-"Watch" = "Se";
 "Retry" = "Prøv igen";
 "LIVE" = "LIVE";
-"Add to Favorites" = "Føj til favoritter";
-"Remove from Favorites" = "Fjern fra favoritter";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "Engangskøb. Livstidsopdateringer.";
 "Get Lifetime Access" = "Få livstidsadgang";
 "One-time purchase. No subscription. Family Sharing supported." = "Engangskøb. Ingen abonnement. Familiedeling understøttet.";
-"Product not available. Try again later." = "Produkt ikke tilgængeligt. Prøv igen senere.";
 "Purchase pending approval." = "Køb afventer godkendelse.";
-"Pro Active" = "Pro aktiv";
 "Upgrade to Pro" = "Opgrader til Pro";
 "Download Settings" = "Downloadindstillinger";
 "Downloads Tab" = "Downloads-fane";
@@ -462,7 +428,7 @@
 "Ambient Light" = "Omgivelseslys";
 "Subtle" = "Diskret";
 "Strong" = "Kraftigt";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Fylder de sorte bjælker ved siden af videoen med farverne i billedets kanter. Vises, når videoen er tilpasset skærmen.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "Fylder de sorte bjælker ved siden af videoen med farverne i billedets kanter.";
 
 "Details" = "Detaljer";
 "Director" = "Instruktør";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "Automatisk";
-"Decoder" = "Dekoder";
 "Hardware" = "Hardware";
 "Software" = "Software";
-"Fallback" = "Reserve";
 "ORIGINAL FILE" = "ORIGINAL FIL";
 "DIRECT STREAM" = "DIREKTE STREAM";
 "Fit" = "Tilpas";
 "No Audio" = "Ingen lyd";
 "No Subtitles" = "Ingen undertekster";
-"≈ %.1f GB/h" = "≈ %.1f GB/t";
-"Prefer Apple Player" = "Foretræk Apple-afspiller";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Til: Apples afspiller bruges, hvor det er muligt, hvilket kræver mindre CPU. MKV-filer ompakkes på denne enhed uden at genkode videoen; serveren kan konvertere DTS- og TrueHD-lyd. Fra: MKV-filer afspilles direkte med alle lydformater.";
 "Interrupted" = "Afbrudt";
 "Restart Download" = "Genstart download";
 "Selected playback quality is unavailable" = "Den valgte afspilningskvalitet er ikke tilgængelig";
@@ -493,3 +454,21 @@
 "Redeem Code" = "Indløs kode";
 "Delete All (%lld episodes)" = "Slet alle (%lld episoder)";
 "%@ on %@ is already in your account list." = "%1$@ på %2$@ findes allerede på din kontoliste.";
+"Previous" = "Forrige";
+"Next" = "Næste";
+"Back 10 seconds" = "10 sekunder tilbage";
+"Forward 10 seconds" = "10 sekunder frem";
+"Track %lld" = "Spor %lld";
+"Commentary" = "Kommentarspor";
+"Forced" = "Tvungen";
+"Dub" = "Dubbet";
+"Unknown" = "Ukendt";
+"Hot" = "Varm";
+"Very Hot" = "Meget varm";
+"Actor" = "Skuespiller";
+"GuestStar" = "Gæsteskuespiller";
+"Writer" = "Manuskriptforfatter";
+"Producer" = "Producent";
+"Composer" = "Komponist";
+"Creator" = "Skaber";
+"Shown in the account menu. Leave empty to use the server address." = "Vises i kontomenuen. Lad feltet stå tomt for at bruge serveradressen.";

@@ -17,7 +17,6 @@
 "Address" = "地址";
 "Language Settings" = "语言设置";
 "Sign Out" = "退出登录";
-"Are you sure you want to sign out?" = "确定要退出登录吗？";
 "Cancel" = "取消";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "播放";
-"More Info" = "更多信息";
-"Continue  %@" = "继续  %@";
 "Play  S%lldE%lld" = "播放  S%lldE%lld";
-"Continue  S%lldE%lld" = "继续  S%lldE%lld";
 "Add to Favorites" = "添加到收藏";
 "Remove from Favorites" = "从收藏中移除";
 "Watched" = "已观看";
 "Unwatched" = "未观看";
 "Go to Detail" = "查看详情";
 "Save" = "保存";
-"Rate" = "评分";
-"Favorite" = "收藏";
 "Download" = "下载";
 
 /* Detail */
-"Select Season" = "选择季";
 "Season" = "第";
 "Cast & Crew" = "演员与制作";
 
@@ -55,20 +48,16 @@
 "Episode" = "集";
 
 /* Runtime */
-"%lld min." = "%lld 分钟.";
 "%lld min" = "%lld 分钟";
 
 /* Auth */
 "Server Address" = "服务器地址";
 "Connect" = "连接";
-"Sign in" = "登录";
 "Username" = "用户名";
 "Password" = "密码";
 "Sign In" = "登录";
-"Login" = "登录";
 
 /* Library */
-"No Libraries Found" = "未找到媒体库";
 "Movies" = "电影";
 "TV Shows" = "剧集";
 "Music" = "音乐";
@@ -77,10 +66,7 @@
 "Playlists" = "播放列表";
 
 /* Accounts */
-"Accounts" = "账户";
 "Add" = "添加";
-"Tap to switch · Long press to remove" = "轻触切换 · 长按删除";
-"Switch to %@" = "切换到 %@";
 "Edit Label" = "编辑标签";
 "Remove Account" = "删除账户";
 "Remove %@ from this device?" = "从此设备删除 %@ 吗？";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "设置";
 "Playback" = "播放";
-"Player Engine" = "播放引擎";
+"Player" = "播放器";
+"Interface" = "界面";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer；无法播放的内容用 KSPlayer。部分音频格式由服务器转换。";
+"The server converts what AVPlayer can't play." = "AVPlayer 无法播放的内容由服务器转换。";
+"Plays almost every audio format without conversion." = "几乎可播放所有音频格式，无需转换。";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "几乎可播放所有音频格式，无需转换。不支持部分 HDR 格式。";
+"Recommended" = "推荐";
 "Default Quality" = "默认画质";
-"Auto (WiFi → Direct, Cellular → 720p)" = "自动 (WiFi → 直连, 蜂窝网络 → 720p)";
 "Audio" = "音频";
 "Audio & Subtitles" = "音频和字幕";
 "Preferred Language" = "首选语言";
 "Subtitles" = "字幕";
 "Enable by Default" = "默认启用";
-"Appearance" = "外观";
-"Theme" = "主题";
-"Light" = "浅色";
-"Dark" = "深色";
 "Home Screen" = "主屏幕";
 "Choose which sections appear on the home screen." = "选择主屏幕上显示的版块。";
-"Storage" = "存储";
 "Downloaded Content" = "已下载内容";
 "Image Cache" = "图片缓存";
 "Clear Cache" = "清除缓存";
-"Cache" = "缓存";
 "About" = "关于";
 "Version" = "版本";
 "Jellyfin Project" = "Jellyfin 项目";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "下载";
 "No Downloads" = "暂无下载";
-"Downloaded content will appear here." = "下载的内容将显示在此处。";
 
 /* Errors */
 "Invalid server address" = "服务器地址无效";
@@ -138,7 +122,6 @@
 "Delete Download" = "删除下载";
 "Special Episodes" = "特别篇";
 "Episode %lld" = "第 %lld 集";
-"Delete Episode?" = "删除这一集？";
 
 /* Detail Extended */
 "Download This Episode" = "下载此集";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld 季";
 "1 Episode" = "1 集";
 "%lld Episodes" = "%lld 集";
-"Critic" = "影评";
-"Download started" = "下载已开始";
 
 /* Library Extended */
 "Favorites" = "收藏";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "画质";
 "Dismiss" = "关闭";
+"Playing on TV" = "正在电视上播放";
+"The TV couldn't play this. It must be on the same network as this device." = "电视无法播放此内容。电视必须与此设备在同一网络中。";
 "Playback error" = "播放错误";
 "Select an episode to play" = "选择要播放的集数";
 "No playable source found" = "未找到可播放的来源";
-"Tracks" = "音轨";
 "Stats" = "统计";
 "Done" = "完成";
 
 /* Offline */
 "Offline" = "离线";
 "You're offline. Download content while connected to browse here." = "您处于离线状态。在连接时下载内容以在此处浏览。";
-"No internet connection — showing downloaded content" = "无网络连接 — 显示已下载内容";
 
 /* Home Extended */
 "Download Started" = "下载已开始";
@@ -191,8 +172,6 @@
 "Active" = "活跃";
 "Session expired. Re-add the account from settings." = "会话已过期。请从设置中重新添加账户。";
 "App Language" = "应用语言";
-"Restart App" = "重启应用";
-"The app will close to apply the new language." = "应用将关闭以应用新语言。";
 
 /* Overview */
 "Show More" = "显示更多";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "慢速拖动";
 "Subtitle Delay" = "字幕延迟";
+"%@ earlier" = "提前%@";
+"%@ later" = "延后%@";
 "Secondary Language" = "第二语言";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "扫描";
 "Scanning…" = "扫描中…";
 "Add New Server" = "添加新服务器";
-"Hide" = "隐藏";
 "OK" = "确定";
 "Music Videos" = "音乐视频";
 "Collections" = "合集";
@@ -253,13 +233,10 @@
 "Direct play error" = "直连播放错误";
 "Resolution not supported" = "分辨率不支持";
 "Sample rate not supported" = "采样率不支持";
-"Reason" = "原因";
-"Reason: Manual quality (%@)" = "原因：手动选择画质 (%@)";
 "Connecting" = "连接中";
 "Poor" = "差";
 "Slow" = "慢";
 "Fair" = "一般";
-"Good" = "良好";
 
 /* Playback */
 "Resume" = "继续";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "删除“%@”的所有下载？";
 
 /* Selection Mode */
-"Select All" = "全选";
-"Deselect All" = "取消全选";
 "Delete Selected (%lld)" = "删除所选 (%lld)";
 "Remove %lld downloads (%@)?" = "删除 %lld 个下载 (%@)？";
 "Delete (%lld)" = "删除 (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "速度";
 
 /* Quick Connect */
-"Buffering" = "缓冲中";
 "Quick Connect" = "快速连接";
 "Waiting for approval…" = "等待审批…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "例如：家庭、远程、VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "显示在主屏幕徽章和账户气泡中的标签。留空以使用服务器地址。";
 
 /* Stats HUD */
-"LOCAL FILE" = "本地文件";
 "LOCAL PLAY" = "本地播放";
 "TRANSCODE" = "转码";
 "DIRECT PLAY" = "直接播放";
-"Disk" = "磁盘";
 "Dropped: %lld frames" = "丢帧：%lld 帧";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "无频道";
 "No live TV channels found on this server." = "在此服务器上未找到直播电视频道。";
 "Channels" = "频道";
-"Watch" = "观看";
 "Retry" = "重试";
 "LIVE" = "直播";
-"Add to Favorites" = "添加到收藏";
-"Remove from Favorites" = "从收藏中移除";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "一次性购买。终身更新。";
 "Get Lifetime Access" = "获取终身访问权限";
 "One-time purchase. No subscription. Family Sharing supported." = "一次性购买。无订阅。支持家人共享。";
-"Product not available. Try again later." = "商品不可用。请稍后再试。";
 "Purchase pending approval." = "购买等待批准。";
-"Pro Active" = "Pro 已激活";
 "Upgrade to Pro" = "升级到 Pro";
 "Download Settings" = "下载设置";
 "Downloads Tab" = "下载标签页";
@@ -462,7 +428,7 @@
 "Ambient Light" = "环境光";
 "Subtle" = "柔和";
 "Strong" = "强烈";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "用画面边缘的颜色填充视频两侧的黑边。视频适应屏幕显示时可见。";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "用画面边缘的颜色填充视频两侧的黑边。";
 
 "Details" = "详情";
 "Director" = "导演";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "自动";
-"Decoder" = "解码器";
 "Hardware" = "硬件";
 "Software" = "软件";
-"Fallback" = "回退";
 "ORIGINAL FILE" = "原始文件";
 "DIRECT STREAM" = "直接串流";
 "Fit" = "适应";
 "No Audio" = "无音频";
 "No Subtitles" = "无字幕";
-"≈ %.1f GB/h" = "≈ %.1f GB/小时";
-"Prefer Apple Player" = "优先使用 Apple 播放器";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "开启：尽可能使用 Apple 播放器，占用的 CPU 更少。MKV 文件会在此设备上重新封装，无需重新编码视频；服务器可能会转换 DTS 和 TrueHD 音频。关闭：MKV 文件直接播放，支持所有音频格式。";
 "Interrupted" = "已中断";
 "Restart Download" = "重新开始下载";
 "Selected playback quality is unavailable" = "所选播放画质不可用";
@@ -493,3 +454,21 @@
 "Redeem Code" = "兑换代码";
 "Delete All (%lld episodes)" = "全部删除（%lld 集）";
 "%@ on %@ is already in your account list." = "%2$@ 上的 %1$@ 已在账户列表中。";
+"Previous" = "上一个";
+"Next" = "下一个";
+"Back 10 seconds" = "后退 10 秒";
+"Forward 10 seconds" = "前进 10 秒";
+"Track %lld" = "轨道 %lld";
+"Commentary" = "评论音轨";
+"Forced" = "强制";
+"Dub" = "配音";
+"Unknown" = "未知";
+"Hot" = "过热";
+"Very Hot" = "严重过热";
+"Actor" = "演员";
+"GuestStar" = "客串明星";
+"Writer" = "编剧";
+"Producer" = "制片人";
+"Composer" = "作曲";
+"Creator" = "主创";
+"Shown in the account menu. Leave empty to use the server address." = "显示在账户菜单中。留空则使用服务器地址。";

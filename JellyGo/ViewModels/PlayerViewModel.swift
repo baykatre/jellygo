@@ -9,12 +9,10 @@ import Darwin.Mach
 
 private final class NowPlayingManager {
     static let shared = NowPlayingManager()
-    private var commandsRegistered = false
 
+    /// With every start: KSPlayer takes all targets away when one of its players goes.
     func setupRemoteCommands(vm: PlayerViewModel) {
-        guard !commandsRegistered else { return }
-        commandsRegistered = true
-
+        removeRemoteCommands()
         let center = MPRemoteCommandCenter.shared()
 
         center.playCommand.isEnabled = true
@@ -80,7 +78,10 @@ private final class NowPlayingManager {
 
     func clearNowPlaying() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        commandsRegistered = false
+        removeRemoteCommands()
+    }
+
+    private func removeRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.removeTarget(nil)
         center.pauseCommand.removeTarget(nil)
@@ -99,14 +100,38 @@ extension Notification.Name {
 // MARK: - ViewModel
 
 final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
-    private var engine: PlayerEngineBackend
+    /// Plays now. The screen shows another surface when this changes.
+    private var engine: PlayerEngineBackend { willSet { if newValue !== engine { objectWillChange.send() } } }
+#if canImport(KSPlayer)
+    private lazy var appleEngine = AppleEngine()
+    private lazy var ffmpegEngine = KSEngine()
+#endif
+    /// What the engine was last told to play, in case another one has to take over.
+    private var stream: (url: URL, options: [String: Any])?
 
     /// Values that change several times a second while playing. They live in their own
     /// object so a change redraws only the views that show them (progress bar, time label,
     /// stats panel) instead of the whole player screen; see `PlayerLiveState`.
     let live = PlayerLiveState()
 
-    @Published var isLoading = true
+    @Published var isLoading = true {
+        didSet {
+            guard !isLoading else { return }
+            heldPicture = nil
+#if canImport(KSPlayer)
+            // AirPlay may have come or gone meanwhile.
+            if oldValue { DispatchQueue.main.async { self.airPlayChanged() } }
+#endif
+        }
+    }
+    /// The last picture, kept on screen while the same item starts again in another quality.
+    @Published private(set) var heldPicture: UIView?
+    /// Set while Apple's own screen shows the film; see `PlayerEngine.apple`.
+    @Published private(set) var applePlayer: AVPlayer?
+    /// Something Apple's player could not open is playing in the app's screen. It stays there when the
+    /// quality or the sound changes: Apple's screen has a quality menu only for some films.
+    @Published private(set) var keepsOwnScreen = false
+    var usesAppleScreen: Bool { !keepsOwnScreen && appState?.playerEngine == .apple }
     @Published var isPlaying = false
     @Published var error: String?
     var position: Float { get { live.position } set { live.position = newValue } }
@@ -138,12 +163,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         engine.setBrightnessBoost(clamped)
     }
 
-    @Published var isPipActive = false
+    @Published var isPipActive = false { didSet { if isPipActive != oldValue { updatePipSubtitle() } } }
     @Published var isLocal = false
     /// When true, engine subtitle rendering is disabled at media load (JellyGo player manages its own).
     var disableEngineSubtitlesFlag = false
     /// Source shown in the HUD; external channels use their own stream URL.
-    @Published private(set) var statsSourceURL: String = "—"
     var statsBitrateMbps: Double { get { live.statsBitrateMbps } set { live.statsBitrateMbps = newValue } }
     var statsDecodedFrames: Int32 { get { live.statsDecodedFrames } set { live.statsDecodedFrames = newValue } }
     var statsDroppedFrames: Int32 { get { live.statsDroppedFrames } set { live.statsDroppedFrames = newValue } }
@@ -155,6 +179,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     @Published var statsAudioCodec: String = "\u{2014}"
     @Published var statsAudioLabel: String = ""
     @Published var statsContainer: String = "\u{2014}"
+    /// Where the stream comes from, also when it is repackaged on this device.
+    @Published private(set) var statsAddress = ""
     /// True only when the server re-encodes the video (not for a container-only remux).
     @Published var statsIsTranscoding: Bool = false
     /// How the stream reaches us; drives the playback badge in the stats HUD.
@@ -177,7 +203,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     @Published var statsEngineLabel: String = ""
     var statsCpuUsage: Double { get { live.statsCpuUsage } set { live.statsCpuUsage = newValue } }
     var statsFps: Double { get { live.statsFps } set { live.statsFps = newValue } }
-    var statsThermal: String { get { live.statsThermal } set { live.statsThermal = newValue } }
+    var statsThermal: ProcessInfo.ThermalState { get { live.statsThermal } set { live.statsThermal = newValue } }
     var bufferedPosition: Double { get { live.bufferedPosition } set { live.bufferedPosition = newValue } }
 
     @Published var videoSize: CGSize = .zero
@@ -188,7 +214,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     /// AVPlayer plays the original file, which also has audio it cannot play (DTS, TrueHD): the menu
     /// lists every track of the file, and picking one of those makes the server convert it.
     private var picksAudioInFile = false
-    @Published var currentSubtitleIndex: Int32 = -1
+    @Published var currentSubtitleIndex: Int32 = -1 { didSet { if isPipActive || isOnTelevision { updatePipSubtitle() } } }
     @Published var currentAudioIndex: Int32 = -1
 
     private(set) var item: JellyfinItem?
@@ -204,7 +230,25 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     private var transcodeOffsetMs: Int32 = 0
     private var nowPlayingArtwork: MPMediaItemArtwork?
     private var playSessionId: String?
-    private var liveStreamId: String?
+    /// The channel the server keeps open for us. Written down, because nobody closes it if the app is
+    /// quit while watching, and many providers allow only one.
+    private var liveStreamId: String? {
+        didSet {
+            guard liveStreamId != oldValue else { return }
+            UserDefaults.standard.set(liveStreamId.map { [$0, appState?.serverURL ?? ""] }, forKey: Self.openChannelKey)
+            UserDefaults.standard.set(Date(), forKey: Self.openChannelKey + ".seen")
+        }
+    }
+    private static let openChannelKey = "jellygo.openChannel"
+    /// Left open by the last run of the app: stream and server. Not if that was a while ago: the
+    /// server has noticed by then, and the stream may be someone else's.
+    private static var channelLeftOpen: [String]? = {
+        guard let seen = UserDefaults.standard.object(forKey: openChannelKey + ".seen") as? Date,
+              Date().timeIntervalSince(seen) < 300 else { return nil }
+        return UserDefaults.standard.stringArray(forKey: openChannelKey)
+    }()
+    /// Plays a channel now; another player that wants one stops it first.
+    private static weak var channelPlayer: PlayerViewModel?
     /// Changes with every start and stop: a start that sees another value was overtaken.
     private var currentStart = UUID()
     /// The server is still closing the channel watched before.
@@ -215,29 +259,56 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 #if canImport(KSPlayer)
     /// Repackages the MKV being played for AVPlayer on this device.
     private var localRemux: LocalRemux?
+    /// A server stream with subtitles added for Apple's screen.
+    private var subtitledStream: SubtitledStream?
     private var liveRemux: LiveRemux?
 #endif
     /// Items whose local remux failed; they go through the server.
     private var localRemuxFailed: Set<String> = []
+    /// A channel whose connection broke, which says nothing about its format: FFmpeg goes on with it,
+    /// and the next time it is opened AVPlayer gets it again.
+    private var brokenChannel: String?
+    /// The picture is on a television.
+    @Published private(set) var isOnTelevision = false
+    /// The film or channel comes as a stream that an AirPlay receiver can fetch from this device and play itself.
+    private var streamsForAirPlay = false
+    /// The server converts the picture of that stream, which this device plays as it is.
+    private var convertsForTelevision = false
+    /// The download being played.
+    private var localFile: URL?
+    private var airPlayObserver: AnyCancellable?
     private var foregroundObserver: AnyCancellable?
+    private var headphonesObserver: AnyCancellable?
 
     init() {
-        // Select engine based on user preference
-        let pref = PlayerEngine(rawValue: UserDefaults.standard.string(forKey: "jellygo.playerEngine") ?? "") ?? .ksplayer
-        switch pref {
-        case .vlc:
+        _ = Self.channelLeftOpen // before this run writes its own
+        if AppState.storedEngine == .vlc {
             engine = VLCEngine()
-            statsEngineLabel = "VLC"
-        case .ksplayer:
-            engine = KSEngine()
-            statsEngineLabel = "KSPlayer"
+        } else {
+            let ffmpeg = KSEngine()
+            engine = ffmpeg
+            ffmpegEngine = ffmpeg
         }
-        engine.delegate = self
+        connect(engine)
+        // AVPlayer pauses by itself when the headphones go; FFmpeg and VLC would go on through the speaker.
+        headphonesObserver = NotificationCenter.default
+            .publisher(for: AVAudioSession.routeChangeNotification)
+            .filter { $0.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in if let self, self.engine.isPlaying { self.togglePlayPause() } }
 #if canImport(KSPlayer)
+        airPlayObserver = NotificationCenter.default
+            .publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.airPlayChanged() }
         foregroundObserver = NotificationCenter.default
             .publisher(for: UIApplication.willEnterForegroundNotification)
-            .sink { [weak self] _ in self?.localRemux?.appCameBack(); self?.liveRemux?.appCameBack() }
+            .sink { [weak self] _ in self?.localRemux?.appCameBack(); self?.subtitledStream?.appCameBack(); self?.liveRemux?.appCameBack() }
 #endif
+    }
+
+    private func connect(_ engine: PlayerEngineBackend) {
+        engine.delegate = self
         engine.onPipStopped = { [weak self] in
             DispatchQueue.main.async {
                 self?.handlePipStopped()
@@ -249,12 +320,166 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 self.isPipActive = true
             }
         }
+#if canImport(KSPlayer)
+        (engine as? AppleEngine)?.onExternalPlayback = { [weak self] isActive in
+            guard let self else { return }
+            if self.isOnTelevision != isActive { self.isOnTelevision = isActive }
+            self.airPlayChanged()
+            // Drawn there, and by us again afterwards.
+            if self.streamsForAirPlay { self.updatePipSubtitle() }
+        }
+#endif
+    }
+
+    // MARK: - Choosing the engine
+
+    /// The setting changed. Only the player of the channels lives long enough to notice.
+    func engineSettingChanged() {
+        forceStop()
+        let wantsVLC = AppState.storedEngine == .vlc
+        if wantsVLC != (engine is VLCEngine) { use(wantsVLC ? VLCEngine() : ffmpegEngine) }
+    }
+
+    /// Plays with AVPlayer what it can open, and the rest with FFmpeg. VLC plays everything itself.
+    private func play(_ url: URL, from startMs: Int32, options: [String: Any]) {
+        var options = options
+#if canImport(KSPlayer)
+        if let hybrid = engine as? HybridEngine {
+            let range = options["videoRange"] as? String ?? item?.mediaStreams?.first(where: \.isVideo)?.videoRangeType ?? ""
+            let isRepackaged = options["isLiveRemux"] as? Bool == true || options["localRemux"] is LocalRemux
+            let opensInAVPlayer = isRepackaged || options["isLiveTV"] as? Bool != true
+                && options["avPlayerCannotPlay"] as? Bool != true
+                && AVPlayerCompatibility.mayOpen(url, container: options["container"] as? String)
+                // FFmpeg does not find its place in a server's stream.
+                && (!hybrid.alwaysUsesFFmpeg || options["isTranscoding"] as? Bool == true || hybrid.needsAVPlayer(videoRange: range))
+            options["usesAppleScreen"] = usesAppleScreen
+            use(opensInAVPlayer ? appleEngine : ffmpegEngine)
+        }
+#endif
+        statsAddress = LiveTvURLMasker.shortAddress(options["source"] as? URL ?? url)
+        stream = (url, options)
+        engine.play(url: url, startTimeMs: startMs, options: options)
+        // Opening another stream closes the window without a word.
+        if isPipActive, !engine.isPipActive, !usesAppleScreen { isPipActive = false }
+    }
+
+    // MARK: - AirPlay
+
+    private static var isAirPlayRoute: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+    }
+
+    private static var televisionError: String {
+        String(localized: "The TV couldn't play this. It must be on the same network as this device.", bundle: AppState.currentBundle)
+    }
+
+    /// The name of the television.
+    var televisionName: String? {
+        AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }?.portName
+    }
+
+    /// VLC has no way to a television.
+    var canUseAirPlay: Bool {
+#if canImport(KSPlayer)
+        engine is HybridEngine && item != nil
+#else
+        false
+#endif
+    }
+
+#if canImport(KSPlayer)
+    /// An AirPlay receiver fetches the film itself, as HLS, and FFmpeg's picture does not get there at all.
+    /// So the film opens anew in AVPlayer, from an address of this device in the local network: repackaged
+    /// here (`LocalRemux`), or as the server converts it (`SubtitledStream`). Channels do the same with
+    /// `LiveRemux`; one it cannot repackage stays with FFmpeg. Back on this device AVPlayer goes on with
+    /// the same stream, unless the server converts the picture only for the television.
+    private func airPlayChanged() {
+        // AVPlayer alone gets along with a speaker.
+        let comes = !streamsForAirPlay && (isOnTelevision || !isLoading && engine === ffmpegEngine && Self.isAirPlayRoute)
+        let goes = convertsForTelevision && !isLoading && !isOnTelevision && !Self.isAirPlayRoute
+        guard canUseAirPlay, error == nil, let item, comes || goes else { return }
+        let position = placeToGoOn, wasPlaying = engine.isPlaying || isLoading
+#if DEBUG
+        routeLog("airplay \(comes ? "begins" : "ended") at \(position / 1000)s")
+#endif
+        streamsForAirPlay = comes
+        convertsForTelevision = false
+        positionTimer?.cancel()
+        isLoading = true
+        isPlaying = false
+        // Now: what a television cannot open would be reported as a failure.
+        engine.stop()
+        closeLocalRemux()
+        Task {
+            // A channel: closes the connection first, many providers allow only one.
+            if item.isChannel { await changeQuality(to: selectedQuality); return }
+            if let localFile, let appState {
+                LocalPlaybackStore.savePosition(Double(position) / 1000, for: item.id)
+                await loadLocal(url: localFile, item: item, appState: appState)
+            } else {
+                await startPlayback(jellyfinStartTicks: Int64(position) * 10_000, seekMs: position)
+            }
+            if !wasPlaying, self.item?.id == item.id, engine.isPlaying { togglePlayPause() }
+        }
+    }
+#endif
+
+    private func use(_ next: PlayerEngineBackend) {
+        guard next !== engine else { return }
+        engine.stop()
+        engine.delegate = nil
+        engine.onPipStarted = nil
+        engine.onPipStopped = nil
+        connect(next)
+        engine = next
+    }
+
+    /// Goes on in another way from the same place. False if there is none left.
+    private func recover(from error: String) -> Bool {
+        leaveLocalRemux(because: error) || playWithFFmpeg(because: error)
+    }
+
+    private var placeToGoOn: Int32 { resumeMs > 0 && !reachedResumePoint ? resumeMs : engine.currentTimeMs }
+
+    /// AVPlayer could not play a stream that FFmpeg opens as well.
+    private func playWithFFmpeg(because reason: String) -> Bool {
+#if canImport(KSPlayer)
+        guard engine === appleEngine, let stream, let item else { return false }
+#if DEBUG
+        routeLog("AVPlayer given up: \(reason)")
+#endif
+        let position = placeToGoOn
+        resumeMs = position
+        didSeekToResume = false
+        reachedResumePoint = false
+        if position > 0 { isLoading = true }
+        var options = stream.options
+        options["fellBackFromAVPlayer"] = true
+        options["useStartTime"] = position > 0 && options["isTranscoding"] as? Bool != true
+        Task {
+            // Not from inside the engine's own callback.
+            guard self.item?.id == item.id, self.stream?.url == stream.url else { return }
+            use(ffmpegEngine)
+            engine.play(url: stream.url, startTimeMs: position, options: options)
+            if playbackSpeed != 1 { engine.setRate(playbackSpeed) }
+        }
+        return true
+#else
+        return false
+#endif
     }
 
     // MARK: - PlayerEngineDelegate
 
     func engineStateChanged(isPlaying: Bool, isBuffering: Bool, error: String?) {
-        if let error, leaveLocalRemux(because: error) { return }
+        // FFmpeg could only go on here, with the sound on the television.
+        if error != nil, streamsForAirPlay, isOnTelevision {
+            self.error = Self.televisionError
+            isLoading = false
+            self.isPlaying = false
+            return
+        }
+        if let error, recover(from: error) { return }
         self.isPlaying = isPlaying
         if let error { self.error = error }
 
@@ -397,7 +622,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         if statsDecodedFrames != stats.decodedFrames { statsDecodedFrames = stats.decodedFrames }
         if statsDisplayedPictures != stats.displayedPictures { statsDisplayedPictures = stats.displayedPictures }
         if statsLostAudioBuffers != stats.lostAudioBuffers { statsLostAudioBuffers = stats.lostAudioBuffers }
-        if abs(statsFps - stats.fps) > 0.5 { statsFps = stats.fps }
+        if statsFps != stats.fps.rounded() { statsFps = stats.fps.rounded() }
         // Buffer position: playableTime is absolute (seconds into video the buffer reaches)
         if stats.bufferedSeconds > 0, totalSeconds > 0 {
             let bufPos = min(1, stats.bufferedSeconds / totalSeconds)
@@ -411,6 +636,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 #endif
         if statsRoute != route { statsRoute = route }
         if statsEngineLabel != route.label { statsEngineLabel = route.label }
+        let player = engine.applePlayer
+        if applePlayer !== player { applePlayer = player }
     }
 
     // MARK: - Video Surface
@@ -419,7 +646,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     var needsViewBrightnessBoost: Bool { !engine.handlesBrightnessBoost }
 
     @MainActor func makeVideoSurface() -> AnyView {
-        engine.makeVideoSurface()
+        AnyView(engine.makeVideoSurface().id(ObjectIdentifier(engine)))
     }
 
     /// Frame for the ambient light behind the video (nil when nothing new / unsupported).
@@ -429,6 +656,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     // MARK: - Picture-in-Picture
 
     var isPipSupported: Bool { engine.isPipSupported }
+
+    func applePipChanged(_ isActive: Bool) {
+        engine.isApplePipActive = isActive
+        isPipActive = isActive
+    }
 
     func togglePip() {
         if engine.isPipActive {
@@ -455,6 +687,18 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         engine.disableEngineSubtitles()
     }
 
+    /// The app's screen draws the subtitles itself, but iOS takes only the video into the picture in
+    /// picture window. While that is open AVPlayer draws them, from the stream.
+    private func updatePipSubtitle() {
+#if canImport(KSPlayer)
+        guard !usesAppleScreen else { return }
+        localRemux?.delaySubtitles(-subtitleDelaySecs)
+        subtitledStream?.delaySubtitles(-subtitleDelaySecs)
+        let shows = (isPipActive || isOnTelevision) && currentSubtitleIndex >= 0 && (localRemux == nil || remuxKnowsSubtitles)
+        engine.showPipSubtitle(shows ? currentSubtitleIndex : nil)
+#endif
+    }
+
     /// Add CATextLayer subtitle overlay to the video layer for PiP rendering.
     func addPipSubtitleLayer() {
         engine.addPipSubtitleLayer()
@@ -474,20 +718,36 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     // MARK: - Load Local
 
     func loadLocal(url: URL, item: JellyfinItem, appState: AppState) async {
+        let start = UUID()
+        currentStart = start
         closeLocalRemux()
+        if self.item?.id != item.id {
+            position = 0
+            resumeMs = 0
+        }
+        localFile = url
         self.item = item
+        keepsOwnScreen = false
         self.appState = appState
         DispatchQueue.main.async {
             self.isLoading = true
             self.error = nil
             self.isLocal = true
             self.live.durationMs = 0
-            self.statsSourceURL = "—"
             self.statsPlayMethod = .local
             self.statsIsTranscoding = false
         }
 
-        engine.play(url: url, startTimeMs: 0, options: [
+#if canImport(KSPlayer)
+        streamsForAirPlay = canUseAirPlay && (isOnTelevision || Self.isAirPlayRoute)
+        convertsForTelevision = false
+        if streamsForAirPlay {
+            await playDownloadForAirPlay(url, item: item, appState: appState)
+            return
+        }
+#endif
+
+        play(url, from: 0, options: [
             "appState": appState,
             "disableSubs": disableEngineSubtitlesFlag,
             "useStartTime": false
@@ -498,6 +758,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 serverURL: appState.serverURL, itemId: item.id, token: appState.token)
         }
 
+        guard currentStart == start else { return }
         // Add external subtitle files (.srt) saved next to the video
         if !disableEngineSubtitlesFlag {
             let downloadsDir = DownloadManager.downloadsDirectory
@@ -511,6 +772,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         }
 
         await waitForPlaying()
+        guard currentStart == start else { return }
         if playbackSpeed != 1.0 { engine.setRate(playbackSpeed) }
 
         // If runTimeTicks is missing (old downloads), read duration from the media file
@@ -556,6 +818,68 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         setupNowPlaying()
     }
 
+#if canImport(KSPlayer)
+    /// A television cannot read a file on this device: it gets it as HLS, or what the server has of the film.
+    private func playDownloadForAirPlay(_ file: URL, item: JellyfinItem, appState: AppState) async {
+        let start = currentStart
+        let seekMs = Int32(LocalPlaybackStore.position(for: item.id) * 1000)
+        let details = DownloadManager.loadItemDetails(itemId: item.id) ?? item
+        let source = details.mediaSources?.first
+        let streams = (source?.mediaStreams ?? details.mediaStreams ?? []).sorted { $0.index < $1.index }
+        // Only a download in original quality has all the tracks and colours the server tells of.
+        let isOriginal = DownloadManager.shared.downloads.first { $0.id == item.id }?.quality == VideoQuality.direct.rawValue
+        let audio = streams.filter { $0.isAudio && $0.isExternal != true }
+        let wanted = audio.first { $0.isDefault == true } ?? audio.first
+        let playable = wanted.flatMap { AVPlayerCompatibility.audioToPlay(instead: $0, of: audio, wasChosen: false) }
+        let track = isOriginal ? playable.flatMap { playable in audio.firstIndex { $0.index == playable.index } } ?? 0 : 0
+        let subtitles = source.map { appleSubtitles(source: $0, item: item, appState: appState, readsFile: false, downloaded: true) } ?? []
+        engine.stop()
+        let opened = await LocalRemux.open(LocalRemux.Source(
+            url: file, audioTrack: track, startSeconds: Double(seekMs) / 1000,
+            videoRange: isOriginal ? streams.first(where: \.isVideo)?.videoRangeType ?? "" : "",
+            subtitles: subtitles, forAirPlay: true))
+        guard currentStart == start else { opened?.stop(); return }
+        guard let opened else {
+            if NetworkMonitor.shared.isConnected {
+                await startPlayback(jellyfinStartTicks: Int64(seekMs) * 10_000, seekMs: seekMs)
+            } else {
+                error = String(localized: "No playable source found", bundle: AppState.currentBundle)
+                isLoading = false
+            }
+            return
+        }
+        localRemux = opened
+        remuxKnowsSubtitles = true
+        opened.onFailure { [weak self] in
+            Task { @MainActor in _ = self?.leaveLocalRemux(because: "download unreadable") }
+        }
+        didSeekToResume = false
+        reachedResumePoint = false
+        resumeMs = seekMs > 2000 ? Int32(opened.start(for: Double(seekMs) / 1000) * 1000) : 0
+        presetPosition(ms: resumeMs)
+        play(opened.masterURL, from: resumeMs, options: [
+            "appState": appState,
+            "disableSubs": disableEngineSubtitlesFlag,
+            "useStartTime": resumeMs > 0,
+            "source": file,
+            "localRemux": opened,
+        ])
+        await waitForPlaying()
+        guard currentStart == start else { return }
+        if !engine.isPlaying, error == nil {
+            error = Self.televisionError
+            isLoading = false
+            return
+        }
+        if playbackSpeed != 1 { engine.setRate(playbackSpeed) }
+        if resumeMs <= 0 { isLoading = false }
+        isPlaying = engine.isPlaying
+        startPositionTimer()
+        startMetricsTimer()
+        setupNowPlaying()
+    }
+#endif
+
     // MARK: - Load Streaming
 
     func load(item: JellyfinItem, appState: AppState, qualityOverride: VideoQuality? = nil) async {
@@ -566,11 +890,17 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 #endif
         self.item = item
         self.appState = appState
+        keepsOwnScreen = false
+        localFile = nil
+        position = 0
+        appleSubtitleDelay = 0
         let quality = qualityOverride ?? appState.defaultVideoQuality
         selectedQuality = VideoQuality.choices(for: item).contains(quality) ? quality : .auto
         selectedAudioStreamIndex = nil
         usesServerAudioTracks = false
         channelDeadline = nil
+        if let brokenChannel { localRemuxFailed.remove(brokenChannel) }
+        brokenChannel = nil
         serverAudioStreams = (item.mediaStreams ?? item.mediaSources?.first?.mediaStreams ?? []).filter(\.isAudio)
         mediaSourceId = item.mediaSources?.first?.id
         await MainActor.run {
@@ -579,8 +909,6 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             self.isLocal = false
             self.live.durationMs = 0
             self.statsReadBytes = 0
-            self.statsSourceURL = ExternalLiveTvID.isExternal(item.id)
-                ? "—" : JellyfinMediaRequestBuilder.masked(appState.serverURL)
         }
 
         guard !item.isSeries && !item.isSeason else {
@@ -613,6 +941,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 #if canImport(KSPlayer)
         localRemux?.stop()
         localRemux = nil
+        subtitledStream?.stop()
+        subtitledStream = nil
         liveRemux?.stop()
         liveRemux = nil
 #endif
@@ -622,12 +952,14 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     /// False if nothing was being repackaged here.
     private func leaveLocalRemux(because reason: String) -> Bool {
 #if canImport(KSPlayer)
-        guard localRemux != nil || liveRemux != nil, let item else { return false }
+        // Opened for AirPlay it would come back the same way.
+        guard localRemux != nil || subtitledStream != nil && !streamsForAirPlay || liveRemux != nil, let item else { return false }
 #if DEBUG
         routeLog("local remux given up: \(reason)")
 #endif
-        localRemuxFailed.insert(item.id)
-        let position = resumeMs > 0 && !reachedResumePoint ? resumeMs : engine.currentTimeMs
+        // FFmpeg's picture does not reach the television: the channel is opened the same way again.
+        if !(item.isChannel && streamsForAirPlay && (isOnTelevision || Self.isAirPlayRoute)) { localRemuxFailed.insert(item.id) }
+        let position = placeToGoOn
         positionTimer?.cancel()
         closeLocalRemux()
         isLoading = true
@@ -651,9 +983,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     private func openLiveRemux(_ source: LiveRemux.Source, item: JellyfinItem,
                                deadline: Date = Date().addingTimeInterval(12)) async -> URL? {
         // "Direct" plays the stream untouched, as it does with files.
-        guard engine.usesLocalRemux, !selectedQuality.forceDirectPlay, !localRemuxFailed.contains(item.id),
-              !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay })
-        else { return nil }
+        guard engine.usesLocalRemux && !selectedQuality.forceDirectPlay || streamsForAirPlay,
+              !localRemuxFailed.contains(item.id) else { return nil }
+        var source = source
+        source.forAirPlay = streamsForAirPlay
+        if streamsForAirPlay { source.showsLive = true }
         // Gives back the connection of the channel before: many providers allow only one.
         engine.stop()
         let remux = LiveRemux(source: source)
@@ -661,6 +995,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         remux.onFailure { [weak self, weak remux] in
             Task { @MainActor in
                 guard let self, let remux, self.liveRemux === remux else { return }
+                self.brokenChannel = self.localRemuxFailed.contains(item.id) ? nil : item.id
                 _ = self.leaveLocalRemux(because: "channel unreadable")
             }
         }
@@ -678,15 +1013,114 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         return nil
     }
 
-    /// Opens the original MKV for repackaging on this device. Nil if it has to go through the
+    /// The file has the subtitle tracks the server told us of, so they can be found by their place.
+    private var remuxKnowsSubtitles = false
+
+    /// The text subtitles of a film for Apple's menu, or for picture in picture from the app's screen: there
+    /// they go by their stream index and none is on. `readsFile`: those inside the film come from
+    /// the data being played, not from the server.
+    private func appleSubtitles(source: JellyfinMediaSource, item: JellyfinItem, appState: AppState,
+                                readsFile: Bool, downloaded: Bool = false) -> [HLSSubtitle] {
+        // "{item}_{language}_{index}.srt"
+        let files = downloaded ? (try? FileManager.default.contentsOfDirectory(at: DownloadManager.downloadsDirectory, includingPropertiesForKeys: nil)) ?? [] : []
+        func file(_ stream: JellyfinMediaStream) -> URL? {
+            files.first { $0.lastPathComponent.hasPrefix("\(item.id)_") && $0.lastPathComponent.hasSuffix("_\(stream.index).srt") }
+        }
+        let streams = (source.mediaStreams ?? []).filter { $0.isSubtitle && (!downloaded || file($0) != nil) }.sorted { $0.index < $1.index }
+        let inFile = streams.filter { $0.isExternal != true }
+        let chosen = appState.preferredSubtitles(in: streams).first { !$0.isImageSubtitle }
+        var names: [String: Int] = [:]
+        return streams.filter { !$0.isImageSubtitle }.map { stream in
+            let label = usesAppleScreen ? stream.languageName ?? String(localized: "Subtitles", bundle: AppState.currentBundle) : "\(stream.index)"
+            names[label, default: 0] += 1
+            let language = usesAppleScreen ? stream.language.map { Locale.LanguageCode($0) } : nil
+            let track = readsFile ? inFile.firstIndex { $0.index == stream.index } : nil
+            return HLSSubtitle(
+                name: names[label]! > 1 ? "\(label) \(names[label]!)" : label,
+                language: language.flatMap { $0.identifier == "und" ? nil : $0.identifier(.alpha2) ?? $0.identifier },
+                isHearingImpaired: stream.isSDH, isChosen: usesAppleScreen && stream.index == chosen?.index, fileTrack: track,
+                requests: track != nil ? [] : downloaded ? file(stream).map { [URLRequest(url: $0)] } ?? [] : ["srt", "vtt", "ass"].compactMap { format in
+                    guard let url = DownloadManager.subtitleURL(
+                        serverURL: appState.serverURL, itemId: item.id, mediaSourceId: source.id,
+                        streamIndex: stream.index, token: appState.token, format: format) else { return nil }
+                    var request = URLRequest(url: JellyfinMediaRequestBuilder.strippingTokens(url))
+                    request.timeoutInterval = 600
+                    request.setValue(JellyfinMediaRequestBuilder.authorizationHeaderValue(token: appState.token),
+                                     forHTTPHeaderField: "Authorization")
+                    return request
+                })
+        }
+    }
+
+    /// Sound track, quality and subtitle delay for Apple's menu; see `AppleMenu`.
+    private func appleMenu(_ streams: [JellyfinMediaStream], playing: Int?, item: JellyfinItem, hasSubtitles: Bool) -> AppleMenu? {
+        guard let playing = streams.first(where: { $0.index == playing }) else { return nil }
+        let bundle = AppState.currentBundle
+        func language(_ stream: JellyfinMediaStream) -> String? {
+            stream.language.map { Locale.LanguageCode($0) }.flatMap { $0.identifier == "und" ? nil : $0.identifier(.alpha2) ?? $0.identifier }
+        }
+        var selectors: [AppleMenu.Selector] = []
+        if streams.count > 1 {
+            var names: [String: Int] = [:]
+            selectors.append(AppleMenu.Selector(
+                key: "audio", title: String(localized: "Audio", bundle: bundle),
+                choices: streams.map { stream in
+                    let label = stream.languageName ?? String(localized: "Audio", bundle: bundle)
+                    names[label, default: 0] += 1
+                    return AppleMenu.Choice(id: "\(stream.index)", name: names[label]! > 1 ? "\(label) \(names[label]!)" : label,
+                                            language: language(stream))
+                }, current: "\(playing.index)"))
+        }
+        // "Direct" is FFmpeg's, which has no place in Apple's screen.
+        let qualities = VideoQuality.choices(for: item).filter { !$0.forceDirectPlay }
+        selectors.append(AppleMenu.Selector(
+            key: "quality", title: String(localized: "Quality", bundle: bundle),
+            choices: qualities.map { AppleMenu.Choice(id: $0.rawValue, name: $0.displayName) },
+            current: (qualities.contains(selectedQuality) ? selectedQuality : .auto).rawValue))
+        if hasSubtitles {
+            let locale = locale(appState)
+            selectors.append(AppleMenu.Selector(
+                key: "delay", title: String(localized: "Subtitle Delay", bundle: bundle),
+                choices: AppleMenu.delays.map { delay in
+                    let time = Measurement(value: abs(delay), unit: UnitDuration.seconds)
+                        .formatted(.measurement(width: .abbreviated, usage: .asProvided).locale(locale))
+                    return AppleMenu.Choice(id: "\(Int(delay * 1000))", name: delay == 0 ? String(localized: "Off", bundle: bundle)
+                        : delay < 0 ? String(localized: "\(time) earlier", bundle: bundle) : String(localized: "\(time) later", bundle: bundle))
+                }, current: "\(Int(appleSubtitleDelay * 1000))"))
+        }
+        let locales = ["en"] + ([locale(appState)] + Locale.preferredLanguages.map { Locale(identifier: $0) })
+            .compactMap { $0.language.languageCode?.identifier }
+        return AppleMenu(selectors: selectors, language: language(playing), locales: locales)
+    }
+
+    private func locale(_ appState: AppState?) -> Locale { appState?.currentLocale ?? .current }
+
+    private func pickedInApple(_ itemId: String) -> @MainActor (AppleMenu.Pick) -> Void {
+        { [weak self] pick in
+            guard let self, self.item?.id == itemId, !self.isLoading else { return }
+            switch pick {
+            case .audio(let index): if self.selectedAudioStreamIndex != index { self.setAudio(index: Int32(index)) }
+            case .quality(let name):
+                guard let quality = VideoQuality(rawValue: name), quality != self.selectedQuality else { return }
+                Task { await self.changeQuality(to: quality) }
+            case .delay(let seconds):
+                self.appleSubtitleDelay = seconds
+                self.localRemux?.delaySubtitles(seconds)
+                self.subtitledStream?.delaySubtitles(seconds)
+            }
+        }
+    }
+
+    /// Opens the original file for repackaging on this device. Nil if it has to go through the
     /// server: another container, audio AVPlayer cannot decode, AirPlay, an unusable file.
     private func openLocalRemux(source: JellyfinMediaSource, item: JellyfinItem, appState: AppState,
                                 video: JellyfinMediaStream?, audio: JellyfinMediaStream?, audioWasChosen: Bool,
                                 seekMs: Int32) async -> (remux: LocalRemux, audio: JellyfinMediaStream)? {
         let containers = (source.container ?? "").lowercased().split(separator: ",")
-        guard engine.usesLocalRemux, !localRemuxFailed.contains(item.id),
-              containers.contains("mkv") || containers.contains("webm"),
-              !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay }),
+        guard engine.usesLocalRemux || streamsForAirPlay, !localRemuxFailed.contains(item.id), AVPlayerCompatibility.canPlayRepackaged(video),
+              containers.contains("mkv") || containers.contains("webm") || AVPlayerCompatibility.opens(container: source.container),
+              // Few televisions decode AV1; the server converts it.
+              !streamsForAirPlay || DeviceDecodeCapabilities.normalized(video?.codec ?? "") != "av1",
               let audio, let url = JellyfinAPI.shared.streamURL(
                 serverURL: appState.serverURL, itemId: item.id, mediaSourceId: source.id, token: appState.token)
         else { return nil }
@@ -699,9 +1133,20 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 isPlayable: { copied.contains($0.codec?.lowercased() ?? "") }),
               let ordinal = inFile.firstIndex(where: { $0.index == track.index }) else { return nil }
 
+        let subtitles = appleSubtitles(source: source, item: item, appState: appState, readsFile: true)
         guard let remux = await LocalRemux.open(LocalRemux.Source(
             url: url, audioTrack: ordinal, startSeconds: Double(seekMs) / 1000,
-            videoRange: video?.videoRangeType ?? video?.videoRange ?? "")) else { return nil }
+            videoRange: video?.videoRangeType ?? video?.videoRange ?? "",
+            subtitles: subtitles,
+            menu: usesAppleScreen ? appleMenu(inFile, playing: track.index, item: item, hasSubtitles: !subtitles.isEmpty) : nil,
+            forAirPlay: streamsForAirPlay))
+        else { return nil }
+        let inFileSubtitles = (source.mediaStreams ?? []).filter { $0.isSubtitle && $0.isExternal != true }.sorted { $0.index < $1.index }
+        remuxKnowsSubtitles = remux.subtitleTracks == inFileSubtitles.map(\.isImageSubtitle)
+        if usesAppleScreen, !remuxKnowsSubtitles {
+            remux.stop()
+            return nil
+        }
         remux.onFailure { [weak self] in
             Task { @MainActor in _ = self?.leaveLocalRemux(because: "source unreadable") }
         }
@@ -717,6 +1162,27 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         picksAudioInFile = false
         let start = UUID()
         currentStart = start
+        if let replaced = liveStreamId {
+            // Nobody stopped the channel before, for example because it was in Picture in Picture.
+            liveStreamId = nil
+            closingChannel = Task {
+                await JellyfinAPI.shared.closeLiveStream(
+                    serverURL: appState.serverURL, liveStreamId: replaced, token: appState.token)
+            }
+        }
+        if item.isChannel {
+            if let other = Self.channelPlayer, other !== self {
+                other.forceStop()
+                await other.closingChannel?.value
+                guard currentStart == start else { return }
+            }
+            Self.channelPlayer = self
+        }
+
+#if canImport(KSPlayer)
+        streamsForAirPlay = canUseAirPlay && (isOnTelevision || Self.isAirPlayRoute)
+        convertsForTelevision = false
+#endif
 
         // External playlist channel: no PlaybackInfo, no Jellyfin session at all.
         if ExternalLiveTvID.isExternal(item.id) {
@@ -726,6 +1192,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
         didSeekToResume = false
         reachedResumePoint = false
+        resumeMs = wantedMs
         transcodeOffsetMs = 0
         pendingCopyCheck = nil
 
@@ -741,7 +1208,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
         // Direct mode: skip PlaybackInfo, stream the file as-is
         // Live TV always uses PlaybackInfo (needs AutoOpenLiveStream)
-        if selectedQuality.resolved.forceDirectPlay && !pureDolbyVision && !isLiveTV {
+        if selectedQuality.resolved.forceDirectPlay && !pureDolbyVision && !isLiveTV && !streamsForAirPlay {
             usesServerAudioTracks = false
             guard let directURL = JellyfinAPI.shared.streamURL(
                 serverURL: appState.serverURL,
@@ -777,7 +1244,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 resumeMs = 0
             }
 
-            engine.play(url: directURL, startTimeMs: seekMs, options: [
+            play(directURL, from: seekMs, options: [
                 "appState": appState,
                 "disableSubs": disableEngineSubtitlesFlag,
                 "useStartTime": seekMs > 0,
@@ -792,6 +1259,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                     serverURL: appState.serverURL, itemId: item.id, token: appState.token)
             }
             await waitForPlaying()
+            guard currentStart == start else { return }
             if playbackSpeed != 1.0 { engine.setRate(playbackSpeed) }
             if disableEngineSubtitlesFlag { engine.setSubtitleTrack(-1) }
             DispatchQueue.main.async {
@@ -807,6 +1275,15 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         if isLiveTV {
             // Providers often allow one connection: the channel before has to give it back first.
             await closingChannel?.value
+            if let left = Self.channelLeftOpen {
+                Self.channelLeftOpen = nil
+                if left.last == appState.serverURL, let id = left.first {
+#if DEBUG
+                    routeLog("closing the channel the last run left open")
+#endif
+                    await JellyfinAPI.shared.closeLiveStream(serverURL: appState.serverURL, liveStreamId: id, token: appState.token)
+                }
+            }
             guard currentStart == start else { return }
             if channelDeadline == nil { channelDeadline = Date().addingTimeInterval(25) }
         }
@@ -825,12 +1302,12 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 mediaSourceId: audioIdx == nil ? nil : self.mediaSourceId,
                 forceTranscode: doviNeedsTranscode,
                 isLiveTV: isLiveTV,
-                videoCodecs: JellyfinMediaRequestBuilder.transcodingVideoCodecs(allowAV1: engine.allowsAV1Transcode),
-                directPlayProfiles: isLiveTV ? JellyfinMediaRequestBuilder.liveTVDirectPlayProfiles : engine.directPlayProfiles,
-                codecProfiles: isLiveTV ? [] : engine.codecProfiles
+                videoCodecs: JellyfinMediaRequestBuilder.transcodingVideoCodecs(allowAV1: engine.allowsAV1Transcode && !streamsForAirPlay),
+                directPlayProfiles: isLiveTV ? JellyfinMediaRequestBuilder.liveTVDirectPlayProfiles : streamsForAirPlay ? [] : engine.directPlayProfiles,
+                codecProfiles: isLiveTV ? [] : streamsForAirPlay ? JellyfinMediaRequestBuilder.eightBitH264CodecProfiles : engine.codecProfiles
             )
-            if isLiveTV, currentStart != start {
-                // Another channel was picked meanwhile, and nobody else knows this stream.
+            guard currentStart == start else {
+                // Closed or replaced meanwhile, and nobody else knows this channel's stream.
                 if let opened = info.mediaSources.first?.liveStreamId {
                     await JellyfinAPI.shared.closeLiveStream(
                         serverURL: appState.serverURL, liveStreamId: opened, token: appState.token)
@@ -948,8 +1425,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 }
                 return
             }
-            guard !isLiveTV || currentStart == start else { return }
 
+            var sourceURL = url
             let streams = source.mediaStreams ?? []
             let videoStream = streams.first(where: { $0.isVideo })
             let sourceAudio = streams.filter(\.isAudio)
@@ -1007,20 +1484,53 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 transcodingURL: playedServerURL, reasons: reasons, sourceExceedsBitrateCap: exceedsCap)
                 ? (videoStream?.codec ?? "", videoStream?.width ?? 0) : nil
 #if canImport(KSPlayer)
-            // The server would only change the container: do that here, from the original file.
-            if method == .remux, !isManual, !isLiveTV,
+            // AVPlayer needs another container: change it here, from the original file. If that fails, the server
+            // does it. An MP4 AVPlayer opens as it is
+            // needs it too for Apple's screen: quality, subtitle delay and external subtitles are part of the
+            // stream. So are the subtitles for picture in picture.
+            let opensAsItIs = AVPlayerCompatibility.opens(container: source.container)
+                && !AVPlayerCompatibility.cannotPlay(video: videoStream, audio: audioStream)
+            let hasTextSubtitles = (source.mediaStreams ?? []).contains { $0.isSubtitle && !$0.isImageSubtitle }
+            if method == .remux || method == .directPlay && (!opensAsItIs || usesAppleScreen || hasTextSubtitles), !isManual, !isLiveTV,
                let opened = await openLocalRemux(source: source, item: item, appState: appState, video: videoStream,
                                                  audio: audioStream, audioWasChosen: audioIdx != nil, seekMs: seekMs) {
-                guard self.item?.id == item.id else { opened.remux.stop(); return }
+                guard currentStart == start else { opened.remux.stop(); return }
                 localRemux = opened.remux
+                sourceURL = JellyfinAPI.shared.streamURL(
+                    serverURL: appState.serverURL, itemId: item.id, mediaSourceId: source.id, token: appState.token) ?? url
                 url = opened.remux.masterURL
                 if seekMs > 0 { seekMs = Int32(opened.remux.start(for: Double(seekMs) / 1000) * 1000) }
                 method = .deviceRemux
+                usesServerAudioTracks = true
                 pendingCopyCheck = nil
                 reasons = []
                 audioStream = opened.audio
                 selectedAudioStreamIndex = opened.audio.index
                 currentAudioIndex = Int32(opened.audio.index)
+            }
+#endif
+#if canImport(KSPlayer)
+            guard currentStart == start else { return }
+            let appleSubtitles = engine is HybridEngine && !isLiveTV
+                ? appleSubtitles(source: source, item: item, appState: appState, readsFile: localRemux != nil) : []
+            let appleMenu = usesAppleScreen && !isLiveTV
+                ? appleMenu(sourceAudio, playing: audioStream?.index, item: item, hasSubtitles: !appleSubtitles.isEmpty) : nil
+            if isTranscoding, localRemux == nil, streamsForAirPlay || !localRemuxFailed.contains(item.id) && !Self.isAirPlayRoute,
+               let stream = SubtitledStream(
+                master: url, subtitles: appleSubtitles, menu: appleMenu,
+                duration: Double(item.runTimeTicks ?? 0) / 10_000_000,
+                startSeconds: Double(seekMs) / 1000, forAirPlay: streamsForAirPlay) {
+                convertsForTelevision = streamsForAirPlay && !exceedsCap
+                    && (!AVPlayerCompatibility.canPlayRepackaged(videoStream)
+                        || DeviceDecodeCapabilities.normalized(videoStream?.codec ?? "") == "av1")
+                subtitledStream = stream
+                url = stream.masterURL
+            }
+            // The server's own address carries the token.
+            if streamsForAirPlay, isTranscoding, !isLiveTV, localRemux == nil, subtitledStream == nil {
+                self.error = Self.televisionError
+                isLoading = false
+                return
             }
 #endif
             // The same for an MP4 the server lets us play as it is.
@@ -1102,7 +1612,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             var isLiveRemux = false
 #if canImport(KSPlayer)
             if isLiveTV, !isTranscoding {
-                let opened = await openLiveRemux(LiveRemux.Source(url: url), item: item)
+                let opened = await openLiveRemux(LiveRemux.Source(url: url, showsLive: usesAppleScreen), item: item)
                 guard currentStart == start else { return }
                 if let opened {
                     url = opened
@@ -1112,21 +1622,28 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             }
 #endif
 
-            engine.play(url: url, startTimeMs: isLiveTV ? 0 : seekMs, options: [
+            var options: [String: Any] = [
                 "appState": appState,
                 "disableSubs": disableEngineSubtitlesFlag,
                 "useStartTime": !isLiveTV && useStartTime,
                 "isTranscoding": isTranscoding,
-                "localRemux": localRemux as Any,
                 "isLiveTV": isLiveTV,
                 "isLiveRemux": isLiveRemux,
+                "source": sourceURL,
                 // Lets the engine skip AVPlayer for containers it cannot open (MKV...).
                 "container": isTranscoding ? "" : (source.container ?? ""),
                 // ...and for files AVPlayer rejects anyway (hev1 HEVC, DTS audio...).
                 "avPlayerCannotPlay": !isTranscoding && AVPlayerCompatibility.cannotPlay(video: videoStream, audio: audioStream)
-            ])
+            ]
+#if canImport(KSPlayer)
+            options["videoRange"] = videoStream?.videoRangeType ?? ""
+            if let localRemux { options["localRemux"] = localRemux }
+            if usesAppleScreen, !isLiveTV, localRemux != nil || subtitledStream != nil { options["onApplePick"] = pickedInApple(item.id) }
+#endif
+            play(url, from: isLiveTV ? 0 : seekMs, options: options)
         } catch {
             print("[LIVETV] PlaybackInfo error: \(error)")
+            guard currentStart == start else { return }
             DispatchQueue.main.async { self.error = error.localizedDescription; self.isLoading = false }
             return
         }
@@ -1150,10 +1667,10 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
         if disableEngineSubtitlesFlag { engine.setSubtitleTrack(-1) }
         await waitForPlaying()
-        guard !isLiveTV || currentStart == start else { return }
+        guard currentStart == start else { return }
 #if canImport(KSPlayer)
-        // Neither playing nor failed after all that time.
-        if !engine.isPlaying, isLoading, self.item?.id == item.id, leaveLocalRemux(because: "did not start") { return }
+        // Neither playing nor failed after all that time. A server may need longer to convert.
+        if !engine.isPlaying, isLoading, localRemux != nil || liveRemux != nil, leaveLocalRemux(because: "did not start") { return }
 #endif
         if playbackSpeed != 1.0 { engine.setRate(playbackSpeed) }
         if disableEngineSubtitlesFlag { engine.setSubtitleTrack(-1) }
@@ -1185,7 +1702,6 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         }
         print("[LIVETV] external stream: \(LiveTvURLMasker.mask(playback.url.absoluteString))")
         await MainActor.run {
-            self.statsSourceURL = LiveTvURLMasker.mask(playback.url.absoluteString)
             self.statsIsTranscoding = false
             self.statsPlayMethod = .directPlay
             self.statsTranscodeReasons = []
@@ -1196,14 +1712,15 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             "disableSubs": disableEngineSubtitlesFlag,
             "useStartTime": false,
             "isTranscoding": false,
-            "isLiveTV": true
+            "isLiveTV": true,
+            "source": playback.url
         ]
         // Both engines read these: KSPlayer (FFmpeg user_agent / referer), VLC (:http-user-agent / :http-referrer).
         if let ua = playback.userAgent { options["httpUserAgent"] = ua }
         if let ref = playback.referrer { options["httpReferrer"] = ref }
         var url = playback.url
 #if canImport(KSPlayer)
-        let opened = await openLiveRemux(LiveRemux.Source(url: url, userAgent: playback.userAgent, referrer: playback.referrer), item: item)
+        let opened = await openLiveRemux(LiveRemux.Source(url: url, userAgent: playback.userAgent, referrer: playback.referrer, showsLive: usesAppleScreen), item: item)
         guard currentStart == start else { return }
         if let opened {
             url = opened
@@ -1211,9 +1728,10 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             statsPlayMethod = .deviceRemux
         }
 #endif
-        engine.play(url: url, startTimeMs: 0, options: options)
+        play(url, from: 0, options: options)
 
         await waitForPlaying()
+        guard currentStart == start else { return }
         DispatchQueue.main.async {
             self.isLoading = false
             self.isPlaying = self.engine.isPlaying
@@ -1255,6 +1773,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
     func changeQuality(to quality: VideoQuality) async {
         guard let item else { return }
+        let start = UUID()
+        currentStart = start
         selectedQuality = quality
         channelDeadline = nil
 
@@ -1262,9 +1782,17 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         let currentMs: Int32 = item.isChannel ? 0 : engine.currentTimeMs
 
         positionTimer?.cancel()
+        await MainActor.run {
+            if !isLoading {
+                if applePlayer == nil { keepsOwnScreen = true }
+                heldPicture = engine.stillPicture()
+            }
+            isLoading = true
+            isPlaying = false
+            error = nil
+        }
         engine.stop()
         closeLocalRemux()
-        DispatchQueue.main.async { self.isLoading = true; self.isPlaying = false; self.error = nil }
 
         if item.isChannel, let appState, let lsid = liveStreamId {
             liveStreamId = nil
@@ -1273,6 +1801,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         }
 
         try? await Task.sleep(for: .milliseconds(500))
+        guard currentStart == start else { return }
 
         let startTicks = Int64(currentMs) * 10_000
         await startPlayback(jellyfinStartTicks: startTicks, seekMs: currentMs)
@@ -1306,6 +1835,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     }
 
     @Published var subtitleDelaySecs: Double = 0
+    /// Picked in Apple's menu; positive is later. Kept while the film opens anew.
+    private var appleSubtitleDelay = 0.0
 
     func setSubtitle(index: Int32) {
         currentSubtitleIndex = index
@@ -1322,6 +1853,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
     func setSubtitleDelay(_ secs: Double) {
         subtitleDelaySecs = max(-10, min(10, secs))
+        if isPipActive || isOnTelevision { updatePipSubtitle() }
     }
 
     func setAudio(index: Int32) {
@@ -1414,6 +1946,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         currentStart = UUID()
         engine.stop()
         closeLocalRemux()
+        isOnTelevision = false
         NowPlayingManager.shared.clearNowPlaying()
         guard let item, let appState else { return }
         self.item = nil
@@ -1422,7 +1955,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         let ticks: Int64
         if isLive {
             ticks = 0
-        } else if isLoading && resumeMs > 0 {
+        } else if isLoading && resumeMs > 0 && !reachedResumePoint {
             ticks = Int64(resumeMs) * 10_000
         } else {
             ticks = Int64(Double(position) * Double(effectiveRunTimeTicks))
@@ -1479,6 +2012,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 if item.isChannel {
                     self.updateNowPlayingPlaybackState()
                     if NetworkMonitor.shared.isConnected && !ExternalLiveTvID.isExternal(item.id) {
+                        UserDefaults.standard.set(Date(), forKey: Self.openChannelKey + ".seen")
                         await JellyfinAPI.shared.reportLivePlaybackProgress(
                             serverURL: appState.serverURL, itemId: item.id,
                             playSessionId: self.playSessionId, liveStreamId: self.liveStreamId,
@@ -1510,7 +2044,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 try? await Task.sleep(for: .seconds(3))
                 guard !Task.isCancelled else { break }
                 let cpu = PlayerViewModel.processCpuUsage()
-                let thermal = PlayerViewModel.thermalLabel()
+                let thermal = ProcessInfo.processInfo.thermalState
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     if abs(self.statsCpuUsage - cpu) > 0.5 { self.statsCpuUsage = cpu }
@@ -1543,16 +2077,6 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         return totalUsage
     }
 
-    private static func thermalLabel() -> String {
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal:  return "Nominal"
-        case .fair:     return "Fair"
-        case .serious:  return "Serious"
-        case .critical: return "Critical"
-        @unknown default: return "Unknown"
-        }
-    }
-
     /// Total duration in Jellyfin ticks (10,000 ticks/ms). Prefers item metadata and falls back
     /// to the player engine's reported duration when the source item omitted `RunTimeTicks`
     /// (e.g. search results or lightweight list payloads).
@@ -1583,12 +2107,6 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         return Double(ticks) / 10_000_000
     }
     var itemTitle: String { item?.name ?? "" }
-    var itemMeta: String {
-        var parts: [String] = []
-        if let year = item?.productionYear { parts.append("\(year)") }
-        if let mins = item?.runtimeMinutes, mins > 0 { parts.append("\(mins) min") }
-        return parts.joined(separator: " \u{2022} ")
-    }
 
     // MARK: - Now Playing
 
@@ -1596,13 +2114,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         guard let item else { return }
         NowPlayingManager.shared.setupRemoteCommands(vm: self)
 
-        // Build title: "S1:E3 Episode Name" for episodes, plain name for movies
+        // Build title: "S1 · E3 Episode Name" for episodes, plain name for movies
         let title: String
         let artist: String?
         if item.isEpisode {
-            var prefix = ""
-            if let s = item.parentIndexNumber { prefix += "S\(s)" }
-            if let e = item.indexNumber { prefix += (prefix.isEmpty ? "" : ":") + "E\(e)" }
+            let prefix = EpisodeLabel.tag(season: item.parentIndexNumber, episode: item.indexNumber)
             title = prefix.isEmpty ? item.name : "\(prefix) \(item.name)"
             artist = item.seriesName
         } else {
@@ -1645,9 +2161,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         let title: String
         let artist: String?
         if item.isEpisode {
-            var prefix = ""
-            if let s = item.parentIndexNumber { prefix += "S\(s)" }
-            if let e = item.indexNumber { prefix += (prefix.isEmpty ? "" : ":") + "E\(e)" }
+            let prefix = EpisodeLabel.tag(season: item.parentIndexNumber, episode: item.indexNumber)
             title = prefix.isEmpty ? item.name : "\(prefix) \(item.name)"
             artist = item.seriesName
         } else {
@@ -1684,7 +2198,7 @@ final class PlayerLiveState: ObservableObject {
     @Published var statsDemuxBitrateMbps: Double = 0  /// Engine info for HUD display (e.g. "VLC · MobileVLCKit" or "KSPlayer · KSMEPlayer · FFmpeg HW")
     @Published var statsCpuUsage: Double = 0  // process CPU % (0–100+)
     @Published var statsFps: Double = 0  // render FPS
-    @Published var statsThermal: String = "Nominal"  // thermal state label
+    @Published var statsThermal: ProcessInfo.ThermalState = .nominal
     @Published var bufferedPosition: Double = 0  // 0–1 how far buffer extends
 }
 

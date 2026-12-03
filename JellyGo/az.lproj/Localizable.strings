@@ -17,7 +17,6 @@
 "Address" = "Ünvan";
 "Language Settings" = "Dil parametrləri";
 "Sign Out" = "Çıxış";
-"Are you sure you want to sign out?" = "Çıxmaq istədiyinizə əminsinizmi?";
 "Cancel" = "Ləğv et";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "Oynat";
-"More Info" = "Ətraflı";
-"Continue  %@" = "Davam et  %@";
 "Play  S%lldE%lld" = "Oynat  S%lldE%lld";
-"Continue  S%lldE%lld" = "Davam et  S%lldE%lld";
 "Add to Favorites" = "Seçililərə əlavə et";
 "Remove from Favorites" = "Seçililərdən çıxar";
 "Watched" = "İzləndi";
 "Unwatched" = "İzlənmədi";
 "Go to Detail" = "Detallara keç";
 "Save" = "Saxla";
-"Rate" = "Qiymətləndir";
-"Favorite" = "Seçili";
 "Download" = "Yüklə";
 
 /* Detail */
-"Select Season" = "Mövsüm seçin";
 "Season" = "Mövsüm";
 "Cast & Crew" = "Aktyorlar və qrup";
 
@@ -55,20 +48,16 @@
 "Episode" = "Bölüm";
 
 /* Runtime */
-"%lld min." = "%lld dəq.";
 "%lld min" = "%lld dəq";
 
 /* Auth */
 "Server Address" = "Server ünvanı";
 "Connect" = "Qoşul";
-"Sign in" = "Daxil ol";
 "Username" = "İstifadəçi adı";
 "Password" = "Şifrə";
 "Sign In" = "Daxil ol";
-"Login" = "Giriş";
 
 /* Library */
-"No Libraries Found" = "Kitabxana tapılmadı";
 "Movies" = "Filmlər";
 "TV Shows" = "Seriallar";
 "Music" = "Musiqi";
@@ -77,10 +66,7 @@
 "Playlists" = "Pleylistlər";
 
 /* Accounts */
-"Accounts" = "Hesablar";
 "Add" = "Əlavə et";
-"Tap to switch · Long press to remove" = "Keçmək üçün toxunun · Silmək üçün uzun basın";
-"Switch to %@" = "%@-a keç";
 "Edit Label" = "Etiketi redaktə et";
 "Remove Account" = "Hesabı sil";
 "Remove %@ from this device?" = "%@ bu cihazdan silinsin?";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "Parametrlər";
 "Playback" = "Oynatma";
-"Player Engine" = "Pleyər";
+"Player" = "Oynadıcı";
+"Interface" = "İnterfeys";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer, oynada bilmədikdə KSPlayer. Bəzi səs formatlarını server çevirir.";
+"The server converts what AVPlayer can't play." = "AVPlayer-in oxuda bilmədiyini server çevirir.";
+"Plays almost every audio format without conversion." = "Demək olar ki, hər səs formatını çevirmədən oynadır.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "Demək olar ki, hər səs formatını çevirmədən oynadır. Bəzi HDR formatları dəstəklənmir.";
+"Recommended" = "Tövsiyə olunur";
 "Default Quality" = "Standart keyfiyyət";
-"Auto (WiFi → Direct, Cellular → 720p)" = "Avtomatik (WiFi → Birbaşa, Mobil → 720p)";
 "Audio" = "Səs";
 "Audio & Subtitles" = "Səs və Altyazı";
 "Preferred Language" = "Üstünlük verilən dil";
 "Subtitles" = "Altyazılar";
 "Enable by Default" = "Standart olaraq aktivləşdir";
-"Appearance" = "Görünüş";
-"Theme" = "Tema";
-"Light" = "Açıq";
-"Dark" = "Tünd";
 "Home Screen" = "Ana Ekran";
 "Choose which sections appear on the home screen." = "Ana ekranda hansı bölmələrin görünəcəyini seçin.";
-"Storage" = "Yaddaş";
 "Downloaded Content" = "Endirilmiş Məzmun";
 "Image Cache" = "Şəkil Önbelleyi";
 "Clear Cache" = "Önbelleyi Təmizlə";
-"Cache" = "Önbellek";
 "About" = "Haqqında";
 "Version" = "Versiya";
 "Jellyfin Project" = "Jellyfin Layihəsi";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "Yükləmələr";
 "No Downloads" = "Yükləmə yoxdur";
-"Downloaded content will appear here." = "Yüklənmiş məzmun burada görünəcək.";
 
 /* Errors */
 "Invalid server address" = "Yanlış server ünvanı";
@@ -138,7 +122,6 @@
 "Delete Download" = "Yükləməni sil";
 "Special Episodes" = "Xüsusi bölümlər";
 "Episode %lld" = "Bölüm %lld";
-"Delete Episode?" = "Bölüm silinsin?";
 
 /* Detail Extended */
 "Download This Episode" = "Bu bölümü yüklə";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld mövsüm";
 "1 Episode" = "1 bölüm";
 "%lld Episodes" = "%lld bölüm";
-"Critic" = "Tənqidçi";
-"Download started" = "Yükləmə başladı";
 
 /* Library Extended */
 "Favorites" = "Seçililər";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "Keyfiyyət";
 "Dismiss" = "Bağla";
+"Playing on TV" = "Televizorda oynadılır";
+"The TV couldn't play this. It must be on the same network as this device." = "Televizor bunu oynada bilmədi. Televizor bu cihazla eyni şəbəkədə olmalıdır.";
 "Playback error" = "Oynatma xətası";
 "Select an episode to play" = "Oynatmaq üçün bölüm seçin";
 "No playable source found" = "Oynadıla bilən mənbə tapılmadı";
-"Tracks" = "Yollar";
 "Stats" = "Statistika";
 "Done" = "Hazır";
 
 /* Offline */
 "Offline" = "Oflayn";
 "You're offline. Download content while connected to browse here." = "Siz oflayn rejimdesiniz. Burada baxmaq üçün qoşulmuş olarkən məzmun yükləyin.";
-"No internet connection — showing downloaded content" = "İnternet bağlantısı yoxdur — yüklənmiş məzmun göstərilir";
 
 /* Home Extended */
 "Download Started" = "Yükləmə başladı";
@@ -191,8 +172,6 @@
 "Active" = "Aktiv";
 "Session expired. Re-add the account from settings." = "Sessiya başa çatdı. Hesabı parametrlərdən yenidən əlavə edin.";
 "App Language" = "Tətbiq dili";
-"Restart App" = "Tətbiqi yenidən başlat";
-"The app will close to apply the new language." = "Yeni dili tətbiq etmək üçün tətbiq bağlanacaq.";
 
 /* Overview */
 "Show More" = "Daha çox göstər";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "Yavaş axtarış";
 "Subtitle Delay" = "Altyazı gecikməsi";
+"%@ earlier" = "%@ tez";
+"%@ later" = "%@ gec";
 "Secondary Language" = "İkinci dil";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "Axtar";
 "Scanning…" = "Axtarılır…";
 "Add New Server" = "Yeni server əlavə et";
-"Hide" = "Gizlə";
 "OK" = "OK";
 "Music Videos" = "Musiqi videoları";
 "Collections" = "Kolleksiyalar";
@@ -253,13 +233,10 @@
 "Direct play error" = "Birbaşa oynatma xətası";
 "Resolution not supported" = "Həlletmə dəstəklənmir";
 "Sample rate not supported" = "Nümunə tezliyi dəstəklənmir";
-"Reason" = "Səbəb";
-"Reason: Manual quality (%@)" = "Səbəb: Əl ilə seçilmiş keyfiyyət (%@)";
 "Connecting" = "Qoşulur";
 "Poor" = "Zəif";
 "Slow" = "Yavaş";
 "Fair" = "Orta";
-"Good" = "Yaxşı";
 
 /* Playback */
 "Resume" = "Davam et";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "“%@” üçün bütün yükləmələr silinsin?";
 
 /* Selection Mode */
-"Select All" = "Hamısını Seç";
-"Deselect All" = "Seçimi Ləğv Et";
 "Delete Selected (%lld)" = "Seçilmişləri Sil (%lld)";
 "Remove %lld downloads (%@)?" = "%lld yükləmə silinsin (%@)?";
 "Delete (%lld)" = "Sil (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "Sürət";
 
 /* Quick Connect */
-"Buffering" = "Yüklənir";
 "Quick Connect" = "Sürətli Qoşulma";
 "Waiting for approval…" = "Təsdiq gözlənilir…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "məs. Ev, Uzaq, VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Ana ekran nişanında və hesab baloncuqlarında göstərilən etiket. Server ünvanını istifadə etmək üçün boş buraxın.";
 
 /* Stats HUD */
-"LOCAL FILE" = "LOKAL FAYL";
 "LOCAL PLAY" = "LOKAL OXUTMA";
 "TRANSCODE" = "TRANSKOD";
 "DIRECT PLAY" = "BİRBAŞA OXUTMA";
-"Disk" = "Disk";
 "Dropped: %lld frames" = "Atılan: %lld kadr";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "Kanal Tapılmadı";
 "No live TV channels found on this server." = "Bu serverdə canlı TV kanalı tapılmadı.";
 "Channels" = "Kanallar";
-"Watch" = "İzlə";
 "Retry" = "Yenidən cəhd et";
 "LIVE" = "CANLI";
-"Add to Favorites" = "Favorilərə Əlavə Et";
-"Remove from Favorites" = "Favorilərədn Sil";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "Birdəfəlik alış. Ömürlük yeniləmələr.";
 "Get Lifetime Access" = "Ömürlük Giriş Əldə Et";
 "One-time purchase. No subscription. Family Sharing supported." = "Birdəfəlik alış. Abunəlik yoxdur. Ailə Paylaşımı dəstəklənir.";
-"Product not available. Try again later." = "Məhsul mövcud deyil. Sonra yenidən cəhd edin.";
 "Purchase pending approval." = "Alış təsdiq gözləyir.";
-"Pro Active" = "Pro Aktivdir";
 "Upgrade to Pro" = "Pro-ya Yüksəlt";
 "Download Settings" = "Yükləmə ayarları";
 "Downloads Tab" = "Yükləmələr bölməsi";
@@ -462,7 +428,7 @@
 "Ambient Light" = "Ətraf işığı";
 "Subtle" = "Zəif";
 "Strong" = "Güclü";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Videonun yanındakı qara zolaqları görüntünün kənar rəngləri ilə doldurur. Video ekrana sığdırıldıqda görünür.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "Videonun yanındakı qara zolaqları görüntünün kənar rəngləri ilə doldurur.";
 
 "Details" = "Təfərrüatlar";
 "Director" = "Rejissor";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "Avtomatik";
-"Decoder" = "Dekoder";
 "Hardware" = "Aparat təminatı";
 "Software" = "Proqram təminatı";
-"Fallback" = "Ehtiyat yol";
 "ORIGINAL FILE" = "ORİJİNAL FAYL";
 "DIRECT STREAM" = "BİRBAŞA AXIN";
 "Fit" = "Sığdır";
 "No Audio" = "Səs yoxdur";
 "No Subtitles" = "Altyazı yoxdur";
-"≈ %.1f GB/h" = "≈ %.1f QB/saat";
-"Prefer Apple Player" = "Apple oynadıcısına üstünlük ver";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Açıq: Mümkün olan yerdə Apple oynadıcısı istifadə olunur, bu da daha az prosessor tələb edir. MKV faylları videonu yenidən kodlamadan bu cihazda yenidən paketlənir; server DTS və TrueHD səsini çevirə bilər. Bağlı: MKV faylları bütün səs formatları ilə birbaşa oxudulur.";
 "Interrupted" = "Kəsildi";
 "Restart Download" = "Yükləməni yenidən başlat";
 "Selected playback quality is unavailable" = "Seçilmiş oxutma keyfiyyəti əlçatan deyil";
@@ -493,3 +454,21 @@
 "Redeem Code" = "Kodu aktivləşdir";
 "Delete All (%lld episodes)" = "Hamısını sil (%lld epizod)";
 "%@ on %@ is already in your account list." = "%2$@ serverindəki %1$@ artıq hesab siyahınızdadır.";
+"Previous" = "Əvvəlki";
+"Next" = "Növbəti";
+"Back 10 seconds" = "10 saniyə geri";
+"Forward 10 seconds" = "10 saniyə irəli";
+"Track %lld" = "Trek %lld";
+"Commentary" = "Şərh";
+"Forced" = "Məcburi";
+"Dub" = "Dublyaj";
+"Unknown" = "Naməlum";
+"Hot" = "İsti";
+"Very Hot" = "Çox isti";
+"Actor" = "Aktyor";
+"GuestStar" = "Qonaq aktyor";
+"Writer" = "Ssenarist";
+"Producer" = "Prodüser";
+"Composer" = "Bəstəkar";
+"Creator" = "Yaradıcı";
+"Shown in the account menu. Leave empty to use the server address." = "Hesab menyusunda görünür. Server ünvanını istifadə etmək üçün boş buraxın.";

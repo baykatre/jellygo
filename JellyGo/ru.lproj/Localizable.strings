@@ -17,7 +17,6 @@
 "Address" = "Адрес";
 "Language Settings" = "Настройки языка";
 "Sign Out" = "Выйти";
-"Are you sure you want to sign out?" = "Вы уверены, что хотите выйти?";
 "Cancel" = "Отмена";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "Воспроизвести";
-"More Info" = "Подробнее";
-"Continue  %@" = "Продолжить  %@";
 "Play  S%lldE%lld" = "Воспроизвести  S%lldE%lld";
-"Continue  S%lldE%lld" = "Продолжить  S%lldE%lld";
 "Add to Favorites" = "Добавить в избранное";
 "Remove from Favorites" = "Удалить из избранного";
 "Watched" = "Просмотрено";
 "Unwatched" = "Не просмотрено";
 "Go to Detail" = "К деталям";
 "Save" = "Сохранить";
-"Rate" = "Оценить";
-"Favorite" = "Избранное";
 "Download" = "Скачать";
 
 /* Detail */
-"Select Season" = "Выбрать сезон";
 "Season" = "Сезон";
 "Cast & Crew" = "Актёры и съёмочная группа";
 
@@ -55,20 +48,16 @@
 "Episode" = "Эпизод";
 
 /* Runtime */
-"%lld min." = "%lld мин.";
 "%lld min" = "%lld мин";
 
 /* Auth */
 "Server Address" = "Адрес сервера";
 "Connect" = "Подключиться";
-"Sign in" = "Войти";
 "Username" = "Имя пользователя";
 "Password" = "Пароль";
 "Sign In" = "Войти";
-"Login" = "Вход";
 
 /* Library */
-"No Libraries Found" = "Библиотеки не найдены";
 "Movies" = "Фильмы";
 "TV Shows" = "Сериалы";
 "Music" = "Музыка";
@@ -77,10 +66,7 @@
 "Playlists" = "Плейлисты";
 
 /* Accounts */
-"Accounts" = "Аккаунты";
 "Add" = "Добавить";
-"Tap to switch · Long press to remove" = "Нажмите для переключения · Удерживайте для удаления";
-"Switch to %@" = "Переключиться на %@";
 "Edit Label" = "Изменить метку";
 "Remove Account" = "Удалить аккаунт";
 "Remove %@ from this device?" = "Удалить %@ с этого устройства?";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "Настройки";
 "Playback" = "Воспроизведение";
-"Player Engine" = "Плеер";
+"Player" = "Плеер";
+"Interface" = "Интерфейс";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer, а для того, что он не воспроизводит, — KSPlayer. Некоторые аудиоформаты преобразует сервер.";
+"The server converts what AVPlayer can't play." = "Сервер преобразует то, что AVPlayer не может воспроизвести.";
+"Plays almost every audio format without conversion." = "Воспроизводит почти все аудиоформаты без преобразования.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "Воспроизводит почти все аудиоформаты без преобразования. Некоторые форматы HDR не поддерживаются.";
+"Recommended" = "Рекомендуется";
 "Default Quality" = "Качество по умолчанию";
-"Auto (WiFi → Direct, Cellular → 720p)" = "Авто (WiFi → Прямой, Сотовая → 720p)";
 "Audio" = "Аудио";
 "Audio & Subtitles" = "Аудио и субтитры";
 "Preferred Language" = "Предпочтительный язык";
 "Subtitles" = "Субтитры";
 "Enable by Default" = "Включить по умолчанию";
-"Appearance" = "Внешний вид";
-"Theme" = "Тема";
-"Light" = "Светлая";
-"Dark" = "Тёмная";
 "Home Screen" = "Главный экран";
 "Choose which sections appear on the home screen." = "Выберите, какие разделы отображать на главном экране.";
-"Storage" = "Хранилище";
 "Downloaded Content" = "Загруженный контент";
 "Image Cache" = "Кэш изображений";
 "Clear Cache" = "Очистить кэш";
-"Cache" = "Кэш";
 "About" = "О приложении";
 "Version" = "Версия";
 "Jellyfin Project" = "Проект Jellyfin";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "Загрузки";
 "No Downloads" = "Нет загрузок";
-"Downloaded content will appear here." = "Загруженный контент появится здесь.";
 
 /* Errors */
 "Invalid server address" = "Неверный адрес сервера";
@@ -138,7 +122,6 @@
 "Delete Download" = "Удалить загрузку";
 "Special Episodes" = "Специальные эпизоды";
 "Episode %lld" = "Эпизод %lld";
-"Delete Episode?" = "Удалить эпизод?";
 
 /* Detail Extended */
 "Download This Episode" = "Скачать этот эпизод";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld сезонов";
 "1 Episode" = "1 эпизод";
 "%lld Episodes" = "%lld эпизодов";
-"Critic" = "Критик";
-"Download started" = "Загрузка начата";
 
 /* Library Extended */
 "Favorites" = "Избранное";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "Качество";
 "Dismiss" = "Закрыть";
+"Playing on TV" = "Воспроизводится на телевизоре";
+"The TV couldn't play this. It must be on the same network as this device." = "Телевизор не смог это воспроизвести. Он должен быть в одной сети с этим устройством.";
 "Playback error" = "Ошибка воспроизведения";
 "Select an episode to play" = "Выберите эпизод для воспроизведения";
 "No playable source found" = "Воспроизводимый источник не найден";
-"Tracks" = "Дорожки";
 "Stats" = "Статистика";
 "Done" = "Готово";
 
 /* Offline */
 "Offline" = "Офлайн";
 "You're offline. Download content while connected to browse here." = "Вы офлайн. Скачайте контент при наличии подключения, чтобы просматривать его здесь.";
-"No internet connection — showing downloaded content" = "Нет интернет-соединения — отображается загруженный контент";
 
 /* Home Extended */
 "Download Started" = "Загрузка начата";
@@ -191,8 +172,6 @@
 "Active" = "Активно";
 "Session expired. Re-add the account from settings." = "Сессия истекла. Повторно добавьте аккаунт в настройках.";
 "App Language" = "Язык приложения";
-"Restart App" = "Перезапустить приложение";
-"The app will close to apply the new language." = "Приложение закроется для применения нового языка.";
 
 /* Overview */
 "Show More" = "Показать больше";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "Медленная перемотка";
 "Subtitle Delay" = "Задержка субтитров";
+"%@ earlier" = "на %@ раньше";
+"%@ later" = "на %@ позже";
 "Secondary Language" = "Второй язык";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "Сканировать";
 "Scanning…" = "Сканирование…";
 "Add New Server" = "Добавить новый сервер";
-"Hide" = "Скрыть";
 "OK" = "ОК";
 "Music Videos" = "Музыкальные видео";
 "Collections" = "Коллекции";
@@ -253,13 +233,10 @@
 "Direct play error" = "Ошибка прямого воспроизведения";
 "Resolution not supported" = "Разрешение не поддерживается";
 "Sample rate not supported" = "Частота дискретизации не поддерживается";
-"Reason" = "Причина";
-"Reason: Manual quality (%@)" = "Причина: Ручной выбор качества (%@)";
 "Connecting" = "Подключение";
 "Poor" = "Плохое";
 "Slow" = "Медленное";
 "Fair" = "Среднее";
-"Good" = "Хорошее";
 
 /* Playback */
 "Resume" = "Продолжить";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "Удалить все загрузки для “%@”?";
 
 /* Selection Mode */
-"Select All" = "Выбрать все";
-"Deselect All" = "Снять выделение";
 "Delete Selected (%lld)" = "Удалить выбранные (%lld)";
 "Remove %lld downloads (%@)?" = "Удалить %lld загрузок (%@)?";
 "Delete (%lld)" = "Удалить (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "Скорость";
 
 /* Quick Connect */
-"Buffering" = "Буферизация";
 "Quick Connect" = "Быстрое подключение";
 "Waiting for approval…" = "Ожидание одобрения…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "напр. Дом, Удалённый, VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "Метка на значке главного экрана и в пузырях аккаунтов. Оставьте пустым, чтобы использовать адрес сервера.";
 
 /* Stats HUD */
-"LOCAL FILE" = "ЛОКАЛЬНЫЙ ФАЙЛ";
 "LOCAL PLAY" = "ЛОКАЛЬНОЕ ВОСПРОИЗВЕДЕНИЕ";
 "TRANSCODE" = "ТРАНСКОДИРОВАНИЕ";
 "DIRECT PLAY" = "ПРЯМОЕ ВОСПРОИЗВЕДЕНИЕ";
-"Disk" = "Диск";
 "Dropped: %lld frames" = "Потеряно: %lld кадров";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "Нет каналов";
 "No live TV channels found on this server." = "На этом сервере не найдено каналов прямого эфира.";
 "Channels" = "Каналы";
-"Watch" = "Смотреть";
 "Retry" = "Повторить";
 "LIVE" = "ЭФИР";
-"Add to Favorites" = "Добавить в избранное";
-"Remove from Favorites" = "Удалить из избранного";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "Разовая покупка. Пожизненные обновления.";
 "Get Lifetime Access" = "Получить пожизненный доступ";
 "One-time purchase. No subscription. Family Sharing supported." = "Разовая покупка. Без подписки. Поддержка Семейного доступа.";
-"Product not available. Try again later." = "Продукт недоступен. Попробуйте позже.";
 "Purchase pending approval." = "Покупка ожидает одобрения.";
-"Pro Active" = "Pro активен";
 "Upgrade to Pro" = "Перейти на Pro";
 "Download Settings" = "Настройки загрузок";
 "Downloads Tab" = "Вкладка «Загрузки»";
@@ -462,7 +428,7 @@
 "Ambient Light" = "Фоновая подсветка";
 "Subtle" = "Слабая";
 "Strong" = "Сильная";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "Заполняет чёрные полосы по бокам видео цветами краёв изображения. Работает, когда видео вписано в экран.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "Заполняет чёрные полосы по бокам видео цветами краёв изображения.";
 
 "Details" = "Подробнее";
 "Director" = "Режиссёр";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "Авто";
-"Decoder" = "Декодер";
 "Hardware" = "Аппаратный";
 "Software" = "Программный";
-"Fallback" = "Резервный путь";
 "ORIGINAL FILE" = "ИСХОДНЫЙ ФАЙЛ";
 "DIRECT STREAM" = "ПРЯМОЙ ПОТОК";
 "Fit" = "По размеру";
 "No Audio" = "Без звука";
 "No Subtitles" = "Без субтитров";
-"≈ %.1f GB/h" = "≈ %.1f ГБ/ч";
-"Prefer Apple Player" = "Предпочитать плеер Apple";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "Вкл.: плеер Apple используется везде, где возможно, что снижает нагрузку на процессор. Файлы MKV переупаковываются на этом устройстве без перекодирования видео; сервер может преобразовывать звук DTS и TrueHD. Выкл.: файлы MKV воспроизводятся напрямую, со всеми форматами звука.";
 "Interrupted" = "Прервано";
 "Restart Download" = "Начать загрузку заново";
 "Selected playback quality is unavailable" = "Выбранное качество воспроизведения недоступно";
@@ -493,3 +454,21 @@
 "Redeem Code" = "Активировать код";
 "Delete All (%lld episodes)" = "Удалить все (эпизодов: %lld)";
 "%@ on %@ is already in your account list." = "%1$@ на %2$@ уже есть в вашем списке аккаунтов.";
+"Previous" = "Предыдущее";
+"Next" = "Следующее";
+"Back 10 seconds" = "Назад на 10 секунд";
+"Forward 10 seconds" = "Вперёд на 10 секунд";
+"Track %lld" = "Дорожка %lld";
+"Commentary" = "Комментарии";
+"Forced" = "Форсированные";
+"Dub" = "Дубляж";
+"Unknown" = "Неизвестно";
+"Hot" = "Горячо";
+"Very Hot" = "Очень горячо";
+"Actor" = "Актёр";
+"GuestStar" = "Приглашённая звезда";
+"Writer" = "Сценарист";
+"Producer" = "Продюсер";
+"Composer" = "Композитор";
+"Creator" = "Создатель";
+"Shown in the account menu. Leave empty to use the server address." = "Показывается в меню аккаунтов. Оставьте пустым, чтобы использовать адрес сервера.";

@@ -79,11 +79,11 @@ struct PersonDetailView: View {
                     .multilineTextAlignment(.center)
 
                 if let dept = vm.knownForDepartment {
-                    Text(dept)
+                    Text(Self.profession(dept))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else if !person.type.isEmpty && person.type != "Unknown" {
-                    Text(person.type)
+                    Text(Self.profession(person.type))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -214,12 +214,18 @@ struct PersonDetailView: View {
 
     // MARK: - Helpers
 
-    private static let displayDateFormatter: DateFormatter = {
+    /// "Actor", "Director" ... as the server names them, in the app's language.
+    private static func profession(_ type: String) -> String {
+        AppState.currentBundle.localizedString(forKey: type, value: nil, table: nil)
+    }
+
+    private static var displayDateFormatter: DateFormatter {
         let f = DateFormatter()
+        f.locale = AppState.textLocale
         f.dateStyle = .medium
         f.timeStyle = .none
         return f
-    }()
+    }
 
     private var ageText: String? {
         guard let birth = vm.birthDate else { return nil }

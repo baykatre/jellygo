@@ -17,7 +17,6 @@
 "Address" = "العنوان";
 "Language Settings" = "إعدادات اللغة";
 "Sign Out" = "تسجيل الخروج";
-"Are you sure you want to sign out?" = "هل أنت متأكد أنك تريد تسجيل الخروج؟";
 "Cancel" = "إلغاء";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "تشغيل";
-"More Info" = "مزيد من المعلومات";
-"Continue  %@" = "متابعة  %@";
 "Play  S%lldE%lld" = "تشغيل  S%lldE%lld";
-"Continue  S%lldE%lld" = "متابعة  S%lldE%lld";
 "Add to Favorites" = "إضافة إلى المفضلة";
 "Remove from Favorites" = "إزالة من المفضلة";
 "Watched" = "تمت المشاهدة";
 "Unwatched" = "لم تتم المشاهدة";
 "Go to Detail" = "الذهاب للتفاصيل";
 "Save" = "حفظ";
-"Rate" = "تقييم";
-"Favorite" = "مفضلة";
 "Download" = "تنزيل";
 
 /* Detail */
-"Select Season" = "اختر الموسم";
 "Season" = "موسم";
 "Cast & Crew" = "الممثلون والطاقم";
 
@@ -55,20 +48,16 @@
 "Episode" = "حلقة";
 
 /* Runtime */
-"%lld min." = "%lld دقيقة.";
 "%lld min" = "%lld دقيقة";
 
 /* Auth */
 "Server Address" = "عنوان الخادم";
 "Connect" = "اتصال";
-"Sign in" = "تسجيل الدخول";
 "Username" = "اسم المستخدم";
 "Password" = "كلمة المرور";
 "Sign In" = "تسجيل الدخول";
-"Login" = "دخول";
 
 /* Library */
-"No Libraries Found" = "لم يتم العثور على مكتبات";
 "Movies" = "أفلام";
 "TV Shows" = "مسلسلات";
 "Music" = "موسيقى";
@@ -77,10 +66,7 @@
 "Playlists" = "قوائم التشغيل";
 
 /* Accounts */
-"Accounts" = "الحسابات";
 "Add" = "إضافة";
-"Tap to switch · Long press to remove" = "اضغط للتبديل · اضغط مطولاً للإزالة";
-"Switch to %@" = "التبديل إلى %@";
 "Edit Label" = "تعديل التسمية";
 "Remove Account" = "إزالة الحساب";
 "Remove %@ from this device?" = "إزالة %@ من هذا الجهاز؟";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "الإعدادات";
 "Playback" = "التشغيل";
-"Player Engine" = "محرك التشغيل";
+"Player" = "المشغّل";
+"Interface" = "الواجهة";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer، أو KSPlayer لما لا يستطيع تشغيله. يحوّل الخادم بعض تنسيقات الصوت.";
+"The server converts what AVPlayer can't play." = "يحوّل الخادم ما لا يستطيع AVPlayer تشغيله.";
+"Plays almost every audio format without conversion." = "يشغّل جميع تنسيقات الصوت تقريبًا دون تحويل.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "يشغّل جميع تنسيقات الصوت تقريبًا دون تحويل. بعض تنسيقات HDR غير مدعومة.";
+"Recommended" = "موصى به";
 "Default Quality" = "الجودة الافتراضية";
-"Auto (WiFi → Direct, Cellular → 720p)" = "تلقائي (WiFi → مباشر، شبكة خلوية → 720p)";
 "Audio" = "الصوت";
 "Audio & Subtitles" = "الصوت والترجمة";
 "Preferred Language" = "اللغة المفضلة";
 "Subtitles" = "الترجمة";
 "Enable by Default" = "تفعيل افتراضياً";
-"Appearance" = "المظهر";
-"Theme" = "السمة";
-"Light" = "فاتح";
-"Dark" = "داكن";
 "Home Screen" = "الشاشة الرئيسية";
 "Choose which sections appear on the home screen." = "اختر الأقسام التي تظهر على الشاشة الرئيسية.";
-"Storage" = "التخزين";
 "Downloaded Content" = "المحتوى المحمّل";
 "Image Cache" = "ذاكرة الصور";
 "Clear Cache" = "مسح الذاكرة المؤقتة";
-"Cache" = "الذاكرة المؤقتة";
 "About" = "حول";
 "Version" = "الإصدار";
 "Jellyfin Project" = "مشروع Jellyfin";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "التنزيلات";
 "No Downloads" = "لا توجد تنزيلات";
-"Downloaded content will appear here." = "سيظهر المحتوى الذي تم تنزيله هنا.";
 
 /* Errors */
 "Invalid server address" = "عنوان الخادم غير صالح";
@@ -138,7 +122,6 @@
 "Delete Download" = "حذف التنزيل";
 "Special Episodes" = "حلقات خاصة";
 "Episode %lld" = "الحلقة %lld";
-"Delete Episode?" = "حذف الحلقة؟";
 
 /* Detail Extended */
 "Download This Episode" = "تنزيل هذه الحلقة";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld مواسم";
 "1 Episode" = "حلقة واحدة";
 "%lld Episodes" = "%lld حلقات";
-"Critic" = "ناقد";
-"Download started" = "بدأ التنزيل";
 
 /* Library Extended */
 "Favorites" = "المفضلة";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "الجودة";
 "Dismiss" = "إغلاق";
+"Playing on TV" = "يتم التشغيل على التلفاز";
+"The TV couldn't play this. It must be on the same network as this device." = "تعذّر على التلفاز تشغيل هذا. يجب أن يكون على الشبكة نفسها مع هذا الجهاز.";
 "Playback error" = "خطأ في التشغيل";
 "Select an episode to play" = "اختر حلقة للتشغيل";
 "No playable source found" = "لم يتم العثور على مصدر قابل للتشغيل";
-"Tracks" = "المسارات";
 "Stats" = "الإحصاءات";
 "Done" = "تم";
 
 /* Offline */
 "Offline" = "غير متصل";
 "You're offline. Download content while connected to browse here." = "أنت غير متصل بالإنترنت. نزّل المحتوى أثناء الاتصال للتصفح هنا.";
-"No internet connection — showing downloaded content" = "لا يوجد اتصال بالإنترنت — عرض المحتوى الذي تم تنزيله";
 
 /* Home Extended */
 "Download Started" = "بدأ التنزيل";
@@ -191,8 +172,6 @@
 "Active" = "نشط";
 "Session expired. Re-add the account from settings." = "انتهت صلاحية الجلسة. أعد إضافة الحساب من الإعدادات.";
 "App Language" = "لغة التطبيق";
-"Restart App" = "إعادة تشغيل التطبيق";
-"The app will close to apply the new language." = "سيُغلق التطبيق لتطبيق اللغة الجديدة.";
 
 /* Overview */
 "Show More" = "عرض المزيد";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "تمرير بطيء";
 "Subtitle Delay" = "تأخير الترجمة";
+"%@ earlier" = "%@ أبكر";
+"%@ later" = "%@ متأخرًا";
 "Secondary Language" = "اللغة الثانوية";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "بحث";
 "Scanning…" = "جارٍ البحث…";
 "Add New Server" = "إضافة خادم جديد";
-"Hide" = "إخفاء";
 "OK" = "موافق";
 "Music Videos" = "فيديوهات موسيقية";
 "Collections" = "مجموعات";
@@ -253,13 +233,10 @@
 "Direct play error" = "خطأ في التشغيل المباشر";
 "Resolution not supported" = "الدقة غير مدعومة";
 "Sample rate not supported" = "معدل العينات غير مدعوم";
-"Reason" = "السبب";
-"Reason: Manual quality (%@)" = "السبب: جودة يدوية (%@)";
 "Connecting" = "جارٍ الاتصال";
 "Poor" = "ضعيف";
 "Slow" = "بطيء";
 "Fair" = "مقبول";
-"Good" = "جيد";
 
 /* Playback */
 "Resume" = "استئناف";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "هل تريد حذف جميع التنزيلات لـ“%@”؟";
 
 /* Selection Mode */
-"Select All" = "تحديد الكل";
-"Deselect All" = "إلغاء تحديد الكل";
 "Delete Selected (%lld)" = "حذف المحدد (%lld)";
 "Remove %lld downloads (%@)?" = "حذف %lld تنزيل (%@)؟";
 "Delete (%lld)" = "حذف (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "السرعة";
 
 /* Quick Connect */
-"Buffering" = "جارٍ التخزين المؤقت";
 "Quick Connect" = "اتصال سريع";
 "Waiting for approval…" = "في انتظار الموافقة…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "مثال: المنزل، بعيد، VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "التسمية المعروضة في شارة الشاشة الرئيسية وفقاعات الحساب. اتركه فارغاً لاستخدام عنوان الخادم.";
 
 /* Stats HUD */
-"LOCAL FILE" = "ملف محلي";
 "LOCAL PLAY" = "تشغيل محلي";
 "TRANSCODE" = "تحويل";
 "DIRECT PLAY" = "تشغيل مباشر";
-"Disk" = "القرص";
 "Dropped: %lld frames" = "إطارات مفقودة: %lld";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "لا توجد قنوات";
 "No live TV channels found on this server." = "لم يتم العثور على قنوات تلفزيون مباشر على هذا الخادم.";
 "Channels" = "القنوات";
-"Watch" = "مشاهدة";
 "Retry" = "إعادة المحاولة";
 "LIVE" = "مباشر";
-"Add to Favorites" = "إضافة إلى المفضلة";
-"Remove from Favorites" = "إزالة من المفضلة";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "شراء لمرة واحدة. تحديثات مدى الحياة.";
 "Get Lifetime Access" = "احصل على الوصول مدى الحياة";
 "One-time purchase. No subscription. Family Sharing supported." = "شراء لمرة واحدة. لا اشتراك. مشاركة عائلية مدعومة.";
-"Product not available. Try again later." = "المنتج غير متاح. حاول مرة أخرى لاحقًا.";
 "Purchase pending approval." = "الشراء في انتظار الموافقة.";
-"Pro Active" = "Pro نشط";
 "Upgrade to Pro" = "الترقية إلى Pro";
 "Download Settings" = "إعدادات التنزيل";
 "Downloads Tab" = "تبويب التنزيلات";
@@ -462,7 +428,7 @@
 "Ambient Light" = "الإضاءة المحيطة";
 "Subtle" = "خفيفة";
 "Strong" = "قوية";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "تملأ الأشرطة السوداء بجانب الفيديو بألوان حواف الصورة. تظهر عند ملاءمة الفيديو للشاشة.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "تملأ الأشرطة السوداء بجانب الفيديو بألوان حواف الصورة.";
 
 "Details" = "التفاصيل";
 "Director" = "المخرج";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "تلقائي";
-"Decoder" = "مفكّك الترميز";
 "Hardware" = "عتادي";
 "Software" = "برمجي";
-"Fallback" = "بديل";
 "ORIGINAL FILE" = "الملف الأصلي";
 "DIRECT STREAM" = "بث مباشر";
 "Fit" = "ملاءمة";
 "No Audio" = "بدون صوت";
 "No Subtitles" = "بدون ترجمة";
-"≈ %.1f GB/h" = "≈ %.1f غيغابايت/س";
-"Prefer Apple Player" = "تفضيل مشغّل Apple";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "تشغيل: يُستخدم مشغّل Apple كلما أمكن، وهذا يحتاج إلى استهلاك أقل للمعالج. تُعاد تعبئة ملفات MKV على هذا الجهاز دون إعادة ترميز الفيديو، وقد يحوّل الخادم الصوت بصيغة DTS وTrueHD. إيقاف: تُشغَّل ملفات MKV مباشرة بكل صيغ الصوت.";
 "Interrupted" = "انقطع";
 "Restart Download" = "إعادة بدء التنزيل";
 "Selected playback quality is unavailable" = "جودة التشغيل المحددة غير متاحة";
@@ -493,3 +454,21 @@
 "Redeem Code" = "استرداد الرمز";
 "Delete All (%lld episodes)" = "حذف الكل (%lld حلقة)";
 "%@ on %@ is already in your account list." = "%1$@ على %2$@ موجود بالفعل في قائمة حساباتك.";
+"Previous" = "السابق";
+"Next" = "التالي";
+"Back 10 seconds" = "الرجوع 10 ثوانٍ";
+"Forward 10 seconds" = "التقديم 10 ثوانٍ";
+"Track %lld" = "المقطع %lld";
+"Commentary" = "تعليق";
+"Forced" = "إجبارية";
+"Dub" = "دبلجة";
+"Unknown" = "غير معروف";
+"Hot" = "ساخن";
+"Very Hot" = "ساخن جدًا";
+"Actor" = "ممثل";
+"GuestStar" = "ضيف شرف";
+"Writer" = "كاتب";
+"Producer" = "منتج";
+"Composer" = "ملحّن";
+"Creator" = "مبتكر العمل";
+"Shown in the account menu. Leave empty to use the server address." = "يظهر في قائمة الحسابات. اتركه فارغًا لاستخدام عنوان الخادم.";

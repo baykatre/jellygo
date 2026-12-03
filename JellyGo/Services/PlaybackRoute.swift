@@ -74,13 +74,12 @@ enum VideoDecoderKind: Equatable {
 
 /// What the engine reports about how it plays the stream.
 struct EngineRouteInfo: Equatable {
-    /// "KSPlayer" or "VLC".
+    /// "KSPlayer" or "VLC"; empty for AVPlayer.
     var engine: String = ""
     /// The player inside the engine: "AVPlayer", "FFmpeg", "libVLC".
     var player: String = ""
     var decoder: VideoDecoderKind = .unknown
-    /// Set when the engine gave up on its first player, e.g. "AVPlayer" when KSPlayer
-    /// could not open the stream with AVPlayer and switched to FFmpeg.
+    /// The player that was tried first and could not open the stream.
     var fellBackFrom: String? = nil
 
     var label: String {
@@ -90,8 +89,7 @@ struct EngineRouteInfo: Equatable {
 
 // MARK: - AVPlayer compatibility
 
-/// Files AVPlayer is known to reject. KSPlayer tries AVPlayer first for MP4/MOV and only falls
-/// back to FFmpeg after AVPlayer fails, which costs a few seconds; for these we start on FFmpeg.
+/// Files AVPlayer is known to reject. Finding out by trying costs a few seconds; these start on FFmpeg.
 nonisolated enum AVPlayerCompatibility {
     private static let audioCodecs: Set<String> = ["aac", "ac3", "eac3", "mp3", "flac", "alac", "opus", "pcm_s16le", "pcm_s24le"]
 
@@ -101,13 +99,35 @@ nonisolated enum AVPlayerCompatibility {
             if let tag = video.codecTag?.lowercased(), tag == "hev1" || tag == "dvhe" { return true }
             let codec = DeviceDecodeCapabilities.normalized(video.codec ?? "")
             if !codec.isEmpty, !["h264", "hevc", "av1", "mpeg4"].contains(codec) { return true }
+            if codec == "h264", (video.bitDepth ?? 8) > 8 { return true }
         }
         if let audio, !canPlay(audio: audio) { return true }
         return false
     }
 
+    /// Whether AVPlayer decodes the video once it is in a container it knows; the sample entry is written anew.
+    static func canPlayRepackaged(_ video: JellyfinMediaStream?) -> Bool {
+        guard let video, let codec = video.codec.map(DeviceDecodeCapabilities.normalized) else { return true }
+        return ["hevc", "av1"].contains(codec) || codec == "h264" && (video.bitDepth ?? 8) <= 8
+    }
+
     static func canPlay(audio: JellyfinMediaStream) -> Bool {
         audio.codec.map { audioCodecs.contains($0.lowercased()) } ?? true
+    }
+
+    /// False for files in a container AVPlayer does not know. `container` may be empty or a list.
+    static func mayOpen(_ url: URL, container: String?) -> Bool {
+        let unknown: Set<String> = ["mkv", "webm", "avi", "wmv", "asf", "flv", "ogg", "ogm", "ogv", "rm", "rmvb", "divx", "vob"]
+        let names = (container.flatMap { $0.isEmpty ? nil : $0 } ?? url.pathExtension).lowercased()
+        return !names.split(separator: ",").contains { unknown.contains(String($0)) } && !isMatroskaFile(url)
+    }
+
+    /// Downloads are all saved as `{id}.mp4`, even an original-quality MKV, so the extension
+    /// cannot be trusted. Matroska/WebM files start with the EBML magic 1A 45 DF A3.
+    private static func isMatroskaFile(_ url: URL) -> Bool {
+        guard url.isFileURL, let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 4)) == Data([0x1A, 0x45, 0xDF, 0xA3])
     }
 
     static func opens(container: String?) -> Bool {

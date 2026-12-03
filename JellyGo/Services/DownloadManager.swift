@@ -766,14 +766,12 @@ final class DownloadManager: NSObject, ObservableObject {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Downloads and caches the user's profile image for offline display.
+    /// Keeps the user's profile picture on this device; fetched anew at every start, it may have changed.
     func downloadUserAvatar(userId: String, serverURL: String, token: String) {
         let destName = "\(userId)_avatar.jpg"
-        let dest = Self.downloadsDirectory.appendingPathComponent(destName)
-        guard !FileManager.default.fileExists(atPath: dest.path) else { return }
         guard let url = JellyfinMediaRequestBuilder.url(
             serverURL: serverURL, path: "Users/\(userId)/Images/Primary",
-            queryItems: [URLQueryItem(name: "maxWidth", value: "80")]) else { return }
+            queryItems: [URLQueryItem(name: "maxWidth", value: "200")]) else { return }
         Task {
             await Self.downloadImage(url: url, destName: destName, serverURL: serverURL, token: token)
         }
@@ -879,7 +877,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// decodes AV1 in hardware, fetch it in MP4: same AV1 video (copied, same size), played by
     /// AVPlayer. VLC has no AV1 hardware path either way.
     static func needsAV1Remux(_ item: JellyfinItem) -> Bool {
-        guard AppState.shared?.playerEngine != .vlc, DeviceDecodeCapabilities.av1 else { return false }
+        guard AppState.storedEngine != .vlc, DeviceDecodeCapabilities.av1 else { return false }
         let source = item.mediaSources?.first
         let video = (source?.mediaStreams ?? item.mediaStreams)?.first(where: \.isVideo)
         guard DeviceDecodeCapabilities.normalized(video?.codec ?? "") == "av1" else { return false }
@@ -924,7 +922,7 @@ final class DownloadManager: NSObject, ObservableObject {
         var items = [
             // Downloads are played by the user's engine; VLC can't decode AV1 in hardware.
             URLQueryItem(name: "VideoCodec",       value: JellyfinMediaRequestBuilder.transcodingVideoCodecs(
-                allowAV1: AppState.shared?.playerEngine != .vlc)),
+                allowAV1: AppState.storedEngine != .vlc)),
             URLQueryItem(name: "AudioCodec",       value: "aac"),
             URLQueryItem(name: "VideoBitrate",     value: "\(maxBitrate)"),
             URLQueryItem(name: "AudioBitrate",     value: "128000"),

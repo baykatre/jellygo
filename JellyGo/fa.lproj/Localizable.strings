@@ -17,7 +17,6 @@
 "Address" = "آدرس";
 "Language Settings" = "تنظیمات زبان";
 "Sign Out" = "خروج از حساب";
-"Are you sure you want to sign out?" = "آیا مطمئن هستید که می‌خواهید خارج شوید؟";
 "Cancel" = "لغو";
 
 /* Search */
@@ -30,22 +29,16 @@
 
 /* Actions */
 "Play" = "پخش";
-"More Info" = "اطلاعات بیشتر";
-"Continue  %@" = "ادامه  %@";
 "Play  S%lldE%lld" = "پخش  S%lldE%lld";
-"Continue  S%lldE%lld" = "ادامه  S%lldE%lld";
 "Add to Favorites" = "افزودن به علاقه‌مندی‌ها";
 "Remove from Favorites" = "حذف از علاقه‌مندی‌ها";
 "Watched" = "دیده‌شده";
 "Unwatched" = "دیده‌نشده";
 "Go to Detail" = "رفتن به جزئیات";
 "Save" = "ذخیره";
-"Rate" = "امتیاز";
-"Favorite" = "علاقه‌مندی";
 "Download" = "دانلود";
 
 /* Detail */
-"Select Season" = "انتخاب فصل";
 "Season" = "فصل";
 "Cast & Crew" = "بازیگران و عوامل";
 
@@ -55,20 +48,16 @@
 "Episode" = "قسمت";
 
 /* Runtime */
-"%lld min." = "%lld دقیقه.";
 "%lld min" = "%lld دقیقه";
 
 /* Auth */
 "Server Address" = "آدرس سرور";
 "Connect" = "اتصال";
-"Sign in" = "ورود";
 "Username" = "نام کاربری";
 "Password" = "رمز عبور";
 "Sign In" = "ورود";
-"Login" = "ورود";
 
 /* Library */
-"No Libraries Found" = "کتابخانه‌ای یافت نشد";
 "Movies" = "فیلم‌ها";
 "TV Shows" = "سریال‌ها";
 "Music" = "موسیقی";
@@ -77,10 +66,7 @@
 "Playlists" = "پلی‌لیست‌ها";
 
 /* Accounts */
-"Accounts" = "حساب‌های کاربری";
 "Add" = "افزودن";
-"Tap to switch · Long press to remove" = "ضربه بزنید برای تغییر · نگه دارید برای حذف";
-"Switch to %@" = "تغییر به %@";
 "Edit Label" = "ویرایش برچسب";
 "Remove Account" = "حذف حساب";
 "Remove %@ from this device?" = "حذف %@ از این دستگاه؟";
@@ -89,25 +75,24 @@
 /* Settings */
 "Settings" = "تنظیمات";
 "Playback" = "پخش";
-"Player Engine" = "موتور پخش";
+"Player" = "پخش‌کننده";
+"Interface" = "رابط کاربری";
+"AVPlayer, or KSPlayer for what it can't play. The server converts some audio formats." = "AVPlayer، یا KSPlayer برای آنچه نمی‌تواند پخش کند. سرور برخی قالب‌های صوتی را تبدیل می‌کند.";
+"The server converts what AVPlayer can't play." = "سرور آنچه را AVPlayer نمی‌تواند پخش کند تبدیل می‌کند.";
+"Plays almost every audio format without conversion." = "تقریباً همهٔ قالب‌های صوتی را بدون تبدیل پخش می‌کند.";
+"Plays almost every audio format without conversion. Some HDR formats aren't supported." = "تقریباً همهٔ قالب‌های صوتی را بدون تبدیل پخش می‌کند. برخی قالب‌های HDR پشتیبانی نمی‌شوند.";
+"Recommended" = "پیشنهادی";
 "Default Quality" = "کیفیت پیش‌فرض";
-"Auto (WiFi → Direct, Cellular → 720p)" = "خودکار (WiFi → مستقیم، شبکه موبایل → 720p)";
 "Audio" = "صدا";
 "Audio & Subtitles" = "صدا و زیرنویس";
 "Preferred Language" = "زبان ترجیحی";
 "Subtitles" = "زیرنویس";
 "Enable by Default" = "فعال‌سازی پیش‌فرض";
-"Appearance" = "ظاهر";
-"Theme" = "پوسته";
-"Light" = "روشن";
-"Dark" = "تاریک";
 "Home Screen" = "صفحه اصلی";
 "Choose which sections appear on the home screen." = "انتخاب کنید کدام بخش‌ها در صفحه اصلی نمایش داده شوند.";
-"Storage" = "فضای ذخیره‌سازی";
 "Downloaded Content" = "محتوای دانلود شده";
 "Image Cache" = "حافظه تصاویر";
 "Clear Cache" = "پاک کردن حافظه";
-"Cache" = "حافظه موقت";
 "About" = "درباره";
 "Version" = "نسخه";
 "Jellyfin Project" = "پروژه Jellyfin";
@@ -116,7 +101,6 @@
 /* Downloads */
 "Downloads" = "دانلودها";
 "No Downloads" = "دانلودی وجود ندارد";
-"Downloaded content will appear here." = "محتوای دانلود شده اینجا نمایش داده می‌شود.";
 
 /* Errors */
 "Invalid server address" = "آدرس سرور نامعتبر";
@@ -138,7 +122,6 @@
 "Delete Download" = "حذف دانلود";
 "Special Episodes" = "قسمت‌های ویژه";
 "Episode %lld" = "قسمت %lld";
-"Delete Episode?" = "حذف قسمت؟";
 
 /* Detail Extended */
 "Download This Episode" = "دانلود این قسمت";
@@ -155,8 +138,6 @@
 "%lld Seasons" = "%lld فصل";
 "1 Episode" = "۱ قسمت";
 "%lld Episodes" = "%lld قسمت";
-"Critic" = "منتقد";
-"Download started" = "دانلود شروع شد";
 
 /* Library Extended */
 "Favorites" = "علاقه‌مندی‌ها";
@@ -172,17 +153,17 @@
 /* Player */
 "Quality" = "کیفیت";
 "Dismiss" = "بستن";
+"Playing on TV" = "در حال پخش روی تلویزیون";
+"The TV couldn't play this. It must be on the same network as this device." = "تلویزیون نتوانست این را پخش کند. باید در همان شبکهٔ این دستگاه باشد.";
 "Playback error" = "خطای پخش";
 "Select an episode to play" = "یک قسمت برای پخش انتخاب کنید";
 "No playable source found" = "منبع قابل پخش یافت نشد";
-"Tracks" = "آهنگ‌ها";
 "Stats" = "آمار";
 "Done" = "انجام شد";
 
 /* Offline */
 "Offline" = "آفلاین";
 "You're offline. Download content while connected to browse here." = "شما آفلاین هستید. در هنگام اتصال محتوا دانلود کنید تا اینجا مرور کنید.";
-"No internet connection — showing downloaded content" = "بدون اتصال اینترنت — نمایش محتوای دانلودشده";
 
 /* Home Extended */
 "Download Started" = "دانلود شروع شد";
@@ -191,8 +172,6 @@
 "Active" = "فعال";
 "Session expired. Re-add the account from settings." = "جلسه منقضی شده است. حساب را از تنظیمات دوباره اضافه کنید.";
 "App Language" = "زبان برنامه";
-"Restart App" = "راه‌اندازی مجدد برنامه";
-"The app will close to apply the new language." = "برنامه برای اعمال زبان جدید بسته می‌شود.";
 
 /* Overview */
 "Show More" = "نمایش بیشتر";
@@ -221,6 +200,8 @@
 /* Player Extended */
 "Slow Scrubbing" = "مرور آهسته";
 "Subtitle Delay" = "تأخیر زیرنویس";
+"%@ earlier" = "%@ زودتر";
+"%@ later" = "%@ دیرتر";
 "Secondary Language" = "زبان دوم";
 
 /* Misc */
@@ -228,7 +209,6 @@
 "Scan" = "جستجو";
 "Scanning…" = "در حال جستجو…";
 "Add New Server" = "افزودن سرور جدید";
-"Hide" = "پنهان";
 "OK" = "تأیید";
 "Music Videos" = "ویدیوهای موسیقی";
 "Collections" = "مجموعه‌ها";
@@ -253,13 +233,10 @@
 "Direct play error" = "خطای پخش مستقیم";
 "Resolution not supported" = "وضوح تصویر پشتیبانی نمی‌شود";
 "Sample rate not supported" = "نرخ نمونه‌برداری پشتیبانی نمی‌شود";
-"Reason" = "دلیل";
-"Reason: Manual quality (%@)" = "دلیل: کیفیت دستی (%@)";
 "Connecting" = "در حال اتصال";
 "Poor" = "ضعیف";
 "Slow" = "کند";
 "Fair" = "متوسط";
-"Good" = "خوب";
 
 /* Playback */
 "Resume" = "ادامه";
@@ -284,8 +261,6 @@
 "Remove all downloads for “%@”?" = "همه دانلودهای “%@” حذف شوند؟";
 
 /* Selection Mode */
-"Select All" = "انتخاب همه";
-"Deselect All" = "لغو انتخاب همه";
 "Delete Selected (%lld)" = "حذف انتخاب‌شده (%lld)";
 "Remove %lld downloads (%@)?" = "%lld دانلود حذف شود (%@)؟";
 "Delete (%lld)" = "حذف (%lld)";
@@ -308,7 +283,6 @@
 "Speed" = "سرعت";
 
 /* Quick Connect */
-"Buffering" = "در حال بارگذاری";
 "Quick Connect" = "اتصال سریع";
 "Waiting for approval…" = "در انتظار تأیید…";
 
@@ -328,14 +302,11 @@
 
 /* Alias */
 "e.g. Home, Remote, VPN…" = "مثلاً خانه، ریموت، VPN…";
-"Label shown in the home screen badge and account bubbles. Leave empty to use the server address." = "برچسب نمایش داده شده در نشان صفحه اصلی و حباب‌های حساب. برای استفاده از آدرس سرور خالی بگذارید.";
 
 /* Stats HUD */
-"LOCAL FILE" = "فایل محلی";
 "LOCAL PLAY" = "پخش محلی";
 "TRANSCODE" = "تبدیل";
 "DIRECT PLAY" = "پخش مستقیم";
-"Disk" = "دیسک";
 "Dropped: %lld frames" = "از دست رفته: %lld فریم";
 
 /* Time Formats */
@@ -355,11 +326,8 @@
 "No Channels" = "کانالی یافت نشد";
 "No live TV channels found on this server." = "هیچ کانال تلویزیون زنده‌ای در این سرور یافت نشد.";
 "Channels" = "کانال‌ها";
-"Watch" = "تماشا";
 "Retry" = "تلاش مجدد";
 "LIVE" = "زنده";
-"Add to Favorites" = "افزودن به علاقه‌مندی‌ها";
-"Remove from Favorites" = "حذف از علاقه‌مندی‌ها";
 
 
 /* Pro Paywall */
@@ -375,9 +343,7 @@
 "One-time purchase. Lifetime updates." = "خرید یک‌باره. به‌روزرسانی‌های مادام‌العمر.";
 "Get Lifetime Access" = "دسترسی مادام‌العمر دریافت کنید";
 "One-time purchase. No subscription. Family Sharing supported." = "خرید یک‌باره. بدون اشتراک. اشتراک خانوادگی پشتیبانی می‌شود.";
-"Product not available. Try again later." = "محصول در دسترس نیست. بعداً دوباره امتحان کنید.";
 "Purchase pending approval." = "خرید در انتظار تأیید است.";
-"Pro Active" = "Pro فعال";
 "Upgrade to Pro" = "ارتقا به Pro";
 "Download Settings" = "تنظیمات دانلود";
 "Downloads Tab" = "زبانه دانلودها";
@@ -462,7 +428,7 @@
 "Ambient Light" = "نور محیطی";
 "Subtle" = "ملایم";
 "Strong" = "قوی";
-"Fills the black bars beside the video with the colours at the edges of the picture. Shown when the video is fitted to the screen." = "نوارهای سیاه کنار ویدیو را با رنگ‌های لبه‌های تصویر پر می‌کند. وقتی ویدیو در صفحه جا شده باشد نمایش داده می‌شود.";
+"Fills the black bars beside the video with the colours at the edges of the picture." = "نوارهای سیاه کنار ویدیو را با رنگ‌های لبه‌های تصویر پر می‌کند.";
 
 "Details" = "جزئیات";
 "Director" = "کارگردان";
@@ -473,18 +439,13 @@
 
 /* Playback route (stats HUD) */
 "Auto" = "خودکار";
-"Decoder" = "رمزگشا";
 "Hardware" = "سخت‌افزار";
 "Software" = "نرم‌افزار";
-"Fallback" = "جایگزین";
 "ORIGINAL FILE" = "فایل اصلی";
 "DIRECT STREAM" = "پخش جریانی مستقیم";
 "Fit" = "متناسب";
 "No Audio" = "بدون صدا";
 "No Subtitles" = "بدون زیرنویس";
-"≈ %.1f GB/h" = "≈ %.1f گیگابایت/ساعت";
-"Prefer Apple Player" = "ترجیح پخش‌کننده Apple";
-"On: Apple's player is used wherever possible, which needs less CPU. MKV files are repackaged on this device without re-encoding the video; the server may convert DTS and TrueHD audio. Off: MKV files play directly, with all audio formats." = "روشن: هر جا ممکن باشد از پخش‌کننده Apple استفاده می‌شود که پردازنده کمتری مصرف می‌کند. فایل‌های MKV روی همین دستگاه بدون رمزگذاری دوباره ویدیو بسته‌بندی می‌شوند؛ سرور ممکن است صدای DTS و TrueHD را تبدیل کند. خاموش: فایل‌های MKV مستقیم و با همه قالب‌های صوتی پخش می‌شوند.";
 "Interrupted" = "قطع شد";
 "Restart Download" = "شروع دوباره دانلود";
 "Selected playback quality is unavailable" = "کیفیت پخش انتخاب‌شده در دسترس نیست";
@@ -493,3 +454,21 @@
 "Redeem Code" = "استفاده از کد";
 "Delete All (%lld episodes)" = "حذف همه (%lld قسمت)";
 "%@ on %@ is already in your account list." = "%1$@ در %2$@ از قبل در فهرست حساب‌های شما هست.";
+"Previous" = "قبلی";
+"Next" = "بعدی";
+"Back 10 seconds" = "۱۰ ثانیه عقب";
+"Forward 10 seconds" = "۱۰ ثانیه جلو";
+"Track %lld" = "قطعه %lld";
+"Commentary" = "تفسیر";
+"Forced" = "اجباری";
+"Dub" = "دوبله";
+"Unknown" = "نامشخص";
+"Hot" = "داغ";
+"Very Hot" = "بسیار داغ";
+"Actor" = "بازیگر";
+"GuestStar" = "بازیگر مهمان";
+"Writer" = "نویسنده";
+"Producer" = "تهیه‌کننده";
+"Composer" = "آهنگساز";
+"Creator" = "خالق";
+"Shown in the account menu. Leave empty to use the server address." = "در منوی حساب‌ها نمایش داده می‌شود. برای استفاده از نشانی سرور خالی بگذارید.";

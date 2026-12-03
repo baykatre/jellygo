@@ -306,11 +306,11 @@ final class ItemDetailViewModel: ObservableObject {
         seasons = seasonNums.map { num in
             let seasonId = "\(seriesId)_offline_s\(num)"
             return JellyfinItem(
-                id: seasonId, name: "Season \(num)", type: "Season",
+                id: seasonId, name: String(localized: "Season \(num)", bundle: AppState.currentBundle), type: "Season",
                 overview: nil, productionYear: nil,
                 communityRating: nil, criticRating: nil, runTimeTicks: nil,
                 seriesName: eps.first?.seriesName, seriesId: seriesId,
-                seasonName: "Season \(num)", indexNumber: num, parentIndexNumber: nil,
+                seasonName: String(localized: "Season \(num)", bundle: AppState.currentBundle), indexNumber: num, parentIndexNumber: nil,
                 userData: nil, imageBlurHashes: nil, primaryImageAspectRatio: nil,
                 genres: nil, officialRating: nil, taglines: nil, people: nil,
                 premiereDate: nil, mediaStreams: nil, mediaSources: nil,
@@ -367,11 +367,11 @@ final class ItemDetailViewModel: ObservableObject {
             seasons = seasonNums.map { num in
                 let seasonId = "\(seriesId)_offline_s\(num)"
                 return JellyfinItem(
-                    id: seasonId, name: "Season \(num)", type: "Season",
+                    id: seasonId, name: String(localized: "Season \(num)", bundle: AppState.currentBundle), type: "Season",
                     overview: nil, productionYear: nil,
                     communityRating: nil, criticRating: nil, runTimeTicks: nil,
                     seriesName: downloadedEps.first?.seriesName, seriesId: seriesId,
-                    seasonName: "Season \(num)", indexNumber: num, parentIndexNumber: nil,
+                    seasonName: String(localized: "Season \(num)", bundle: AppState.currentBundle), indexNumber: num, parentIndexNumber: nil,
                     userData: nil, imageBlurHashes: nil, primaryImageAspectRatio: nil,
                     genres: nil, officialRating: nil, taglines: nil, people: nil,
                     premiereDate: nil, mediaStreams: nil, mediaSources: nil,

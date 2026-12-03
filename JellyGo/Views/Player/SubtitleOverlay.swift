@@ -3,7 +3,7 @@ import Combine
 
 // MARK: - SRT Parser
 
-struct SubtitleEntry {
+nonisolated struct SubtitleEntry {
     let index: Int
     let start: Double   // seconds
     let end: Double     // seconds
@@ -22,7 +22,7 @@ struct SubtitleEntry {
     }
 }
 
-enum SRTParser {
+nonisolated enum SRTParser {
     static func parse(_ content: String) -> [SubtitleEntry] {
         var entries: [SubtitleEntry] = []
         let blocks = content.components(separatedBy: "\n\n")
@@ -65,7 +65,7 @@ enum SRTParser {
 
 // MARK: - VTT Parser
 
-enum VTTParser {
+nonisolated enum VTTParser {
     static func parse(_ content: String) -> [SubtitleEntry] {
         var entries: [SubtitleEntry] = []
         let lines = content.components(separatedBy: .newlines)
@@ -118,7 +118,7 @@ enum VTTParser {
 
 // MARK: - ASS/SSA Parser
 
-enum ASSParser {
+nonisolated enum ASSParser {
     static func parse(_ content: String) -> [SubtitleEntry] {
         var entries: [SubtitleEntry] = []
         let lines = content.components(separatedBy: .newlines)
@@ -303,6 +303,8 @@ final class SubtitleManager: ObservableObject {
 
 struct SubtitleOverlayView: View {
     @ObservedObject var manager: SubtitleManager
+    /// Room the controls need at the bottom while they are shown.
+    var clearance: CGFloat = 0
     @EnvironmentObject private var appState: AppState
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -355,7 +357,8 @@ struct SubtitleOverlayView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .frame(maxWidth: horizontalSizeClass == .regular ? 900 : .infinity)
-                    .padding(.bottom, appState.subtitleBottomPadding)
+                    .padding(.bottom, max(appState.subtitleBottomPadding, clearance))
+                    .animation(.easeInOut(duration: 0.25), value: clearance)
                     .padding(.horizontal, 60)
             }
             .allowsHitTesting(false)

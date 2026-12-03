@@ -179,7 +179,7 @@ struct JellyfinItem: Codable, Identifiable, Hashable {
             let out = DateFormatter()
             out.dateStyle = .medium
             out.timeStyle = .none
-            out.locale = Locale.current
+            out.locale = AppState.textLocale
             return out.string(from: date)
         }
         return String(raw.prefix(10))
@@ -229,7 +229,7 @@ struct JellyfinProgram: Codable, Identifiable, Hashable {
         guard let s = fmt.date(from: start), let e = fmt.date(from: end) else { return nil }
         let tf = DateFormatter()
         tf.dateFormat = "HH:mm"
-        tf.locale = Locale.current
+        tf.locale = AppState.textLocale
         return "\(tf.string(from: s)) - \(tf.string(from: e))"
     }
 
@@ -392,7 +392,7 @@ struct JellyfinMediaStream: Codable, Hashable {
         // Resolve base language name from ISO code
         var base: String?
         if let lang = language {
-            let locale = Locale.current
+            let locale = AppState.textLocale
             if let name = locale.localizedString(forLanguageCode: lang), name != lang {
                 base = name
             }
@@ -412,17 +412,17 @@ struct JellyfinMediaStream: Codable, Hashable {
         guard let t = title?.lowercased() else { return [] }
         var tags: [String] = []
         if t.contains("audio description") || t.contains("descriptive") { tags.append("AD") }
-        if t.contains("commentary") { tags.append("Commentary") }
+        if t.contains("commentary") { tags.append(String(localized: "Commentary", bundle: AppState.currentBundle)) }
         if t.contains("sdh") { tags.append("SDH") }
-        if t.contains("forced") { tags.append("Forced") }
+        if t.contains("forced") { tags.append(String(localized: "Forced", bundle: AppState.currentBundle)) }
         if t.contains("hearing impaired") || t.contains("hi)") || t.contains("[hi]") { tags.append("HI") }
-        if t.contains("dubb") { tags.append("Dub") }
+        if t.contains("dubb") { tags.append(String(localized: "Dub", bundle: AppState.currentBundle)) }
         return tags
     }
 
     /// Label for audio stream selection (e.g. "English", "Japanese (AD)", "Turkish - 5.1")
     var audioLabel: String {
-        let name = languageName ?? displayTitle ?? language ?? "Unknown"
+        let name = languageName ?? displayTitle ?? language ?? String(localized: "Unknown", bundle: AppState.currentBundle)
         if codec?.lowercased().contains("truehd") == true {
             return "\(name) (TrueHD)"
         }
