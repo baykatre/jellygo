@@ -116,7 +116,10 @@ struct ExploreView: View {
             }
             .ignoresSafeArea(edges: .top)
             .scrollEdgeEffectHidden(true, for: .top)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+            // With the bottom inset, so the hero keeps its height when a pushed page hides the tab bar.
+            .onGeometryChange(for: CGSize.self) {
+                CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.bottom)
+            } action: { newSize in
                 if newSize.width > 0, newSize.height > 0,
                    abs(newSize.width - viewportSize.width) > 1 || abs(newSize.height - viewportSize.height) > 1 {
                     viewportSize = newSize

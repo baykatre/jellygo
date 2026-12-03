@@ -168,7 +168,7 @@ enum HeroBannerLayout {
             let height = max(min(widthBased, heightCap), 460)
             return (CGSize(width: width, height: height), height, true)
         }
-        let compactHeight = viewportHeight > 0 ? min(680, max(viewportHeight * 0.78, 480)) : 680
+        let compactHeight = viewportHeight > 0 ? min(680, max(viewportHeight * 0.70, 480)) : 680
         let compactImageHeight = (compactHeight * (590.0 / 680.0)).rounded()
         return (CGSize(width: width, height: compactHeight), compactImageHeight, false)
     }
