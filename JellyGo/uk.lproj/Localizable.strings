@@ -342,7 +342,7 @@
 "All Future Pro Features" = "Усі майбутні функції Pro";
 "One-time purchase. Lifetime updates." = "Одноразова покупка. Довічні оновлення.";
 "Get Lifetime Access" = "Отримати довічний доступ";
-"One-time purchase. No subscription. Family Sharing supported." = "Одноразова покупка. Без підписки. Підтримка Сімейного доступу.";
+"One-time purchase. No subscription." = "Одноразова покупка. Без підписки.";
 "Purchase pending approval." = "Покупка очікує підтвердження.";
 "Upgrade to Pro" = "Перейти на Pro";
 "Download Settings" = "Параметри завантажень";
@@ -450,7 +450,6 @@
 "Restart Download" = "Почати завантаження заново";
 "Selected playback quality is unavailable" = "Вибрана якість відтворення недоступна";
 "Couldn't load pricing from the App Store." = "Не вдалося завантажити ціни з App Store.";
-"Family Sharing" = "Сімейний доступ";
 "Redeem Code" = "Активувати код";
 "Delete All (%lld episodes)" = "Видалити все (епізодів: %lld)";
 "%@ on %@ is already in your account list." = "%1$@ на %2$@ уже є у вашому списку облікових записів.";

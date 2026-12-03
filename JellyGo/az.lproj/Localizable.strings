@@ -342,7 +342,7 @@
 "All Future Pro Features" = "Bütün Gələcək Pro Funksiyaları";
 "One-time purchase. Lifetime updates." = "Birdəfəlik alış. Ömürlük yeniləmələr.";
 "Get Lifetime Access" = "Ömürlük Giriş Əldə Et";
-"One-time purchase. No subscription. Family Sharing supported." = "Birdəfəlik alış. Abunəlik yoxdur. Ailə Paylaşımı dəstəklənir.";
+"One-time purchase. No subscription." = "Birdəfəlik alış. Abunəlik yoxdur.";
 "Purchase pending approval." = "Alış təsdiq gözləyir.";
 "Upgrade to Pro" = "Pro-ya Yüksəlt";
 "Download Settings" = "Yükləmə ayarları";
@@ -450,7 +450,6 @@
 "Restart Download" = "Yükləməni yenidən başlat";
 "Selected playback quality is unavailable" = "Seçilmiş oxutma keyfiyyəti əlçatan deyil";
 "Couldn't load pricing from the App Store." = "Qiymətlər App Store-dan yüklənə bilmədi.";
-"Family Sharing" = "Ailə Paylaşımı";
 "Redeem Code" = "Kodu aktivləşdir";
 "Delete All (%lld episodes)" = "Hamısını sil (%lld epizod)";
 "%@ on %@ is already in your account list." = "%2$@ serverindəki %1$@ artıq hesab siyahınızdadır.";

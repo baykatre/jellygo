@@ -340,7 +340,7 @@
 "All Future Pro Features" = "All Future Pro Features";
 "One-time purchase. Lifetime updates." = "One-time purchase. Lifetime updates.";
 "Get Lifetime Access" = "Get Lifetime Access";
-"One-time purchase. No subscription. Family Sharing supported." = "One-time purchase. No subscription. Family Sharing supported.";
+"One-time purchase. No subscription." = "One-time purchase. No subscription.";
 "Purchase pending approval." = "Purchase pending approval.";
 "Upgrade to Pro" = "Upgrade to Pro";
 "Download Settings" = "Download Settings";
@@ -450,7 +450,6 @@
 "No Audio" = "No Audio";
 "No Subtitles" = "No Subtitles";
 "Couldn't load pricing from the App Store." = "Couldn't load pricing from the App Store.";
-"Family Sharing" = "Family Sharing";
 "Redeem Code" = "Redeem Code";
 "Delete All (%lld episodes)" = "Delete All (%lld episodes)";
 "%@ on %@ is already in your account list." = "%@ on %@ is already in your account list.";

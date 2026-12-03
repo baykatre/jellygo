@@ -342,7 +342,7 @@
 "All Future Pro Features" = "جميع ميزات Pro المستقبلية";
 "One-time purchase. Lifetime updates." = "شراء لمرة واحدة. تحديثات مدى الحياة.";
 "Get Lifetime Access" = "احصل على الوصول مدى الحياة";
-"One-time purchase. No subscription. Family Sharing supported." = "شراء لمرة واحدة. لا اشتراك. مشاركة عائلية مدعومة.";
+"One-time purchase. No subscription." = "شراء لمرة واحدة. لا اشتراك.";
 "Purchase pending approval." = "الشراء في انتظار الموافقة.";
 "Upgrade to Pro" = "الترقية إلى Pro";
 "Download Settings" = "إعدادات التنزيل";
@@ -450,7 +450,6 @@
 "Restart Download" = "إعادة بدء التنزيل";
 "Selected playback quality is unavailable" = "جودة التشغيل المحددة غير متاحة";
 "Couldn't load pricing from the App Store." = "تعذّر تحميل الأسعار من App Store.";
-"Family Sharing" = "المشاركة العائلية";
 "Redeem Code" = "استرداد الرمز";
 "Delete All (%lld episodes)" = "حذف الكل (%lld حلقة)";
 "%@ on %@ is already in your account list." = "%1$@ على %2$@ موجود بالفعل في قائمة حساباتك.";

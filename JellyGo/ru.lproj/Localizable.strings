@@ -342,7 +342,7 @@
 "All Future Pro Features" = "Все будущие функции Pro";
 "One-time purchase. Lifetime updates." = "Разовая покупка. Пожизненные обновления.";
 "Get Lifetime Access" = "Получить пожизненный доступ";
-"One-time purchase. No subscription. Family Sharing supported." = "Разовая покупка. Без подписки. Поддержка Семейного доступа.";
+"One-time purchase. No subscription." = "Разовая покупка. Без подписки.";
 "Purchase pending approval." = "Покупка ожидает одобрения.";
 "Upgrade to Pro" = "Перейти на Pro";
 "Download Settings" = "Настройки загрузок";
@@ -450,7 +450,6 @@
 "Restart Download" = "Начать загрузку заново";
 "Selected playback quality is unavailable" = "Выбранное качество воспроизведения недоступно";
 "Couldn't load pricing from the App Store." = "Не удалось загрузить цены из App Store.";
-"Family Sharing" = "Семейный доступ";
 "Redeem Code" = "Активировать код";
 "Delete All (%lld episodes)" = "Удалить все (эпизодов: %lld)";
 "%@ on %@ is already in your account list." = "%1$@ на %2$@ уже есть в вашем списке аккаунтов.";

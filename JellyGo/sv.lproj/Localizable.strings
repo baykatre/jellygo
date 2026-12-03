@@ -342,7 +342,7 @@
 "All Future Pro Features" = "Alla framtida Pro-funktioner";
 "One-time purchase. Lifetime updates." = "Engångsköp. Livstidsuppdateringar.";
 "Get Lifetime Access" = "Få livstidstillgång";
-"One-time purchase. No subscription. Family Sharing supported." = "Engångsköp. Ingen prenumeration. Familjedelning stöds.";
+"One-time purchase. No subscription." = "Engångsköp. Ingen prenumeration.";
 "Purchase pending approval." = "Köpet väntar på godkännande.";
 "Upgrade to Pro" = "Uppgradera till Pro";
 "Download Settings" = "Nedladdningsinställningar";
@@ -450,7 +450,6 @@
 "Restart Download" = "Starta om nedladdning";
 "Selected playback quality is unavailable" = "Den valda uppspelningskvaliteten är inte tillgänglig";
 "Couldn't load pricing from the App Store." = "Det gick inte att läsa in priser från App Store.";
-"Family Sharing" = "Familjedelning";
 "Redeem Code" = "Lös in kod";
 "Delete All (%lld episodes)" = "Ta bort alla (%lld avsnitt)";
 "%@ on %@ is already in your account list." = "%1$@ på %2$@ finns redan i din kontolista.";

@@ -342,7 +342,7 @@
 "All Future Pro Features" = "所有未来的 Pro 功能";
 "One-time purchase. Lifetime updates." = "一次性购买。终身更新。";
 "Get Lifetime Access" = "获取终身访问权限";
-"One-time purchase. No subscription. Family Sharing supported." = "一次性购买。无订阅。支持家人共享。";
+"One-time purchase. No subscription." = "一次性购买。无订阅。";
 "Purchase pending approval." = "购买等待批准。";
 "Upgrade to Pro" = "升级到 Pro";
 "Download Settings" = "下载设置";
@@ -450,7 +450,6 @@
 "Restart Download" = "重新开始下载";
 "Selected playback quality is unavailable" = "所选播放画质不可用";
 "Couldn't load pricing from the App Store." = "无法从 App Store 加载价格。";
-"Family Sharing" = "家人共享";
 "Redeem Code" = "兑换代码";
 "Delete All (%lld episodes)" = "全部删除（%lld 集）";
 "%@ on %@ is already in your account list." = "%2$@ 上的 %1$@ 已在账户列表中。";

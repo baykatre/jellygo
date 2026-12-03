@@ -342,7 +342,7 @@
 "All Future Pro Features" = "Todos os recursos Pro futuros";
 "One-time purchase. Lifetime updates." = "Compra única. Atualizações vitalícias.";
 "Get Lifetime Access" = "Obter acesso vitalício";
-"One-time purchase. No subscription. Family Sharing supported." = "Compra única. Sem assinatura. Compartilhamento Familiar suportado.";
+"One-time purchase. No subscription." = "Compra única. Sem assinatura.";
 "Purchase pending approval." = "Compra aguardando aprovação.";
 "Upgrade to Pro" = "Atualizar para Pro";
 "Download Settings" = "Ajustes de downloads";
@@ -450,7 +450,6 @@
 "Restart Download" = "Reiniciar download";
 "Selected playback quality is unavailable" = "A qualidade de reprodução selecionada não está disponível";
 "Couldn't load pricing from the App Store." = "Não foi possível carregar os preços da App Store.";
-"Family Sharing" = "Compartilhamento Familiar";
 "Redeem Code" = "Resgatar código";
 "Delete All (%lld episodes)" = "Excluir tudo (%lld episódios)";
 "%@ on %@ is already in your account list." = "%1$@ em %2$@ já está na sua lista de contas.";

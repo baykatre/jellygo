@@ -340,7 +340,7 @@
 "All Future Pro Features" = "Tüm Gelecek Pro Özellikleri";
 "One-time purchase. Lifetime updates." = "Tek seferlik ödeme. Ömür boyu güncelleme.";
 "Get Lifetime Access" = "Ömür Boyu Erişim Al";
-"One-time purchase. No subscription. Family Sharing supported." = "Tek seferlik ödeme. Abonelik yok. Aile Paylaşımı destekli.";
+"One-time purchase. No subscription." = "Tek seferlik ödeme. Abonelik yok.";
 "Purchase pending approval." = "Satın alma onay bekliyor.";
 "Upgrade to Pro" = "Pro'ya Yükselt";
 "Download Settings" = "İndirme Ayarları";
@@ -450,7 +450,6 @@
 "No Audio" = "Ses Yok";
 "No Subtitles" = "Altyazı Yok";
 "Couldn't load pricing from the App Store." = "Fiyatlar App Store'dan yüklenemedi.";
-"Family Sharing" = "Aile Paylaşımı";
 "Redeem Code" = "Kodu kullan";
 "Delete All (%lld episodes)" = "Tümünü sil (%lld bölüm)";
 "%@ on %@ is already in your account list." = "%2$@ üzerindeki %1$@ zaten hesap listenizde.";

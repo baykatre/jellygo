@@ -219,31 +219,21 @@ struct PaywallView: View {
             .buttonStyle(.plain)
             .disabled(store.isLoading || store.isLoadingProduct)
 
-            HStack(spacing: 16) {
-                Button {
-                    showRedemption = true
-                } label: {
-                    Label(String(localized: "Redeem Code", bundle: bundle), systemImage: "ticket.fill")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.tint)
-                }
-                .offerCodeRedemption(isPresented: $showRedemption) { result in
-                    if case .success = result {
-                        Task { await store.refreshEntitlement() }
-                    }
-                }
-
-                Text("·")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-
-                Text(String(localized: "Family Sharing", bundle: bundle))
+            Button {
+                showRedemption = true
+            } label: {
+                Label(String(localized: "Redeem Code", bundle: bundle), systemImage: "ticket.fill")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.tint)
+            }
+            .offerCodeRedemption(isPresented: $showRedemption) { result in
+                if case .success = result {
+                    Task { await store.refreshEntitlement() }
+                }
             }
             .padding(.top, 4)
 
-            Text(String(localized: "One-time purchase. No subscription. Family Sharing supported.", bundle: bundle))
+            Text(String(localized: "One-time purchase. No subscription.", bundle: bundle))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)

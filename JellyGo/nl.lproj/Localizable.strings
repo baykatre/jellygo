@@ -342,7 +342,7 @@
 "All Future Pro Features" = "Alle toekomstige Pro-functies";
 "One-time purchase. Lifetime updates." = "Eenmalige aankoop. Levenslange updates.";
 "Get Lifetime Access" = "Krijg levenslange toegang";
-"One-time purchase. No subscription. Family Sharing supported." = "Eenmalige aankoop. Geen abonnement. Delen met gezin ondersteund.";
+"One-time purchase. No subscription." = "Eenmalige aankoop. Geen abonnement.";
 "Purchase pending approval." = "Aankoop wacht op goedkeuring.";
 "Upgrade to Pro" = "Upgrade naar Pro";
 "Download Settings" = "Downloadinstellingen";
@@ -450,7 +450,6 @@
 "Restart Download" = "Download opnieuw starten";
 "Selected playback quality is unavailable" = "De geselecteerde afspeelkwaliteit is niet beschikbaar";
 "Couldn't load pricing from the App Store." = "Kan de prijzen niet laden uit de App Store.";
-"Family Sharing" = "Delen met gezin";
 "Redeem Code" = "Code inwisselen";
 "Delete All (%lld episodes)" = "Alles verwijderen (%lld afleveringen)";
 "%@ on %@ is already in your account list." = "%1$@ op %2$@ staat al in je accountlijst.";

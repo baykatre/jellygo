@@ -342,7 +342,7 @@
 "All Future Pro Features" = "今後のすべての Pro 機能";
 "One-time purchase. Lifetime updates." = "一度の購入。生涯アップデート。";
 "Get Lifetime Access" = "生涯アクセスを取得";
-"One-time purchase. No subscription. Family Sharing supported." = "一度の購入。サブスクリプションなし。ファミリー共有対応。";
+"One-time purchase. No subscription." = "一度の購入。サブスクリプションなし。";
 "Purchase pending approval." = "購入は承認待ちです。";
 "Upgrade to Pro" = "Pro にアップグレード";
 "Download Settings" = "ダウンロード設定";
@@ -450,7 +450,6 @@
 "Restart Download" = "ダウンロードをやり直す";
 "Selected playback quality is unavailable" = "選択した再生品質は利用できません";
 "Couldn't load pricing from the App Store." = "App Storeから価格を読み込めませんでした。";
-"Family Sharing" = "ファミリー共有";
 "Redeem Code" = "コードを使う";
 "Delete All (%lld episodes)" = "すべて削除（%lld エピソード）";
 "%@ on %@ is already in your account list." = "%2$@の%1$@はすでにアカウント一覧にあります。";

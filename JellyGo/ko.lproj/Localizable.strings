@@ -342,7 +342,7 @@
 "All Future Pro Features" = "모든 미래의 Pro 기능";
 "One-time purchase. Lifetime updates." = "일회 구매. 평생 업데이트.";
 "Get Lifetime Access" = "평생 액세스 받기";
-"One-time purchase. No subscription. Family Sharing supported." = "일회 구매. 구독 없음. 가족 공유 지원.";
+"One-time purchase. No subscription." = "일회 구매. 구독 없음.";
 "Purchase pending approval." = "구매가 승인 대기 중입니다.";
 "Upgrade to Pro" = "Pro로 업그레이드";
 "Download Settings" = "다운로드 설정";
@@ -450,7 +450,6 @@
 "Restart Download" = "다운로드 다시 시작";
 "Selected playback quality is unavailable" = "선택한 재생 화질을 사용할 수 없습니다";
 "Couldn't load pricing from the App Store." = "App Store에서 가격을 불러오지 못했습니다.";
-"Family Sharing" = "가족 공유";
 "Redeem Code" = "코드 교환";
 "Delete All (%lld episodes)" = "모두 삭제 (에피소드 %lld개)";
 "%@ on %@ is already in your account list." = "%2$@의 %1$@ 계정은 이미 계정 목록에 있습니다.";

@@ -342,7 +342,7 @@
 "All Future Pro Features" = "همه ویژگی‌های آینده Pro";
 "One-time purchase. Lifetime updates." = "خرید یک‌باره. به‌روزرسانی‌های مادام‌العمر.";
 "Get Lifetime Access" = "دسترسی مادام‌العمر دریافت کنید";
-"One-time purchase. No subscription. Family Sharing supported." = "خرید یک‌باره. بدون اشتراک. اشتراک خانوادگی پشتیبانی می‌شود.";
+"One-time purchase. No subscription." = "خرید یک‌باره. بدون اشتراک.";
 "Purchase pending approval." = "خرید در انتظار تأیید است.";
 "Upgrade to Pro" = "ارتقا به Pro";
 "Download Settings" = "تنظیمات دانلود";
@@ -450,7 +450,6 @@
 "Restart Download" = "شروع دوباره دانلود";
 "Selected playback quality is unavailable" = "کیفیت پخش انتخاب‌شده در دسترس نیست";
 "Couldn't load pricing from the App Store." = "بارگیری قیمت‌ها از App Store ممکن نشد.";
-"Family Sharing" = "اشتراک خانوادگی";
 "Redeem Code" = "استفاده از کد";
 "Delete All (%lld episodes)" = "حذف همه (%lld قسمت)";
 "%@ on %@ is already in your account list." = "%1$@ در %2$@ از قبل در فهرست حساب‌های شما هست.";
