@@ -1231,7 +1231,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 self.statsVideoRange = dpVideo?.videoRangeType ?? dpVideo?.videoRange ?? "SDR"
                 self.statsAudioCodec = dpAudio?.codec?.uppercased() ?? "\u{2014}"
                 self.statsAudioLabel = dpAudio?.audioLabel ?? dpAudio?.language ?? ""
-                self.statsContainer = item.mediaSources?.first?.container?.uppercased() ?? "\u{2014}"
+                self.statsContainer = AVPlayerCompatibility.name(of: item.mediaSources?.first?.container)
                 self.statsIsTranscoding = false
                 self.statsPlayMethod = .originalFile
                 self.statsTranscodeReasons = []
@@ -1587,7 +1587,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                     ? (audioStream?.languageName ?? audioStream?.displayTitle ?? audioStream?.language ?? "")
                     : aLabel
                 // "MKV → MP4": the container is changed on this device.
-                self.statsContainer = (source.container?.uppercased() ?? "\u{2014}") + (method == .deviceRemux ? " → MP4" : "")
+                let container = AVPlayerCompatibility.name(of: source.container)
+                self.statsContainer = container + (method == .deviceRemux && container != "MP4" ? " → MP4" : "")
                 self.statsIsTranscoding = videoReencoded
                 self.statsPlayMethod = method
                 self.statsTranscodeReasons = reasons

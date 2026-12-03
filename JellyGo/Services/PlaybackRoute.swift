@@ -134,6 +134,11 @@ nonisolated enum AVPlayerCompatibility {
         (container ?? "").lowercased().split(separator: ",").contains { ["mp4", "m4v", "mov"].contains($0) }
     }
 
+    /// For the statistics. Jellyfin calls an MP4 "mov" or "mov,mp4,m4a,3gp,3g2,mj2".
+    static func name(of container: String?) -> String {
+        opens(container: container) ? "MP4" : container?.uppercased() ?? "\u{2014}"
+    }
+
     /// Files often carry TrueHD or DTS next to an AC3/EAC3 of the same language. Unless the user
     /// asked for that very track, the second one plays as it is; the server would turn the first
     /// into AAC. Nil if there is none.

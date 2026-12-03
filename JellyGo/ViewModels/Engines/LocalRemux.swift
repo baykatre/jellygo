@@ -708,6 +708,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         }
         defer { dropHeld(); av_packet_free(&packet) }
         var failures = 0
+        var mustSeek = false // also behind a segment that was kept and is not written again
 
         while true {
             lock.lock()
@@ -730,7 +731,8 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             lock.unlock()
 
             do {
-                if target != nil {
+                if target != nil || segment.done { mustSeek = true }
+                if mustSeek, !segment.done {
                     dropHeld()
                     // Forget an earlier network error.
                     network?.recover()
@@ -738,6 +740,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                     input!.pointee.pb.pointee.eof_reached = 0
                     try check(av_seek_frame(input, Int32(videoIndex), startStamps[n] + seekDelay, AVSEEK_FLAG_BACKWARD), "seek")
                     try openOutput()
+                    mustSeek = false
                 }
                 if !segment.done { try autoreleasepool { try produce(n, into: segment, &packet!, &held) } }
                 failures = 0
@@ -790,7 +793,8 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             guard let stream = avformat_new_stream(output, nil), let source = input.pointee.streams[index] else { throw Failure(reason: "muxer stream") }
             try check(avcodec_parameters_copy(stream.pointee.codecpar, source.pointee.codecpar), "parameters")
             stream.pointee.codecpar.pointee.codec_tag = index == videoIndex ? videoTag : 0
-            stream.pointee.time_base = index == videoIndex ? AVRational(num: 1, den: 16000) : source.pointee.time_base
+            // The file's own, so that no time is rounded. The muxer refines a coarse one (Matroska's milliseconds).
+            stream.pointee.time_base = source.pointee.time_base
         }
         let size: Int32 = 64 * 1024
         output.pointee.pb = avio_alloc_context(av_malloc(Int(size))!.assumingMemoryBound(to: UInt8.self), size, 1,
@@ -853,6 +857,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         let end = n + 1 < starts.count ? starts[n + 1] : Double.infinity
         let endStamp = n + 1 < starts.count ? startStamps[n + 1] : Int64.max
         var videoDone = false, audioDone = false
+        var nextKeyframe: Int64?
         var fragmentStart: Double?
         let pieceCount = pieces(n), pieceLength = length(n) / Double(pieceCount)
         var nextPiece = 1
@@ -893,6 +898,10 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                 }
                 fragmentStart = fragmentStart ?? seconds
                 frame!.pointee.dts = min(time - back, frame!.pointee.pts)
+                // A frame that lasts into the next one makes the muxer drop the next one's display time.
+                if let next = times.min() ?? nextKeyframe, next > time {
+                    frame!.pointee.duration = min(next - time, frame!.pointee.duration > 0 ? frame!.pointee.duration : next - time)
+                }
                 try write(frame!, to: 0, from: videoBase)
             }
         }
@@ -904,7 +913,11 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                 if videoDone { return false }
                 // The seek may still have ended at an earlier keyframe.
                 if indexHasDecodeTimes, p.pointee.dts < startStamps[n] { return true }
-                if p.pointee.flags & AV_PKT_FLAG_KEY != 0, (indexHasDecodeTimes ? p.pointee.dts : p.pointee.pts) >= endStamp { videoDone = true; return false }
+                if p.pointee.flags & AV_PKT_FLAG_KEY != 0, (indexHasDecodeTimes ? p.pointee.dts : p.pointee.pts) >= endStamp {
+                    videoDone = true
+                    nextKeyframe = p.pointee.pts
+                    return false
+                }
                 guard let copy = av_packet_clone(p) else { throw Failure(reason: "memory") }
                 queue.append(copy)
                 times.append(p.pointee.pts)
