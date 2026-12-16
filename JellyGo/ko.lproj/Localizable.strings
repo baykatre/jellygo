@@ -471,3 +471,55 @@
 "Composer" = "작곡가";
 "Creator" = "크리에이터";
 "Shown in the account menu. Leave empty to use the server address." = "계정 메뉴에 표시됩니다. 비워 두면 서버 주소를 사용합니다.";
+
+/* Settings */
+"Change" = "변경";
+"No downloads" = "다운로드 없음";
+
+/* Live TV */
+"All Channels" = "모든 채널";
+"%lld channels" = "채널 %lld개";
+"Movies, series, channels..." = "영화, 시리즈, 채널...";
+"Downloaded · %@" = "다운로드됨 · %@";
+"Cancel Download?" = "다운로드를 취소할까요?";
+"Keep Downloading" = "계속 다운로드";
+"The part already downloaded will be removed." = "이미 받은 부분은 삭제됩니다.";
+"1 item" = "1개 항목";
+"%lld items" = "%lld개 항목";
+"%@ left" = "%@ 남음";
+"%@ free" = "%@ 사용 가능";
+"Download Next Automatically" = "다음 화 자동 다운로드";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "시청한 에피소드는 삭제되고 다음 화가 다운로드됩니다. Wi-Fi 전용.";
+"Continue: %@" = "계속: %@";
+"Up Next: %@" = "다음: %@";
+"Watched · can be removed" = "시청함 · 삭제 가능";
+"Download %@" = "%@ 다운로드";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "인트로 건너뛰기";
+"Skip Recap" = "줄거리 건너뛰기";
+"Skip Preview" = "예고 건너뛰기";
+"Skip Credits" = "크레딧 건너뛰기";
+"Next Episode" = "다음 에피소드";
+"Play · %lld s" = "재생 · %lld초";
+"Watch Credits" = "크레딧 보기";
+
+"Browse Genres" = "장르 둘러보기";
+
+"Download Queue" = "다운로드 대기열";
+"%lld in Queue" = "대기열 %lld개";
+"Back" = "뒤로";
+
+/* Settings layout */
+"Appearance" = "화면 표시";
+"General" = "일반";
+"Live TV Tab" = "라이브 TV 탭";
+"Download over Mobile Data" = "모바일 데이터로 다운로드";
+"When off, downloads wait for Wi-Fi." = "끄면 다운로드가 Wi‑Fi를 기다립니다.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "모바일 데이터";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "휴대폰 핫스팟에서도 사용됩니다. 자동에서는 서버가 이 기기에서 재생할 수 있는 것을 고르며, 낮은 제한은 데이터를 절약합니다.";
+"Posters and backgrounds are downloaded again when they are shown." = "포스터와 배경은 표시될 때 다시 다운로드됩니다.";
+"Features" = "기능";
+"None" = "없음";
+"Shows Live TV as a tab at the bottom of the screen." = "라이브 TV를 화면 하단의 탭으로 표시합니다.";

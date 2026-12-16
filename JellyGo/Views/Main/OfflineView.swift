@@ -377,9 +377,10 @@ struct OfflineView: View {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
-                            PosterCardView(item: item, serverURL: appState.serverURL)
+                            PosterCardView(item: item, serverURL: appState.serverURL, zoomId: "offline-\(title)-" + item.id)
                         }
                         .buttonStyle(.plain)
+                        .zoomLink(itemId: item.id, sourceId: "offline-\(title)-" + item.id)
                     }
                 }
                 .padding(.horizontal, 20)

@@ -98,7 +98,7 @@ nonisolated enum AVPlayerCompatibility {
             // Apple decodes HEVC only with the hvc1/dvh1 sample entry; hev1/dvhe is refused.
             if let tag = video.codecTag?.lowercased(), tag == "hev1" || tag == "dvhe" { return true }
             let codec = DeviceDecodeCapabilities.normalized(video.codec ?? "")
-            if !codec.isEmpty, !["h264", "hevc", "av1", "mpeg4"].contains(codec) { return true }
+            if !codec.isEmpty, !["h264", "hevc", "av1", "mpeg4"].contains(codec), codec != "vp9" || !DeviceDecodeCapabilities.vp9 { return true }
             if codec == "h264", (video.bitDepth ?? 8) > 8 { return true }
         }
         if let audio, !canPlay(audio: audio) { return true }
@@ -109,6 +109,12 @@ nonisolated enum AVPlayerCompatibility {
     static func canPlayRepackaged(_ video: JellyfinMediaStream?) -> Bool {
         guard let video, let codec = video.codec.map(DeviceDecodeCapabilities.normalized) else { return true }
         return ["hevc", "av1"].contains(codec) || codec == "h264" && (video.bitDepth ?? 8) <= 8
+            || codec == "vp9" && DeviceDecodeCapabilities.vp9
+    }
+
+    /// Few televisions decode these from AirPlay; the server converts them.
+    static func mustConvertForTelevision(_ video: JellyfinMediaStream?) -> Bool {
+        ["av1", "vp9"].contains(DeviceDecodeCapabilities.normalized(video?.codec ?? ""))
     }
 
     static func canPlay(audio: JellyfinMediaStream) -> Bool {
@@ -160,7 +166,12 @@ nonisolated enum DeviceDecodeCapabilities {
     static let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
     /// A17 Pro / M3 and newer.
     static let av1 = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
-    static let vp9 = VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9)
+    /// iOS keeps this decoder from apps that have not asked for it. Asking serves AVPlayer and FFmpeg alike.
+    static let vp9: Bool = {
+        guard #available(iOS 26.2, *) else { return false }
+        VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
+        return VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9)
+    }()
     /// HEVC with Dolby Vision metadata.
     static let dolbyVision = VTIsHardwareDecodeSupported(kCMVideoCodecType_DolbyVisionHEVC)
 

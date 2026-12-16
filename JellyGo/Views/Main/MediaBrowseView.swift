@@ -253,9 +253,10 @@ struct MediaBrowseView: View {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
-                            PosterCardView(item: item, serverURL: vm.serverURL)
+                            PosterCardView(item: item, serverURL: vm.serverURL, zoomId: "row-\(items.first?.id ?? "")-" + item.id)
                         }
                         .buttonStyle(.plain)
+                        .zoomLink(itemId: item.id, sourceId: "row-\(items.first?.id ?? "")-" + item.id)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -278,9 +279,10 @@ struct MediaBrowseView: View {
             LazyVGrid(columns: columns, spacing: 20) {
                 ForEach(vm.allItems) { item in
                     NavigationLink(value: item) {
-                        PosterCardView(item: item, serverURL: vm.serverURL, showYear: true)
+                        PosterCardView(item: item, serverURL: vm.serverURL, showYear: true, zoomId: "all-" + item.id)
                     }
                     .buttonStyle(.plain)
+                    .zoomLink(itemId: item.id, sourceId: "all-" + item.id)
                     .onAppear {
                         if item.id == vm.allItems.last?.id {
                             Task { await vm.loadMore(appState: appState) }

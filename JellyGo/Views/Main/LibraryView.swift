@@ -28,9 +28,10 @@ struct LibraryView: View {
                 LazyVGrid(columns: columns, spacing: 20) {
                     ForEach(vm.items) { item in
                         NavigationLink(value: item) {
-                            PosterCardView(item: item, serverURL: appState.serverURL)
+                            PosterCardView(item: item, serverURL: appState.serverURL, zoomId: "grid-" + item.id)
                         }
                         .buttonStyle(.plain)
+                        .zoomLink(itemId: item.id, sourceId: "grid-" + item.id)
                         .onAppear {
                             if item.id == vm.items.last?.id {
                                 Task { await vm.loadMore() }
@@ -47,7 +48,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .brandPage()
+        .contentTintPage([vm.items.first.flatMap { JellyfinAPI.shared.imageURL(serverURL: appState.serverURL, itemId: $0.id, maxWidth: 240) }])
         .navigationTitle(title ?? library?.name ?? "")
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(for: JellyfinItem.self) { item in

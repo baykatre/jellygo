@@ -471,3 +471,55 @@
 "Composer" = "Componist";
 "Creator" = "Bedenker";
 "Shown in the account menu. Leave empty to use the server address." = "Wordt getoond in het accountmenu. Laat leeg om het serveradres te gebruiken.";
+
+/* Settings */
+"Change" = "Wijzigen";
+"No downloads" = "Geen downloads";
+
+/* Live TV */
+"All Channels" = "Alle zenders";
+"%lld channels" = "%lld zenders";
+"Movies, series, channels..." = "Films, series, zenders...";
+"Downloaded · %@" = "Gedownload · %@";
+"Cancel Download?" = "Download annuleren?";
+"Keep Downloading" = "Doorgaan met downloaden";
+"The part already downloaded will be removed." = "Het al gedownloade deel wordt verwijderd.";
+"1 item" = "1 item";
+"%lld items" = "%lld items";
+"%@ left" = "Nog %@";
+"%@ free" = "%@ vrij";
+"Download Next Automatically" = "Volgende automatisch downloaden";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Een bekeken aflevering wordt verwijderd en de volgende gedownload. Alleen wifi.";
+"Continue: %@" = "Verder: %@";
+"Up Next: %@" = "Hierna: %@";
+"Watched · can be removed" = "Bekeken · kan weg";
+"Download %@" = "%@ downloaden";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Intro overslaan";
+"Skip Recap" = "Samenvatting overslaan";
+"Skip Preview" = "Voorproefje overslaan";
+"Skip Credits" = "Aftiteling overslaan";
+"Next Episode" = "Volgende aflevering";
+"Play · %lld s" = "Afspelen · %lld s";
+"Watch Credits" = "Aftiteling bekijken";
+
+"Browse Genres" = "Genres bekijken";
+
+"Download Queue" = "Downloadwachtrij";
+"%lld in Queue" = "%lld in wachtrij";
+"Back" = "Terug";
+
+/* Settings layout */
+"Appearance" = "Weergave";
+"General" = "Algemeen";
+"Live TV Tab" = "Live tv-tabblad";
+"Download over Mobile Data" = "Downloaden via mobiele data";
+"When off, downloads wait for Wi-Fi." = "Uit: downloads wachten op wifi.";
+"Wi-Fi" = "Wifi";
+"Mobile Data" = "Mobiele data";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Geldt ook voor de hotspot van een telefoon. Bij Automatisch kiest de server wat dit apparaat kan afspelen; een lagere limiet bespaart data.";
+"Posters and backgrounds are downloaded again when they are shown." = "Posters en achtergronden worden opnieuw gedownload als ze worden getoond.";
+"Features" = "Functies";
+"None" = "Geen";
+"Shows Live TV as a tab at the bottom of the screen." = "Toont live tv als tabblad onderaan het scherm.";

@@ -56,8 +56,11 @@ struct HomeView: View {
             }
 
             // System search tab: separate round button that expands into the search field.
-            Tab(String(localized: "Search", bundle: AppState.currentBundle), systemImage: "magnifyingglass", value: MainTab.search, role: .search) {
-                SearchView(isTab: true)
+            Tab(String(localized: "Search", bundle: AppState.currentBundle), systemImage: "magnifyingglass", value: MainTab.search, role: searchTabRole) {
+                SearchView(isTab: true, liveTv: appState.experimentalLiveTv ? liveTvVM : nil) { channel in
+                    liveTvVM.channelToOpen = channel
+                    selectedTab = .liveTv
+                }
             }
 
             // Expandable iPad sidebar section with direct 1-tap access to each Jellyfin library.
@@ -78,9 +81,6 @@ struct HomeView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .zoomScope()
-        // Selecting the search tab activates the field (and cancel returns to the previous tab).
-        // On iOS 27 this is also what makes the search tab get the separate prominent slot.
-        .tabViewSearchActivation(.searchTabSelection)
         .overlay(alignment: .top) {
             if let banner = downloadBanner {
                 downloadBannerView(banner)
@@ -309,7 +309,7 @@ struct HomeView: View {
                 case .settings:
                     SettingsView(pathBased: true)
                 case .downloadSettings:
-                    StorageSettingsView(showsDownloadsLink: true)
+                    StorageSettingsView(pathBased: true)
                         .environmentObject(appState)
                 case .downloads:
                     DownloadsView(embedded: true)
@@ -469,8 +469,12 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 16 : 12) {
                     ForEach(vm.latestMovies) { item in
-                        NavigationLink(value: item) {
-                            PosterCardView(item: item, serverURL: vm.serverURL)
+                        // The detail page grows out of the poster and, pulled down, shrinks back into it.
+                        Button {
+                            ZoomContext.announce(itemId: item.id, sourceId: "latest-movie-" + item.id)
+                            homePath.append(item)
+                        } label: {
+                            PosterCardView(item: item, serverURL: vm.serverURL, zoomId: "latest-movie-" + item.id)
                         }
                         .buttonStyle(.plain)
                     }
@@ -486,8 +490,12 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 16 : 12) {
                     ForEach(vm.latestShows) { item in
-                        NavigationLink(value: item) {
-                            PosterCardView(item: item, serverURL: vm.serverURL)
+                        // The detail page grows out of the poster and, pulled down, shrinks back into it.
+                        Button {
+                            ZoomContext.announce(itemId: item.id, sourceId: "latest-show-" + item.id)
+                            homePath.append(item)
+                        } label: {
+                            PosterCardView(item: item, serverURL: vm.serverURL, zoomId: "latest-show-" + item.id)
                         }
                         .buttonStyle(.plain)
                     }
@@ -568,7 +576,7 @@ struct ShimmerRowView: View {
 // MARK: - iPad Split-View Settings Sheet
 
 private enum IPadSettingsPane: String, Identifiable, Hashable {
-    case playback, audioSubtitles, downloads, liveTv, homeScreen, appLanguage, about
+    case playback, audioSubtitles, quality, downloads, liveTv, homeScreen, appLanguage, about
     var id: String { rawValue }
 }
 
@@ -584,10 +592,14 @@ struct IPadSettingsSheetView: View {
     @State private var showQuickConnectOff = false
     @State private var quickConnectAvailable = false
     @State private var showLogoutAlert = false
+    @State private var showClearCacheAlert = false
+    @State private var cacheSize = ""
 
     private func loc(_ key: String.LocalizationValue) -> String {
         String(localized: key, bundle: AppState.currentBundle)
     }
+
+    private func measureCache() { cacheSize = Int64(URLCache.shared.currentDiskUsage).sizeText }
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
@@ -672,39 +684,55 @@ struct IPadSettingsSheetView: View {
                                 .fontWeight(.semibold)
                         }
                     }
-                }
 
-                Section(loc("Watching")) {
-                    sidebarRow(.playback, title: "Playback", icon: "play.fill")
-                    sidebarRow(.audioSubtitles, title: "Audio & Subtitles", icon: "captions.bubble.fill")
-                    sidebarRow(.downloads, title: "Download Settings", icon: "arrow.down.to.line")
-                    sidebarRow(.liveTv, title: "Live TV", icon: "tv.fill")
-                }
-
-                Section(loc("Connection")) {
                     Button {
                         if quickConnectAvailable { showQuickConnect = true } else { showQuickConnectOff = true }
                     } label: {
                         Label {
                             Text(loc("Quick Connect")).foregroundStyle(.primary)
                         } icon: {
-                            sidebarBadge("bolt.fill")
+                            sidebarBadge("qrcode", color: .cyan)
                         }
                     }
+                }
+
+                Section(loc("Watching")) {
+                    sidebarRow(.playback, title: "Playback", icon: "play.fill", color: .blue)
+                    sidebarRow(.audioSubtitles, title: "Audio & Subtitles", icon: "captions.bubble.fill", color: .indigo)
+                    sidebarRow(.quality, title: "Quality", icon: "dial.medium.fill", color: .purple)
+                }
+
+                Section(loc("Features")) {
+                    sidebarRow(.downloads, title: "Downloads", icon: "arrow.down", color: .green)
+                    sidebarRow(.liveTv, title: "Live TV", icon: "tv.fill", color: .mint)
+                }
+
+                Section(loc("Appearance")) {
+                    sidebarRow(.homeScreen, title: "Home Screen", icon: "house.fill", color: .orange)
+                    sidebarRow(.appLanguage, title: "App Language", icon: "globe", color: .orange)
+                }
+
+                Section(loc("General")) {
                     Toggle(isOn: $appState.manualOffline) {
                         Label {
                             Text(loc("Offline"))
                         } icon: {
-                            sidebarBadge("wifi.slash")
+                            sidebarBadge("wifi.slash", color: Color(.systemGray))
                         }
                     }
                     .tint(JGColor.brand)
-                }
-
-                Section(loc("App")) {
-                    sidebarRow(.homeScreen, title: "Home Screen", icon: "house.fill")
-                    sidebarRow(.appLanguage, title: "App Language", icon: "globe")
-                    sidebarRow(.about, title: "About", icon: "info", muted: true)
+                    Button { showClearCacheAlert = true } label: {
+                        Label {
+                            HStack {
+                                Text(loc("Image Cache")).foregroundStyle(.primary)
+                                Spacer()
+                                Text(cacheSize).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            sidebarBadge("photo.stack.fill", color: Color(.systemGray))
+                        }
+                    }
+                    sidebarRow(.about, title: "About", icon: "info")
                 }
 
                 Section {
@@ -730,8 +758,10 @@ struct IPadSettingsSheetView: View {
                         PlaybackSettingsView().environmentObject(appState)
                     case .audioSubtitles:
                         AudioSubtitleSettingsView().environmentObject(appState)
+                    case .quality:
+                        QualitySettingsView().environmentObject(appState)
                     case .downloads:
-                        StorageSettingsView(showsDownloadsLink: false).environmentObject(appState).environmentObject(dm)
+                        StorageSettingsView().environmentObject(appState).environmentObject(dm)
                     case .liveTv:
                         LiveTvSettingsView().environmentObject(appState)
                     case .homeScreen:
@@ -757,6 +787,16 @@ struct IPadSettingsSheetView: View {
         .presentationCornerRadius(28)
         .task {
             quickConnectAvailable = (try? await JellyfinAPI.shared.quickConnectEnabled(serverURL: appState.serverURL)) ?? false
+        }
+        .onAppear { measureCache() }
+        .alert(loc("Clear Cache"), isPresented: $showClearCacheAlert) {
+            Button(loc("Clear"), role: .destructive) {
+                URLCache.shared.removeAllCachedResponses()
+                measureCache()
+            }
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: {
+            Text(loc("Posters and backgrounds are downloaded again when they are shown."))
         }
         .sheet(isPresented: $showLocalPaywall) {
             PaywallView()
@@ -792,23 +832,22 @@ struct IPadSettingsSheetView: View {
         }
     }
 
-    private func sidebarBadge(_ icon: String, muted: Bool = false) -> some View {
+    /// Same coloured squares as the iPhone Settings page: the colour tells the group.
+    private func sidebarBadge(_ icon: String, color: Color) -> some View {
         Image(systemName: icon)
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 26, height: 26)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-                if muted { shape.fill(Color.white.opacity(0.16)) } else { shape.fill(JGColor.brandGradient) }
-            }
+            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
-    private func sidebarRow(_ pane: IPadSettingsPane, title: String.LocalizationValue, icon: String, muted: Bool = false) -> some View {
+    private func sidebarRow(_ pane: IPadSettingsPane, title: String.LocalizationValue, icon: String,
+                            color: Color = Color(.systemGray)) -> some View {
         Label {
             Text(loc(title))
                 .foregroundStyle(.primary)
         } icon: {
-            sidebarBadge(icon, muted: muted)
+            sidebarBadge(icon, color: color)
         }
         .tag(pane)
     }
@@ -833,47 +872,34 @@ struct SettingsView: View {
         return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
     }
 
-    // MARK: Design tokens
-
-    /// Same corner radius as the grouped lists on the settings sub-pages.
-    private static let cardRadius: CGFloat = 26
-
-    private static let brandGradient = JGColor.brandGradient
-    private static let goldGradient = JGColor.goldGradient
-
     private func loc(_ key: String.LocalizationValue) -> String {
         String(localized: key, bundle: AppState.currentBundle)
     }
 
-    /// Rounded icon badge in the app colour — one visual language for every option.
-    private func iconBadge(_ icon: String, size: CGFloat = 32, muted: Bool = false) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-                if muted { shape.fill(Color.white.opacity(0.16)) } else { shape.fill(Self.brandGradient) }
-            }
-    }
+    @State private var showsAccounts = false
+    @State private var showClearCacheAlert = false
+    @State private var cacheSize = ""
 
-    // MARK: Current-value summaries (so a tile says something before it is opened)
+    private func measureCache() { cacheSize = Int64(URLCache.shared.currentDiskUsage).sizeText }
 
-    private var playbackSummary: String {
-        "\(appState.playerEngine.interfaceName) · \(appState.defaultVideoQuality.displayName)"
-    }
+    // MARK: Current values (each row says its value before it is opened)
 
+    private var playbackSummary: String { appState.playerEngine.interfaceName }
+
+    /// The chosen audio and subtitle languages by name ("Turkish · English"), not as codes.
     private var languageSummary: String {
-        let parts = [appState.preferredAudioLanguage, appState.preferredSubtitleLanguage]
-            .filter { !$0.isEmpty }
-            .map { $0.uppercased() }
-        return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+        let locale = AppState.textLocale
+        let codes = [appState.preferredAudioLanguage,
+                     appState.subtitlesEnabledByDefault ? appState.preferredSubtitleLanguage : ""]
+        let names = codes.filter { !$0.isEmpty && $0 != "off" }
+            .compactMap { locale.localizedString(forLanguageCode: $0)?.capitalized(with: locale) }
+        return names.isEmpty ? "" : (names.first == names.last ? names[0] : names.joined(separator: " · "))
     }
 
-    private var downloadsSummary: String {
-        let bytes = DownloadManager.shared.downloads.reduce(Int64(0)) { $0 + ($1.fileSize ?? 0) }
-        guard bytes > 0 else { return "—" }
-        return bytes.sizeText
+    /// "Auto" when both networks use the same quality, else "Auto · 4 Mbps" (Wi-Fi · mobile data).
+    private var qualitySummary: String {
+        let wifi = appState.defaultVideoQuality, cell = appState.cellularVideoQuality
+        return wifi == cell ? wifi.displayName : "\(wifi.displayName) · \(cell.displayName)"
     }
 
     private var homeSummary: String {
@@ -888,290 +914,207 @@ struct SettingsView: View {
         return name.capitalized
     }
 
+    /// Connected to the server: not switched off by hand and the server answered.
+    private var isConnected: Bool { !appState.manualOffline && !appState.serverUnreachable }
+
+    private var serverLabel: String {
+        appState.serverName.isEmpty ? (URL(string: appState.serverURL)?.host ?? appState.serverURL) : appState.serverName
+    }
+
     // MARK: Building blocks
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .textCase(.uppercase)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 6)
-            .padding(.top, 10)
+    /// A coloured square like the system Settings: the colour tells the group, never the state
+    /// (the brand colour is kept for switches and selections).
+    private func icon(_ name: String, _ color: Color) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: 29, height: 29)
+            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
-    /// Primary option: badge + chevron on top, title and its current value below.
-    private func tileLabel(_ key: String.LocalizationValue, icon: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                iconBadge(icon, size: 38)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.tertiary)
-            }
-            Spacer(minLength: 18)
-            Text(loc(key))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(value)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.top, 3)
+    private func row(_ key: String.LocalizationValue, icon name: String, _ color: Color, value: String = "") -> some View {
+        LabeledContent {
+            Text(value).foregroundStyle(.secondary)   // grey also inside a button row
+        } label: {
+            Label { Text(loc(key)) } icon: { icon(name, color) }
         }
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
-        .padding(14)
-        .glassCard(cornerRadius: Self.cardRadius, bordered: false)
-    }
-
-    private func tile<Destination: View>(_ key: String.LocalizationValue, icon: String, value: String,
-                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink { destination() } label: { tileLabel(key, icon: icon, value: value) }
-            .buttonStyle(.plain)
-    }
-
-    /// Secondary option: one line inside a grouped card.
-    private func rowLabel(_ key: String.LocalizationValue, icon: String, value: String = "",
-                          muted: Bool = false, chevron: Bool = true) -> some View {
-        HStack(spacing: 12) {
-            iconBadge(icon, size: 30, muted: muted)
-            Text(loc(key))
-                .font(.body)
-                .foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            if !value.isEmpty {
-                Text(value)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 52)
-        .contentShape(Rectangle())
-    }
-
-    private var rowDivider: some View {
-        Divider().overlay(Color.white.opacity(0.06)).padding(.leading, 56)
     }
 
     // MARK: Sections
 
-    private var profileHeader: some View {
+    /// The signed-in user: the ring says whether the server is reachable. "Change" lists the
+    /// other saved users and servers.
+    private var accountRow: some View {
         HStack(spacing: 14) {
             Text(appState.username.prefix(1).uppercased())
-                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
-                .frame(width: 64, height: 64)
-                .background(Self.brandGradient, in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1))
+                .frame(width: 52, height: 52)
+                .background(Color(.systemGray3), in: Circle())
+                .padding(3)
+                .overlay(Circle().strokeBorder(isConnected ? Color.green : Color(.systemGray), lineWidth: 2))
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(appState.username)
-                        .font(.title2.bold())
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(appState.username).font(.headline).lineLimit(1)
                     if appState.isPro {
-                        Label("PRO", systemImage: "crown.fill")
+                        Text("PRO")
                             .font(.caption2.weight(.heavy))
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Self.goldGradient, in: Capsule())
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(JGColor.goldGradient, in: Capsule())
                     }
                 }
-                Text(appState.serverName.isEmpty
-                     ? (URL(string: appState.serverURL)?.host ?? appState.serverURL)
-                     : appState.serverName)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Text(serverLabel).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer(minLength: 0)
-
-            Button {
-                if !appState.isPro && !appState.savedAccounts.isEmpty {
-                    appState.showPaywall = true
-                } else {
-                    showAddAccountSheet = true
+            Spacer(minLength: 8)
+            Button { withAnimation { showsAccounts.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Text(loc("Change"))
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .rotationEffect(.degrees(showsAccounts ? 180 : 0))
                 }
-            } label: {
-                Image(systemName: "person.badge.plus")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 38, height: 38)
-                    .background(Color.white.opacity(0.09), in: Circle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(loc("Add"))
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 
-    private var proBanner: some View {
+    private var addAccountButton: some View {
         Button {
-            appState.showPaywall = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "crown.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(width: 38, height: 38)
-                    .background(Self.goldGradient, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                Text(loc("Upgrade to Pro"))
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .glassCard(cornerRadius: Self.cardRadius, bordered: false)
-            .overlay(RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
-                .strokeBorder(Self.goldGradient.opacity(0.7), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var primaryTiles: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            tile("Playback", icon: "play.fill", value: playbackSummary) {
-                PlaybackSettingsView().environmentObject(appState)
-            }
-            tile("Audio & Subtitles", icon: "captions.bubble.fill", value: languageSummary) {
-                AudioSubtitleSettingsView().environmentObject(appState)
-            }
-            if pathBased {
-                NavigationLink(value: SettingsRoute.downloadSettings) {
-                    tileLabel("Download Settings", icon: "arrow.down.to.line", value: downloadsSummary)
-                }
-                .buttonStyle(.plain)
+            if !appState.isPro && !appState.savedAccounts.isEmpty {
+                appState.showPaywall = true
             } else {
-                tile("Download Settings", icon: "arrow.down.to.line", value: downloadsSummary) {
-                    StorageSettingsView().environmentObject(appState)
-                }
+                showAddAccountSheet = true
             }
-            tile("Live TV", icon: "tv.fill", value: appState.experimentalLiveTv ? loc("On") : loc("Off")) {
-                LiveTvSettingsView().environmentObject(appState)
-            }
+        } label: {
+            Label { Text(loc("Add Account")) } icon: { icon("plus", .cyan) }
         }
+        .foregroundStyle(.primary)
     }
 
-    /// Server access: authorising another device, and working without the server.
-    private var connectionCard: some View {
-        VStack(spacing: 0) {
-            // Always listed so the card does not jump when the server check comes back.
-            Button {
-                if quickConnectAvailable { showQuickConnect = true } else { showQuickConnectOff = true }
-            } label: {
-                rowLabel("Quick Connect", icon: "bolt.fill")
-            }
-            .buttonStyle(.plain)
-
-            rowDivider
-            Toggle(isOn: $appState.manualOffline) {
-                HStack(spacing: 12) {
-                    iconBadge("wifi.slash", size: 30)
-                    Text(loc("Offline"))
-                }
-            }
-            .tint(JGColor.brand)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 52)
-        }
-        .glassCard(cornerRadius: Self.cardRadius, bordered: false)
-    }
-
-    /// Set-once options: layout of the home screen, language, about.
-    private var appCard: some View {
-        VStack(spacing: 0) {
-            NavigationLink {
-                HomeSectionsSettingsView().environmentObject(appState)
-            } label: {
-                rowLabel("Home Screen", icon: "house.fill", value: homeSummary)
-            }
-            .buttonStyle(.plain)
-
-            rowDivider
-            NavigationLink {
-                AppSettingsView().environmentObject(appState)
-            } label: {
-                rowLabel("App Language", icon: "globe", value: appLanguageSummary)
-            }
-            .buttonStyle(.plain)
-
-            rowDivider
-            NavigationLink {
-                AboutSettingsView()
-            } label: {
-                rowLabel("About", icon: "info", muted: true)
-            }
-            .buttonStyle(.plain)
-        }
-        .glassCard(cornerRadius: Self.cardRadius, bordered: false)
-    }
-
-    private var footer: some View {
-        VStack(spacing: 10) {
-            Button(role: .destructive) {
-                showLogoutAlert = true
-            } label: {
-                Label(loc("Sign Out"), systemImage: "rectangle.portrait.and.arrow.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(JGColor.danger)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 11)
-                    .background(Color.white.opacity(0.07), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-
-            Text("JellyGo \(appVersion)")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 14)
+    /// Total size of what is on the phone, or that there is nothing.
+    private var downloadsSummary: String {
+        let total = DownloadManager.shared.downloads.reduce(Int64(0)) { $0 + ($1.fileSize ?? 0) }
+        return total > 0 ? total.sizeText : loc("None")
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                profileHeader
-                accountsSection
-
-                if !appState.isPro {
-                    proBanner
+        List {
+            // Who is signed in, where, and the other accounts on this phone.
+            Section {
+                accountRow
+                if showsAccounts {
+                    ForEach(switchableGroups) { group in
+                        userGroupRow(group)
+                    }
+                    addAccountButton
                 }
-
-                // Most used first: what and how you watch, then server access, then set-once options.
-                sectionHeader(loc("Watching"))
-                primaryTiles
-
-                sectionHeader(loc("Connection"))
-                connectionCard
-
-                sectionHeader(loc("App"))
-                appCard
-
-                footer
+                // Always listed so the list does not jump when the server check comes back.
+                Button {
+                    if quickConnectAvailable { showQuickConnect = true } else { showQuickConnectOff = true }
+                } label: {
+                    row("Quick Connect", icon: "qrcode", .cyan)
+                }
+                .foregroundStyle(.primary)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 36)
+
+            if !appState.isPro {
+                Section {
+                    Button { appState.showPaywall = true } label: {
+                        Label {
+                            Text(loc("Upgrade to Pro")).foregroundStyle(.primary)
+                        } icon: {
+                            Image(systemName: "crown.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.black)
+                                .frame(width: 29, height: 29)
+                                .background(JGColor.goldGradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                    }
+                }
+            }
+
+            // How things play: the colours of this group are the blues.
+            Section(loc("Watching")) {
+                NavigationLink {
+                    PlaybackSettingsView().environmentObject(appState)
+                } label: { row("Playback", icon: "play.fill", .blue, value: playbackSummary) }
+                NavigationLink {
+                    AudioSubtitleSettingsView().environmentObject(appState)
+                } label: { row("Audio & Subtitles", icon: "captions.bubble.fill", .indigo, value: languageSummary) }
+                NavigationLink {
+                    QualitySettingsView().environmentObject(appState)
+                } label: { row("Quality", icon: "dial.medium.fill", .purple, value: qualitySummary) }
+            }
+
+            // The two features with their own tab: each page starts with its tab switch and
+            // holds everything that belongs to it.
+            Section(loc("Features")) {
+                if pathBased {
+                    NavigationLink(value: SettingsRoute.downloadSettings) {
+                        row("Downloads", icon: "arrow.down", .green, value: downloadsSummary)
+                    }
+                } else {
+                    NavigationLink {
+                        StorageSettingsView().environmentObject(appState)
+                    } label: { row("Downloads", icon: "arrow.down", .green, value: downloadsSummary) }
+                }
+                NavigationLink {
+                    LiveTvSettingsView().environmentObject(appState)
+                } label: {
+                    row("Live TV", icon: "tv.fill", .mint,
+                        value: appState.experimentalLiveTv && appState.isPro ? loc("On") : loc("Off"))
+                }
+            }
+
+            Section(loc("Appearance")) {
+                NavigationLink {
+                    HomeSectionsSettingsView().environmentObject(appState)
+                } label: { row("Home Screen", icon: "house.fill", .orange, value: homeSummary) }
+                NavigationLink {
+                    AppSettingsView().environmentObject(appState)
+                } label: { row("App Language", icon: "globe", .orange, value: appLanguageSummary) }
+            }
+
+            Section(loc("General")) {
+                Toggle(isOn: $appState.manualOffline) {
+                    Label { Text(loc("Offline")) } icon: { icon("wifi.slash", Color(.systemGray)) }
+                }
+                Button { showClearCacheAlert = true } label: {
+                    row("Image Cache", icon: "photo.stack.fill", Color(.systemGray), value: cacheSize)
+                }
+                .foregroundStyle(.primary)
+                NavigationLink {
+                    AboutSettingsView()
+                } label: { row("About", icon: "info", Color(.systemGray), value: appVersion) }
+            }
+
+            Section {
+                Button(role: .destructive) { showLogoutAlert = true } label: {
+                    Text(loc("Sign Out")).frame(maxWidth: .infinity)
+                }
+            }
         }
-        .brandPage()
-        .navigationTitle(String(localized: "Settings", bundle: AppState.currentBundle))
+        .listStyle(.insetGrouped)
+        .tint(JGColor.brand)
+        .settingsBackground()
+        .navigationTitle(loc("Settings"))
+        .navigationBarTitleDisplayMode(.large)
         .task { quickConnectAvailable = (try? await JellyfinAPI.shared.quickConnectEnabled(serverURL: appState.serverURL)) ?? false }
+        .onAppear { measureCache() }
+        .alert(loc("Clear Cache"), isPresented: $showClearCacheAlert) {
+            Button(loc("Clear"), role: .destructive) {
+                URLCache.shared.removeAllCachedResponses()
+                measureCache()
+            }
+            Button(loc("Cancel"), role: .cancel) {}
+        } message: {
+            Text(loc("Posters and backgrounds are downloaded again when they are shown."))
+        }
         .alert(loc("Quick Connect"), isPresented: $showQuickConnectOff) {
             Button(loc("OK"), role: .cancel) {}
         } message: {
@@ -1216,19 +1159,6 @@ struct SettingsView: View {
         userGroups.filter { $0.userId != appState.userId || $0.accounts.count > 1 }
     }
 
-    @ViewBuilder private var accountsSection: some View {
-        if !switchableGroups.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(switchableGroups) { group in
-                    userGroupRow(group)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .glassCard(cornerRadius: Self.cardRadius, bordered: false)
-        }
-    }
-
     private struct UserGroup: Identifiable {
         let userId: String
         let username: String
@@ -1258,7 +1188,7 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .fill(isCurrentUser ? AnyShapeStyle(Self.brandGradient) : AnyShapeStyle(Color.white.opacity(0.12)))
+                        .fill(isCurrentUser ? AnyShapeStyle(JGColor.brandGradient) : AnyShapeStyle(Color.white.opacity(0.12)))
                         .frame(width: 36, height: 36)
                     Text(group.username.prefix(1).uppercased())
                         .font(.headline.bold())
@@ -1292,9 +1222,6 @@ struct SettingsView: View {
             .padding(.leading, isCurrentUser ? 0 : 52)
         }
 
-        if group.id != switchableGroups.last?.id {
-            Divider().padding(.leading, 56)
-        }
     }
 
     @ViewBuilder
@@ -1338,16 +1265,6 @@ struct SettingsView: View {
 }
 
 // MARK: - Quick Connect View
-
-/// Row background for the settings sub-pages: the same translucent glass as the cards
-/// on the main Settings page (the list clips it to its rounded sections).
-struct SettingsRowBackground: View {
-    var body: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .overlay(Color.white.opacity(0.04))
-    }
-}
 
 struct QuickConnectView: View {
     /// true when shown as a compact sheet from Settings instead of a pushed page.
@@ -1439,9 +1356,8 @@ struct QuickConnectView: View {
                 Text(String(localized: "Enter the code shown on the device you want to authorize.", bundle: AppState.currentBundle))
             }
         }
-        .listRowBackground(SettingsRowBackground())
         }
-        .ambientList()
+        .settingsList()
         .navigationTitle(String(localized: "Quick Connect", bundle: AppState.currentBundle))
         .toolbar(.hidden, for: .tabBar)
     }
@@ -1514,9 +1430,10 @@ struct PlaybackSettingsView: View {
                         Text(appState.playerEngine.interfaceName)
                         Image(systemName: "chevron.up.chevron.down").font(.footnote)
                     }
+                    .foregroundStyle(.secondary)
                     .contentShape(.rect)
                 }
-                .tint(JGColor.brand)
+                .tint(.secondary)
             } footer: {
                 if appState.playerEngine == .apple { Text(String(localized: "The server converts what AVPlayer can't play.", bundle: AppState.currentBundle)) }
             }
@@ -1559,20 +1476,43 @@ struct PlaybackSettingsView: View {
                     Text(String(localized: "Fills the black bars beside the video with the colours at the edges of the picture.", bundle: AppState.currentBundle))
                 }
             }
-            Section(String(localized: "Default Quality", bundle: AppState.currentBundle)) {
-                Picker(String(localized: "Default Quality", bundle: AppState.currentBundle), selection: $appState.defaultVideoQuality) {
-                    ForEach(VideoQuality.allCases) { quality in
-                        Text(quality.displayName).tag(quality)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
+        }
+        }
+        .settingsList()
+        .navigationTitle(String(localized: "Playback", bundle: AppState.currentBundle))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Quality Settings
+
+/// One quality on Wi-Fi, another on a metered network (mobile data, a phone's hotspot).
+struct QualitySettingsView: View {
+    @EnvironmentObject private var appState: AppState
+
+    private func picker(_ selection: Binding<VideoQuality>) -> some View {
+        Picker(String(localized: "Quality", bundle: AppState.currentBundle), selection: selection) {
+            ForEach(VideoQuality.allCases) { Text($0.displayName).tag($0) }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    var body: some View {
+        List {
+            Section(String(localized: "Wi-Fi", bundle: AppState.currentBundle)) {
+                picker($appState.defaultVideoQuality)
+            }
+            Section {
+                picker($appState.cellularVideoQuality)
+            } header: {
+                Text(String(localized: "Mobile Data", bundle: AppState.currentBundle))
+            } footer: {
+                Text(String(localized: "Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data.", bundle: AppState.currentBundle))
             }
         }
-        .listRowBackground(SettingsRowBackground())
-        }
-        .ambientList()
-        .navigationTitle(String(localized: "Playback", bundle: AppState.currentBundle))
+        .settingsList()
+        .navigationTitle(String(localized: "Quality", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -1615,9 +1555,8 @@ struct AudioSubtitleSettingsView: View {
                 }
             }
         }
-        .listRowBackground(SettingsRowBackground())
         }
-        .ambientList()
+        .settingsList()
         .navigationTitle(String(localized: "Audio & Subtitles", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1635,9 +1574,8 @@ struct AppSettingsView: View {
                 AppLanguagePicker(selection: $appState.appLanguage)
             }
         }
-        .listRowBackground(SettingsRowBackground())
         }
-        .ambientList()
+        .settingsList()
         .navigationTitle(String(localized: "App Language", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1675,9 +1613,8 @@ struct AboutSettingsView: View {
                 .padding(.vertical, 4)
             }
         }
-        .listRowBackground(SettingsRowBackground())
         }
-        .ambientList()
+        .settingsList()
         .navigationTitle(String(localized: "About", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1701,9 +1638,8 @@ struct HomeSectionsSettingsView: View {
                 Text(String(localized: "Choose which sections appear on the home screen.", bundle: AppState.currentBundle))
             }
         }
-        .listRowBackground(SettingsRowBackground())
         }
-        .ambientList()
+        .settingsList()
         .navigationTitle(String(localized: "Home Screen", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1711,234 +1647,77 @@ struct HomeSectionsSettingsView: View {
 
 // MARK: - Storage Settings
 
+/// Settings ▸ Downloads: the tab switch first, then everything that belongs to downloads.
 struct StorageSettingsView: View {
-    var showsDownloadsLink = false
+    /// true on the Home stack, where the list of downloads is a path value (see `SettingsRoute`).
+    var pathBased = false
     @EnvironmentObject private var appState: AppState
-    @EnvironmentObject private var dm: DownloadManager
-    @State private var totalDownloadSize: String = "—"
-    @State private var cacheSize: String = "—"
-    @State private var showClearCacheAlert = false
+    @ObservedObject private var dm = DownloadManager.shared
     @State private var showDeleteAllAlert = false
-    @State private var itemToDelete: DownloadedItem?
 
-    // Movies sorted alphabetically
-    private var movies: [DownloadedItem] {
-        dm.downloads.filter(\.isMovie).sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    private func loc(_ key: String.LocalizationValue) -> String {
+        String(localized: key, bundle: AppState.currentBundle)
     }
 
-    // Series grouped, each with seasons, each with sorted episodes
-    private var seriesGroups: [StorageSeriesGroup] {
-        var dict: [String: StorageSeriesGroup] = [:]
-        for ep in dm.downloads where ep.isEpisode {
-            let key = ep.seriesId ?? ep.seriesName ?? ep.id
-            if dict[key] == nil {
-                dict[key] = StorageSeriesGroup(id: key, name: ep.seriesName ?? ep.name, episodes: [])
+    /// Total size, with a bar split into films and series.
+    private var contentCard: some View {
+        let films = dm.downloads.filter { !$0.isEpisode }.reduce(Int64(0)) { $0 + ($1.fileSize ?? 0) }
+        let series = dm.downloads.filter(\.isEpisode).reduce(Int64(0)) { $0 + ($1.fileSize ?? 0) }
+        let total = films + series
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(total > 0 ? total.sizeText : loc("No downloads"))
+            if total > 0 {
+                GeometryReader { g in
+                    HStack(spacing: 2) {
+                        Capsule().fill(.green).frame(width: max(4, g.size.width * CGFloat(films) / CGFloat(total)))
+                        Capsule().fill(.green.opacity(0.45))
+                    }
+                }
+                .frame(height: 6)
+                Text("\(loc("Movies")) \(films.sizeText) · \(loc("Series")) \(series.sizeText)")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            dict[key]!.episodes.append(ep)
         }
-        for key in dict.keys {
-            dict[key]!.episodes.sort {
-                let s0 = $0.seasonNumber ?? 0, s1 = $1.seasonNumber ?? 0
-                if s0 != s1 { return s0 < s1 }
-                return ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0)
-            }
-        }
-        return dict.values.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        .padding(.vertical, 4)
     }
 
     var body: some View {
         List {
-        Group {
-            // Where Downloads lives
-            // Offline mode keeps its own Downloads tab, so the link only exists on the Home stack.
-            if showsDownloadsLink {
-                Section {
-                    NavigationLink(value: SettingsRoute.downloads) {
-                        Label(String(localized: "Downloads", bundle: AppState.currentBundle), systemImage: "tray.and.arrow.down")
-                    }
-                }
-            }
-
             Section {
-                Toggle(String(localized: "Downloads Tab", bundle: AppState.currentBundle), isOn: $appState.showDownloadsTab)
+                Toggle(loc("Downloads Tab"), isOn: $appState.showDownloadsTab)
             } footer: {
-                Text(String(localized: "Shows Downloads as a tab at the bottom of the screen.", bundle: AppState.currentBundle))
+                Text(loc("Shows Downloads as a tab at the bottom of the screen."))
             }
 
-            // Summary
-            Section {
-                LabeledContent(String(localized: "Downloaded Content", bundle: AppState.currentBundle), value: totalDownloadSize)
-                LabeledContent(String(localized: "Image Cache", bundle: AppState.currentBundle), value: cacheSize)
-            }
-
-            // Movies
-            if !movies.isEmpty {
-                Section(String(localized: "Movies", bundle: AppState.currentBundle)) {
-                    ForEach(movies) { movie in
-                        storageRow(
-                            title: movie.name,
-                            subtitle: [movie.productionYear.map { String($0) }, movie.qualityDisplayName, movie.formattedSize.isEmpty ? nil : movie.formattedSize]
-                                .compactMap { $0 }.joined(separator: " · "),
-                            itemId: movie.id,
-                            isMovie: true
-                        ) {
-                            itemToDelete = movie
-                        }
-                    }
+            Section(loc("Downloaded Content")) {
+                if pathBased {
+                    NavigationLink(value: SettingsRoute.downloads) { contentCard }
+                } else {
+                    NavigationLink { DownloadsView(embedded: true) } label: { contentCard }
                 }
             }
 
-            // Series
-            ForEach(seriesGroups) { series in
+            Section {
+                Toggle(loc("Download over Mobile Data"), isOn: $appState.downloadOverCellular)
+            } footer: {
+                Text(loc("When off, downloads wait for Wi-Fi."))
+            }
+
+            if !dm.downloads.isEmpty {
                 Section {
-                    ForEach(series.episodes) { ep in
-                        storageRow(
-                            title: {
-                                if let s = ep.seasonNumber, let e = ep.episodeNumber {
-                                    return "S\(s)E\(e) — \(ep.name)"
-                                }
-                                return ep.name
-                            }(),
-                            subtitle: [ep.qualityDisplayName, ep.formattedSize.isEmpty ? nil : ep.formattedSize]
-                                .compactMap { $0 }.joined(separator: " · "),
-                            itemId: ep.id,
-                            isMovie: false
-                        ) {
-                            itemToDelete = ep
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text(series.name)
-                        Spacer()
-                        Text(formatBytes(series.totalSize))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-            }
-
-            // Actions
-            Section {
-                Button(role: .destructive) { showClearCacheAlert = true } label: {
-                    Label(String(localized: "Clear Cache", bundle: AppState.currentBundle), systemImage: "xmark.bin")
-                        .foregroundStyle(JGColor.danger)
-                }
-                if !dm.downloads.isEmpty {
-                    Button(role: .destructive) { showDeleteAllAlert = true } label: {
-                        Label(String(localized: "Delete All", bundle: AppState.currentBundle), systemImage: "trash")
-                            .foregroundStyle(JGColor.danger)
-                    }
+                    Button(loc("Delete All"), role: .destructive) { showDeleteAllAlert = true }
                 }
             }
         }
-        .listRowBackground(SettingsRowBackground())
-        }
-        .ambientList()
-        .navigationTitle(String(localized: "Download Settings", bundle: AppState.currentBundle))
+        .settingsList()
+        .navigationTitle(loc("Downloads"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { recalculate() }
-        .alert(String(localized: "Delete Download?", bundle: AppState.currentBundle),
-               isPresented: Binding(get: { itemToDelete != nil }, set: { if !$0 { itemToDelete = nil } })) {
-            Button(String(localized: "Delete", bundle: AppState.currentBundle), role: .destructive) {
-                if let item = itemToDelete {
-                    withAnimation { dm.deleteDownload(item.id) }
-                    recalculate()
-                }
-                itemToDelete = nil
-            }
-            Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) { itemToDelete = nil }
-        } message: {
-            if let item = itemToDelete {
-                Text(item.isEpisode ? "\(item.seriesName ?? "") — \(item.name)" : item.name)
-            }
-        }
-        .alert(String(localized: "Clear Cache", bundle: AppState.currentBundle), isPresented: $showClearCacheAlert) {
-            Button(String(localized: "Clear", bundle: AppState.currentBundle), role: .destructive) {
-                URLCache.shared.removeAllCachedResponses()
-                recalculate()
-            }
-            Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
-        }
-        .alert(String(localized: "Delete All", bundle: AppState.currentBundle), isPresented: $showDeleteAllAlert) {
-            Button(String(localized: "Delete", bundle: AppState.currentBundle), role: .destructive) {
-                dm.deleteAllDownloads(); recalculate()
-            }
-            Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
+        .toolbar(.hidden, for: .tabBar)
+        .alert(loc("Delete All"), isPresented: $showDeleteAllAlert) {
+            Button(loc("Delete"), role: .destructive) { dm.deleteAllDownloads() }
+            Button(loc("Cancel"), role: .cancel) {}
         }
     }
-
-    // MARK: - Row
-
-    private func storageRow(title: String, subtitle: String, itemId: String, isMovie: Bool, onDelete: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            // Poster
-            storagePoster(itemId: itemId, isMovie: isMovie)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Spacer()
-
-            Button { onDelete() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    @ViewBuilder
-    private func storagePoster(itemId: String, isMovie: Bool) -> some View {
-        let url = DownloadManager.localPosterURL(itemId: itemId) ?? DownloadManager.localBackdropURL(itemId: itemId)
-        if let url {
-            AsyncImage(url: url) { img in img.resizable().aspectRatio(contentMode: .fill) }
-                placeholder: { RoundedRectangle(cornerRadius: 5).fill(.quaternary) }
-                .frame(width: 36, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-        } else {
-            RoundedRectangle(cornerRadius: 5).fill(.quaternary)
-                .frame(width: 36, height: 54)
-                .overlay(Image(systemName: isMovie ? "film" : "tv").font(.caption2).foregroundStyle(.tertiary))
-        }
-    }
-
-    private func recalculate() {
-        let dir = DownloadManager.downloadsDirectory
-        if let en = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) {
-            var total: Int64 = 0
-            for case let f as URL in en {
-                if let s = try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize { total += Int64(s) }
-            }
-            totalDownloadSize = formatBytes(total)
-        } else { totalDownloadSize = formatBytes(0) }
-        cacheSize = formatBytes(Int64(URLCache.shared.currentDiskUsage))
-    }
-
-    private func formatBytes(_ bytes: Int64) -> String {
-        let gb = Double(bytes) / 1_073_741_824
-        if gb >= 1 { return String(format: "%.1f GB", gb) }
-        let mb = Double(bytes) / 1_048_576
-        if mb >= 1 { return String(format: "%.0f MB", mb) }
-        return String(format: "%.0f KB", Double(bytes) / 1024)
-    }
-}
-
-private struct StorageSeriesGroup: Identifiable {
-    let id: String
-    let name: String
-    var episodes: [DownloadedItem]
-    var totalSize: Int64 { episodes.compactMap(\.fileSize).reduce(0, +) }
 }
 
 // MARK: - Alias Edit Sheet
@@ -2020,6 +1799,7 @@ private struct LanguagePicker: View {
                 Text(verbatim: lang.name).tag(lang.code)
             }
         }
+        .tint(.secondary)   // values grey, like every other value in Settings
     }
 }
 
@@ -2056,6 +1836,7 @@ private struct AppLanguagePicker: View {
                 Text(verbatim: lang.code.isEmpty ? String(localized: "System Default", bundle: AppState.currentBundle) : lang.name).tag(lang.code)
             }
         }
+        .tint(.secondary)
     }
 }
 
@@ -2134,6 +1915,7 @@ struct SubtitleAppearanceView: View {
                     Text(String(localized: "White", bundle: AppState.currentBundle)).tag("white")
                     Text(String(localized: "Yellow", bundle: AppState.currentBundle)).tag("yellow")
                 }
+                .tint(.secondary)
             }
 
             // Background
@@ -2173,9 +1955,8 @@ struct SubtitleAppearanceView: View {
                 }
             }
         }
-        .listRowBackground(SettingsRowBackground())
         }
-        .ambientList()
+        .settingsList()
         .navigationTitle(String(localized: "Subtitle Appearance", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -2193,4 +1974,13 @@ struct SubtitleAppearanceView: View {
 #Preview {
     HomeView()
         .environmentObject(AppState())
+}
+
+
+/// The search tab's role. iOS 26 gives a `.search` tab its own round slot. iOS 27 does so only
+/// when selecting it also activates the field (and so brings up the keyboard); `.prominent`
+/// gives it the slot without that, and the field opens only when tapped.
+private var searchTabRole: TabRole {
+    if #available(iOS 27, *), !AppDelegate.isPad { return .prominent }
+    return .search
 }

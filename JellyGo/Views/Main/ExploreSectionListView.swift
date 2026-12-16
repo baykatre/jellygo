@@ -20,9 +20,10 @@ struct ExploreSectionListView: View {
             LazyVGrid(columns: columns, spacing: 20) {
                 ForEach(items) { item in
                     NavigationLink(value: item) {
-                        PosterCardView(item: item, serverURL: appState.serverURL, showYear: true)
+                        PosterCardView(item: item, serverURL: appState.serverURL, showYear: true, zoomId: "grid-" + item.id)
                     }
                     .buttonStyle(.plain)
+                    .zoomLink(itemId: item.id, sourceId: "grid-" + item.id)
                     .onAppear {
                         if item.id == items.last?.id {
                             Task { await loadMore() }
@@ -40,7 +41,7 @@ struct ExploreSectionListView: View {
                     .padding()
             }
         }
-        .brandPage()
+        .contentTintPage([items.first.flatMap { JellyfinAPI.shared.imageURL(serverURL: appState.serverURL, itemId: $0.id, maxWidth: 240) }])
         .navigationTitle(destination.title)
         .navigationDestination(for: JellyfinItem.self) { item in
             ItemDetailView(item: item)
@@ -62,7 +63,8 @@ struct ExploreSectionListView: View {
             sortOrder: destination.sortOrder,
             limit: 50,
             recursive: true,
-            filters: destination.filters
+            filters: destination.filters,
+            genres: destination.genres
         )
         items = response?.items ?? []
         totalItems = response?.totalRecordCount ?? 0
@@ -82,7 +84,8 @@ struct ExploreSectionListView: View {
             startIndex: items.count,
             limit: 50,
             recursive: true,
-            filters: destination.filters
+            filters: destination.filters,
+            genres: destination.genres
         )
         if let newItems = response?.items {
             items.append(contentsOf: newItems)

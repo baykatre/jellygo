@@ -471,3 +471,55 @@
 "Composer" = "作曲";
 "Creator" = "主创";
 "Shown in the account menu. Leave empty to use the server address." = "显示在账户菜单中。留空则使用服务器地址。";
+
+/* Settings */
+"Change" = "切换";
+"No downloads" = "无下载";
+
+/* Live TV */
+"All Channels" = "全部频道";
+"%lld channels" = "%lld 个频道";
+"Movies, series, channels..." = "电影、剧集、频道...";
+"Downloaded · %@" = "已下载 · %@";
+"Cancel Download?" = "取消下载？";
+"Keep Downloading" = "继续下载";
+"The part already downloaded will be removed." = "已下载的部分将被删除。";
+"1 item" = "1 项";
+"%lld items" = "%lld 项";
+"%@ left" = "剩余 %@";
+"%@ free" = "可用 %@";
+"Download Next Automatically" = "自动下载下一集";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "看完的剧集会被删除并下载下一集。仅限 Wi-Fi。";
+"Continue: %@" = "继续：%@";
+"Up Next: %@" = "下一集：%@";
+"Watched · can be removed" = "已看完 · 可删除";
+"Download %@" = "下载 %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "跳过片头";
+"Skip Recap" = "跳过前情提要";
+"Skip Preview" = "跳过预告";
+"Skip Credits" = "跳过片尾";
+"Next Episode" = "下一集";
+"Play · %lld s" = "播放 · %lld 秒";
+"Watch Credits" = "观看片尾";
+
+"Browse Genres" = "浏览类型";
+
+"Download Queue" = "下载队列";
+"%lld in Queue" = "队列中 %lld 个";
+"Back" = "返回";
+
+/* Settings layout */
+"Appearance" = "外观";
+"General" = "通用";
+"Live TV Tab" = "直播电视标签";
+"Download over Mobile Data" = "使用蜂窝数据下载";
+"When off, downloads wait for Wi-Fi." = "关闭时，下载会等待 Wi‑Fi。";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "蜂窝数据";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "连接手机热点时同样适用。自动模式下由服务器选择此设备能播放的内容；较低的上限可节省流量。";
+"Posters and backgrounds are downloaded again when they are shown." = "海报和背景会在显示时重新下载。";
+"Features" = "功能";
+"None" = "无";
+"Shows Live TV as a tab at the bottom of the screen." = "在屏幕底部以标签显示直播电视。";

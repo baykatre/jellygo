@@ -471,3 +471,55 @@
 "Composer" = "Compositor";
 "Creator" = "Creador";
 "Shown in the account menu. Leave empty to use the server address." = "Se muestra en el menú de cuentas. Déjalo vacío para usar la dirección del servidor.";
+
+/* Settings */
+"Change" = "Cambiar";
+"No downloads" = "Sin descargas";
+
+/* Live TV */
+"All Channels" = "Todos los canales";
+"%lld channels" = "%lld canales";
+"Movies, series, channels..." = "Películas, series, canales...";
+"Downloaded · %@" = "Descargado · %@";
+"Cancel Download?" = "¿Cancelar la descarga?";
+"Keep Downloading" = "Seguir descargando";
+"The part already downloaded will be removed." = "Se eliminará la parte ya descargada.";
+"1 item" = "1 elemento";
+"%lld items" = "%lld elementos";
+"%@ left" = "Quedan %@";
+"%@ free" = "%@ libres";
+"Download Next Automatically" = "Descargar el siguiente automáticamente";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Un episodio visto se elimina y se descarga el siguiente. Solo Wi-Fi.";
+"Continue: %@" = "Continuar: %@";
+"Up Next: %@" = "A continuación: %@";
+"Watched · can be removed" = "Visto · se puede quitar";
+"Download %@" = "Descargar %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Omitir intro";
+"Skip Recap" = "Omitir resumen";
+"Skip Preview" = "Omitir avance";
+"Skip Credits" = "Omitir créditos";
+"Next Episode" = "Siguiente episodio";
+"Play · %lld s" = "Reproducir · %lld s";
+"Watch Credits" = "Ver créditos";
+
+"Browse Genres" = "Explorar géneros";
+
+"Download Queue" = "Cola de descargas";
+"%lld in Queue" = "%lld en cola";
+"Back" = "Atrás";
+
+/* Settings layout */
+"Appearance" = "Apariencia";
+"General" = "General";
+"Live TV Tab" = "Pestaña TV en directo";
+"Download over Mobile Data" = "Descargar con datos móviles";
+"When off, downloads wait for Wi-Fi." = "Si está desactivado, las descargas esperan al Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Datos móviles";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "También se usa en el punto de acceso de un teléfono. En Auto el servidor elige lo que este dispositivo puede reproducir; un límite más bajo ahorra datos.";
+"Posters and backgrounds are downloaded again when they are shown." = "Los pósteres y fondos se vuelven a descargar al mostrarse.";
+"Features" = "Funciones";
+"None" = "Ninguna";
+"Shows Live TV as a tab at the bottom of the screen." = "Muestra TV en directo como una pestaña en la parte inferior de la pantalla.";

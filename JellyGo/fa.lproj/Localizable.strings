@@ -471,3 +471,55 @@
 "Composer" = "آهنگساز";
 "Creator" = "خالق";
 "Shown in the account menu. Leave empty to use the server address." = "در منوی حساب‌ها نمایش داده می‌شود. برای استفاده از نشانی سرور خالی بگذارید.";
+
+/* Settings */
+"Change" = "تغییر";
+"No downloads" = "بارگیری‌ای نیست";
+
+/* Live TV */
+"All Channels" = "همه کانال‌ها";
+"%lld channels" = "%lld کانال";
+"Movies, series, channels..." = "فیلم، سریال، کانال...";
+"Downloaded · %@" = "دانلود شده · %@";
+"Cancel Download?" = "دانلود لغو شود؟";
+"Keep Downloading" = "ادامهٔ دانلود";
+"The part already downloaded will be removed." = "بخش دانلودشده حذف می‌شود.";
+"1 item" = "۱ مورد";
+"%lld items" = "%lld مورد";
+"%@ left" = "%@ مانده";
+"%@ free" = "%@ آزاد";
+"Download Next Automatically" = "دانلود خودکار قسمت بعد";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "قسمت دیده‌شده حذف و قسمت بعد دانلود می‌شود. فقط Wi-Fi.";
+"Continue: %@" = "ادامه: %@";
+"Up Next: %@" = "بعدی: %@";
+"Watched · can be removed" = "دیده شد · قابل حذف";
+"Download %@" = "دانلود %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "رد کردن تیتراژ آغازین";
+"Skip Recap" = "رد کردن خلاصه";
+"Skip Preview" = "رد کردن پیش‌نمایش";
+"Skip Credits" = "رد کردن تیتراژ پایانی";
+"Next Episode" = "قسمت بعد";
+"Play · %lld s" = "پخش · %lld ث";
+"Watch Credits" = "دیدن تیتراژ";
+
+"Browse Genres" = "مرور ژانرها";
+
+"Download Queue" = "صف دانلود";
+"%lld in Queue" = "%lld در صف";
+"Back" = "بازگشت";
+
+/* Settings layout */
+"Appearance" = "ظاهر";
+"General" = "عمومی";
+"Live TV Tab" = "زبانه تلویزیون زنده";
+"Download over Mobile Data" = "دانلود با داده تلفن همراه";
+"When off, downloads wait for Wi-Fi." = "وقتی خاموش است، دانلودها منتظر Wi‑Fi می‌مانند.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "داده تلفن همراه";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "برای هات‌اسپات گوشی هم به کار می‌رود. در حالت خودکار، سرور آنچه این دستگاه می‌تواند پخش کند را انتخاب می‌کند؛ حد پایین‌تر در مصرف داده صرفه‌جویی می‌کند.";
+"Posters and backgrounds are downloaded again when they are shown." = "پوسترها و پس‌زمینه‌ها هنگام نمایش دوباره دانلود می‌شوند.";
+"Features" = "ویژگی‌ها";
+"None" = "هیچ";
+"Shows Live TV as a tab at the bottom of the screen." = "تلویزیون زنده را به‌صورت زبانه‌ای در پایین صفحه نشان می‌دهد.";

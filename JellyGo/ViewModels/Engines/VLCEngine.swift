@@ -33,6 +33,8 @@ final class VLCEngine: PlayerEngineBackend {
     private var didReportInfo = false
     private var isLiveTV = false
     private var liveURL: URL?
+    /// Bumped by every play and stop, so a reconnect queued for an earlier stream never fires.
+    private var streamGeneration = 0
 #if DEBUG
     private var debugOpenStartedAt: CFTimeInterval = 0
     private var debugDidLogPosition = false
@@ -55,8 +57,10 @@ final class VLCEngine: PlayerEngineBackend {
                 if self.isLiveTV && (state == .error || state == .ended || state == .stopped) {
                     print("[LIVETV-VLC] state=\(state.rawValue) — reconnecting...")
                     self.delegate?.engineStateChanged(isPlaying: true, isBuffering: true, error: nil)
+                    let generation = self.streamGeneration
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                        self?.player.play()
+                        guard let self, self.isLiveTV, self.streamGeneration == generation else { return }
+                        self.player.play()
                     }
                     return
                 }
@@ -130,6 +134,7 @@ final class VLCEngine: PlayerEngineBackend {
         logSniffer.reset()
         VLCLibrary.shared().loggers = [logSniffer]
         delegate?.engineRouteUpdated(EngineRouteInfo(engine: "VLC", player: "libVLC"))
+        streamGeneration += 1
         isLiveTV = options["isLiveTV"] as? Bool ?? false
         liveURL = isLiveTV ? url : nil
         let media = VLCMedia(url: url)
@@ -163,6 +168,11 @@ final class VLCEngine: PlayerEngineBackend {
     }
 
     func stop() {
+        // Our own stop is not a dropped stream: no reconnect for it, nor for one already queued.
+        // (It used to restart the channel two seconds after closing, and kept the player open.)
+        streamGeneration += 1
+        isLiveTV = false
+        liveURL = nil
         player.stop()
         player.media = nil
     }

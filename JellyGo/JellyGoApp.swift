@@ -21,8 +21,12 @@ struct JellyGoApp: App {
         // Clear URLSession cache once on launch to flush any stale 404 responses
         // for images that may have been added to Jellyfin since last run.
         URLCache.shared.removeAllCachedResponses()
+        // Asks iOS for its VP9 decoder; players only get it afterwards.
+        _ = DeviceDecodeCapabilities.vp9
         // Initialize StoreKit on launch (loads product, refreshes entitlement)
         _ = StoreManager.shared
+        // Listens for finished episodes (automatic next-episode download).
+        Task { @MainActor in _ = EpisodeLineup.shared }
     }
 
     var body: some Scene {

@@ -186,8 +186,10 @@ final class ItemDetailViewModel: ObservableObject {
 
     func loadEpisodes(seasonId: String, appState: AppState, forceRefresh: Bool = false) async {
         guard forceRefresh || episodes[seasonId] == nil else { return }
-        // Offline: episodes already populated by loadOfflineData
-        guard NetworkMonitor.shared.isConnected else { return }
+        // Offline: episodes already populated by loadOfflineData. Its seasons ("…_offline_s1")
+        // are not on the server: asking for them (connected but in offline mode) replaced the
+        // downloaded episodes with an empty list, so the page lost its downloaded episode.
+        guard NetworkMonitor.shared.isConnected, !seasonId.contains("_offline_s") else { return }
         do {
             let response = try await JellyfinAPI.shared.getItems(
                 serverURL: appState.serverURL,

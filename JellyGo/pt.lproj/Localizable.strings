@@ -471,3 +471,55 @@
 "Composer" = "Compositor";
 "Creator" = "Criador";
 "Shown in the account menu. Leave empty to use the server address." = "Exibido no menu de contas. Deixe vazio para usar o endereço do servidor.";
+
+/* Settings */
+"Change" = "Alterar";
+"No downloads" = "Nenhum download";
+
+/* Live TV */
+"All Channels" = "Todos os canais";
+"%lld channels" = "%lld canais";
+"Movies, series, channels..." = "Filmes, séries, canais...";
+"Downloaded · %@" = "Transferido · %@";
+"Cancel Download?" = "Cancelar transferência?";
+"Keep Downloading" = "Continuar a transferir";
+"The part already downloaded will be removed." = "A parte já transferida será removida.";
+"1 item" = "1 item";
+"%lld items" = "%lld itens";
+"%@ left" = "Faltam %@";
+"%@ free" = "%@ livres";
+"Download Next Automatically" = "Baixar o próximo automaticamente";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Um episódio assistido é removido e o próximo é baixado. Só Wi-Fi.";
+"Continue: %@" = "Continuar: %@";
+"Up Next: %@" = "A seguir: %@";
+"Watched · can be removed" = "Assistido · pode remover";
+"Download %@" = "Baixar %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Pular abertura";
+"Skip Recap" = "Pular resumo";
+"Skip Preview" = "Pular prévia";
+"Skip Credits" = "Pular créditos";
+"Next Episode" = "Próximo episódio";
+"Play · %lld s" = "Reproduzir · %lld s";
+"Watch Credits" = "Ver créditos";
+
+"Browse Genres" = "Explorar géneros";
+
+"Download Queue" = "Fila de downloads";
+"%lld in Queue" = "%lld na fila";
+"Back" = "Voltar";
+
+/* Settings layout */
+"Appearance" = "Aparência";
+"General" = "Geral";
+"Live TV Tab" = "Aba TV ao vivo";
+"Download over Mobile Data" = "Baixar com dados móveis";
+"When off, downloads wait for Wi-Fi." = "Desativado, os downloads aguardam o Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Dados móveis";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Também vale para o ponto de acesso de um telefone. No Automático o servidor escolhe o que este dispositivo pode reproduzir; um limite menor economiza dados.";
+"Posters and backgrounds are downloaded again when they are shown." = "Pôsteres e fundos são baixados novamente quando exibidos.";
+"Features" = "Recursos";
+"None" = "Nenhum";
+"Shows Live TV as a tab at the bottom of the screen." = "Mostra a TV ao vivo como uma aba na parte inferior da tela.";

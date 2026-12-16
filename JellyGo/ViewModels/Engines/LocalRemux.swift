@@ -134,6 +134,14 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         server?.stop()
     }
 
+    /// The ambient light's colours at this time, for Dolby Vision; false = use AVPlayer's own frames.
+    var makesAmbientFrames: Bool { ambient != nil }
+
+    func ambientFrame(at seconds: Double) -> CVPixelBuffer? {
+        guard let ambient, let i = starts.lastIndex(where: { $0 <= seconds + 0.05 }) else { return nil }
+        return ambient.frame(segment: i)
+    }
+
     /// iOS takes listening sockets away from a suspended app.
     func appCameBack() { server?.checkListening() }
 
@@ -195,6 +203,8 @@ nonisolated final class LocalRemux: @unchecked Sendable {
     private var supplementalCodecs: String?
     private var videoRange = "SDR"
     private var videoTag: UInt32 = 0
+    /// Set while opening, for Dolby Vision that AVPlayer renders; see `DolbyVisionAmbient`.
+    private var ambient: DolbyVisionAmbient?
 
     /// Shifts all times so that no decode time is negative; HLS starts at the first segment anyway.
     private static let timeShift = 10.0
@@ -387,10 +397,11 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             && parameters.pointee.extradata[22] == 0
         var packet = av_packet_alloc()
         defer { av_packet_free(&packet) }
+        var needsProfile = parameters.pointee.codec_id == AV_CODEC_ID_VP9
         // Films nearly always begin in silence: two silent packets in a row are enough.
         let silence = SilenceDetector(input!.pointee.streams[audioIndex]!.pointee.codecpar)
         var audioPackets = 0, silentInARow = 0
-        for _ in 0..<2000 where needsSets || (!fillerIsSilent && audioPackets < 12) {
+        for _ in 0..<2000 where needsSets || needsProfile || (!fillerIsSilent && audioPackets < 12) {
             let result = av_read_frame(input, packet)
             if result == Self.errorEOF { break }
             try check(result, "first packets")
@@ -398,6 +409,9 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             if needsSets, Int(packet!.pointee.stream_index) == videoIndex {
                 try completeHEVCHeader(parameters, from: packet!)
                 needsSets = false
+            } else if needsProfile, Int(packet!.pointee.stream_index) == videoIndex {
+                try describeVP9(parameters, from: packet!)
+                needsProfile = false
             } else if !fillerIsSilent, Int(packet!.pointee.stream_index) == audioIndex {
                 audioPackets += 1
                 silentInARow = silence.isSilent(packet!) ? silentInARow + 1 : 0
@@ -481,6 +495,23 @@ nonisolated final class LocalRemux: @unchecked Sendable {
     }
 
     /// Codec strings and colours for the master playlist and the MP4 header.
+    /// Matroska says nothing about VP9 and the MP4 header needs it; the first keyframe has it in its first bits.
+    private func describeVP9(_ parameters: UnsafeMutablePointer<AVCodecParameters>, from packet: UnsafeMutablePointer<AVPacket>) throws {
+        guard packet.pointee.size > 4, let data = packet.pointee.data, data[0] >> 6 == 2,
+              data[1] == 0x49, data[2] == 0x83, data[3] == 0x42 else { throw Failure(reason: "VP9 header") }
+        let profile = data[0] >> 5 & 1 | (data[0] >> 4 & 1) << 1
+        // 4:2:0 with 8 or 10 bits is what the chips decode.
+        guard profile == 0 || profile == 2 && data[4] & 0x80 == 0 else { throw Failure(reason: "VP9 profile \(profile)") }
+        parameters.pointee.profile = Int32(profile)
+        parameters.pointee.format = (profile == 0 ? AV_PIX_FMT_YUV420P : AV_PIX_FMT_YUV420P10LE).rawValue
+        let picture = Double(parameters.pointee.width) * Double(parameters.pointee.height)
+        let rate = picture * (frameRate > 1 ? frameRate : 30)
+        let levels: [(level: Int32, picture: Double, rate: Double)] = [
+            (31, 983_040, 36_864_000), (40, 2_228_224, 83_558_400), (41, 2_228_224, 160_432_128), (50, 8_912_896, 311_951_360),
+            (51, 8_912_896, 588_251_136), (52, 8_912_896, 1_176_502_272)]
+        parameters.pointee.level = levels.first { picture <= $0.picture && rate <= $0.rate }?.level ?? 61
+    }
+
     private func describeStreams(video: UnsafeMutablePointer<AVCodecParameters>,
                                  audio: UnsafeMutablePointer<AVCodecParameters>) throws {
         let range = source.videoRange.uppercased()
@@ -516,6 +547,9 @@ nonisolated final class LocalRemux: @unchecked Sendable {
             guard x.count > 3, x[0] == 0x81 else { throw Failure(reason: "AV1 header") }
             let depth = x[2] & 0x40 == 0 ? 8 : (x[2] & 0x20 != 0 ? 12 : 10)
             videoCodec = String(format: "av01.%d.%02d%@.%02d", x[1] >> 5, x[1] & 0x1F, x[2] & 0x80 != 0 ? "H" : "M", depth)
+        case AV_CODEC_ID_VP9:
+            guard !source.forAirPlay else { throw Failure(reason: "VP9 for a television") }
+            videoCodec = String(format: "vp09.%02d.%02d.%02d", video.pointee.profile, video.pointee.level, video.pointee.profile == 2 ? 10 : 8)
         default:
             throw Failure(reason: "video codec \(String(cString: avcodec_get_name(video.pointee.codec_id)))")
         }
@@ -524,12 +558,23 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         if let side = av_packet_side_data_get(video.pointee.coded_side_data, video.pointee.nb_coded_side_data, AV_PKT_DATA_DOVI_CONF) {
             let dolby = side.pointee.data.withMemoryRebound(to: AVDOVIDecoderConfigurationRecord.self, capacity: 1) { $0.pointee }
             let level = String(format: "%02d", dolby.dv_level)
+            let header = Data(x)
+            let (width, height) = (video.pointee.width, video.pointee.height)
+            func makeAmbient(isIPT: Bool) {
+                guard !source.forAirPlay else { return }
+                ambient = DolbyVisionAmbient(hvcC: header, width: width, height: height, isIPT: isIPT)
+            }
             switch (dolby.dv_profile, dolby.dv_bl_signal_compatibility_id) {
             case (5, _):
                 videoTag = Self.tag("dvh1")
                 codecs = "dvh1.05.\(level)"
-            case (8, 1): supplementalCodecs = "dvh1.08.\(level)/db1p"
-            case (8, 4): supplementalCodecs = "dvh1.08.\(level)/db4h"
+                makeAmbient(isIPT: true)
+            case (8, 1):
+                supplementalCodecs = "dvh1.08.\(level)/db1p"
+                makeAmbient(isIPT: false)
+            case (8, 4):
+                supplementalCodecs = "dvh1.08.\(level)/db4h"
+                makeAmbient(isIPT: false)
             case (10, 0): throw Failure(reason: "Dolby Vision 10.0")
             default:
                 // Apple devices play only the base layer of the others (7, 8.2...).
@@ -858,6 +903,7 @@ nonisolated final class LocalRemux: @unchecked Sendable {
         let endStamp = n + 1 < starts.count ? startStamps[n + 1] : Int64.max
         var videoDone = false, audioDone = false
         var nextKeyframe: Int64?
+        var sentKeyframe = false
         var fragmentStart: Double?
         let pieceCount = pieces(n), pieceLength = length(n) / Double(pieceCount)
         var nextPiece = 1
@@ -917,6 +963,10 @@ nonisolated final class LocalRemux: @unchecked Sendable {
                     videoDone = true
                     nextKeyframe = p.pointee.pts
                     return false
+                }
+                if !sentKeyframe, let ambient, p.pointee.flags & AV_PKT_FLAG_KEY != 0, let data = p.pointee.data {
+                    sentKeyframe = true
+                    ambient.add(keyframe: Data(bytes: data, count: Int(p.pointee.size)), segment: n)
                 }
                 guard let copy = av_packet_clone(p) else { throw Failure(reason: "memory") }
                 queue.append(copy)

@@ -193,6 +193,53 @@ final class JellyfinAPI {
         return try decode(JellyfinAuthResponse.self, from: data)
     }
 
+    // MARK: - Scrubbing Previews
+
+    /// The picture sheets the server made for scrubbing, and the chapters, asked apart from the
+    /// item so that nothing else waits on them.
+    func getScrubbingPreviews(serverURL: String, itemId: String, userId: String, token: String) async throws -> ScrubbingPreviewInfo {
+        guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
+        let url = try buildURL(base, path: "Users/\(userId)/Items/\(itemId)", queryItems: [
+            URLQueryItem(name: "Fields", value: "Trickplay,Chapters")
+        ])
+        let data = try await perform(baseRequest(url: url, token: token), cacheTTL: 600)
+        return try decode(ScrubbingPreviewInfo.self, from: data)
+    }
+
+    /// The parts of an episode the server marked (intro, recap, credits, preview); empty when
+    /// no plugin on the server finds them.
+    func getMediaSegments(serverURL: String, itemId: String, token: String) async throws -> [MediaSegmentDTO] {
+        guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
+        let url = try buildURL(base, path: "MediaSegments/\(itemId)", queryItems: [])
+        let data = try await perform(baseRequest(url: url, token: token), cacheTTL: 600)
+        return try decode(MediaSegmentsResponse.self, from: data).items ?? []
+    }
+
+    /// The episode after `itemId` in the whole series, across seasons; nil after the last one.
+    func getEpisodeAfter(serverURL: String, seriesId: String, itemId: String, userId: String, token: String) async throws -> JellyfinItem? {
+        guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
+        let url = try buildURL(base, path: "Shows/\(seriesId)/Episodes", queryItems: [
+            URLQueryItem(name: "UserId", value: userId),
+            URLQueryItem(name: "StartItemId", value: itemId),
+            URLQueryItem(name: "Limit", value: "2"),
+            URLQueryItem(name: "Fields", value: "Overview,PrimaryImageAspectRatio,UserData,RunTimeTicks,MediaStreams,MediaSources,ImageTags,BackdropImageTags")
+        ])
+        let data = try await perform(baseRequest(url: url, token: token))
+        let items = try decode(JellyfinItemsResponse.self, from: data).items
+        guard items.first?.id == itemId else { return nil }
+        return items.dropFirst().first
+    }
+
+    /// One sheet of pictures, as the server stores it (a grid of small frames in one image).
+    func scrubbingSheet(serverURL: String, itemId: String, mediaSourceId: String, width: Int,
+                        index: Int, token: String) async throws -> Data {
+        guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
+        let url = try buildURL(base, path: "Videos/\(itemId)/Trickplay/\(width)/\(index).jpg", queryItems: [
+            URLQueryItem(name: "MediaSourceId", value: mediaSourceId)
+        ])
+        return try await perform(baseRequest(url: url, token: token))
+    }
+
     // MARK: - Item Details
 
     func getItemDetails(serverURL: String, itemId: String, userId: String, token: String) async throws -> JellyfinItem {
@@ -344,6 +391,23 @@ final class JellyfinAPI {
         let req = baseRequest(url: url, token: token)
         let data = try await perform(req, cacheTTL: 30 * 60)    // 30 dakika
         return try decode([JellyfinItem].self, from: data)
+    }
+
+    // MARK: - Genres
+
+    /// The library's film and series genres with how many titles each has (for the search tab's tiles).
+    func getGenres(serverURL: String, userId: String, token: String) async throws -> [JellyfinGenre] {
+        guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
+        let url = try buildURL(base, path: "Genres", queryItems: [
+            URLQueryItem(name: "UserId", value: userId),
+            URLQueryItem(name: "IncludeItemTypes", value: "Movie,Series"),
+            URLQueryItem(name: "Recursive", value: "true"),
+            URLQueryItem(name: "Fields", value: "ItemCounts"),
+            URLQueryItem(name: "SortBy", value: "SortName")
+        ])
+        let req = baseRequest(url: url, token: token)
+        let data = try await perform(req, cacheTTL: 6 * 60 * 60)
+        return try decode(JellyfinGenresResponse.self, from: data).items
     }
 
     // MARK: - Search

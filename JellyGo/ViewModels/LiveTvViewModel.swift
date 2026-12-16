@@ -172,6 +172,40 @@ final class LiveTvViewModel: ObservableObject {
 
     func isExternal(_ channel: JellyfinItem) -> Bool { ExternalLiveTvID.isExternal(channel.id) }
 
+    /// A channel picked somewhere else (the search tab): the Live TV screen plays it on appearing.
+    @Published var channelToOpen: JellyfinItem?
+
+    /// Channels of every source whose name, number, programme on air or playlist group holds `query`.
+    func channels(matching query: String) -> [JellyfinItem] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        return channels.filter { ch in
+            ch.name.localizedCaseInsensitiveContains(q)
+            || ch.channelNumber == q
+            || ch.currentProgram?.name.localizedCaseInsensitiveContains(q) == true
+            || (isExternal(ch) && store.groupName(forItemId: ch.id)?.localizedCaseInsensitiveContains(q) == true)
+        }
+    }
+
+    /// Channels for the app-wide search: a word of the channel's name (or of what it is showing
+    /// now) must start with the query, or the query is its number. Nothing for a single letter,
+    /// so typing a film's name does not fill the results with channels.
+    func searchChannels(matching query: String) -> [JellyfinItem] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { return [] }
+        let opts: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .anchored]
+        func wordStarts(_ text: String?) -> Bool {
+            guard let text else { return false }
+            if text.range(of: q, options: opts) != nil { return true }
+            return text.components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .contains { !$0.isEmpty && $0.range(of: q, options: opts) != nil }
+        }
+        return channels.filter { ch in
+            ch.channelNumber == q || wordStarts(ch.name)
+            || (q.count >= 3 && wordStarts(ch.currentProgram?.name))
+        }
+    }
+
     /// Short label of the source a channel comes from (list name, or "Jellyfin").
     func sourceLabel(for channel: JellyfinItem) -> String {
         if isExternal(channel) { return store.sourceName(forItemId: channel.id) ?? "M3U" }

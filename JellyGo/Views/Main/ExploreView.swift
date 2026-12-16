@@ -228,9 +228,10 @@ struct ExploreView: View {
                 LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 16 : 12) {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
-                            PosterCardView(item: item, serverURL: vm.serverURL)
+                            PosterCardView(item: item, serverURL: vm.serverURL, zoomId: "row-\(items.first?.id ?? "")-" + item.id)
                         }
                         .buttonStyle(.plain)
+                        .zoomLink(itemId: item.id, sourceId: "row-\(items.first?.id ?? "")-" + item.id)
                     }
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
@@ -269,6 +270,13 @@ struct ExploreBrowseDestination: Hashable {
     let sortBy: String
     let sortOrder: String
     let filters: String?
+    /// Only titles of these genres (the search tab's genre tiles).
+    var genres: [String]? = nil
+
+    static func genre(_ name: String) -> Self {
+        .init(title: name, itemTypes: ["Movie", "Series"], sortBy: "SortName", sortOrder: "Ascending",
+              filters: nil, genres: [name])
+    }
 
     static func latestMovies() -> Self {
         .init(title: String(localized: "Recently Added Movies", bundle: AppState.currentBundle),

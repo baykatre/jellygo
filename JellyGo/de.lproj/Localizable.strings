@@ -471,3 +471,55 @@
 "Composer" = "Musik";
 "Creator" = "Idee";
 "Shown in the account menu. Leave empty to use the server address." = "Erscheint im Kontomenü. Leer lassen, um die Serveradresse zu verwenden.";
+
+/* Settings */
+"Change" = "Wechseln";
+"No downloads" = "Keine Downloads";
+
+/* Live TV */
+"All Channels" = "Alle Sender";
+"%lld channels" = "%lld Sender";
+"Movies, series, channels..." = "Filme, Serien, Sender...";
+"Downloaded · %@" = "Geladen · %@";
+"Cancel Download?" = "Download abbrechen?";
+"Keep Downloading" = "Weiter laden";
+"The part already downloaded will be removed." = "Der bereits geladene Teil wird entfernt.";
+"1 item" = "1 Objekt";
+"%lld items" = "%lld Objekte";
+"%@ left" = "Noch %@";
+"%@ free" = "%@ frei";
+"Download Next Automatically" = "Nächste automatisch laden";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Eine gesehene Folge wird entfernt und die nächste geladen. Nur WLAN.";
+"Continue: %@" = "Weiter: %@";
+"Up Next: %@" = "Als Nächstes: %@";
+"Watched · can be removed" = "Gesehen · kann weg";
+"Download %@" = "%@ laden";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Intro überspringen";
+"Skip Recap" = "Rückblick überspringen";
+"Skip Preview" = "Vorschau überspringen";
+"Skip Credits" = "Abspann überspringen";
+"Next Episode" = "Nächste Folge";
+"Play · %lld s" = "Abspielen · %lld s";
+"Watch Credits" = "Abspann ansehen";
+
+"Browse Genres" = "Genres durchsuchen";
+
+"Download Queue" = "Download-Warteschlange";
+"%lld in Queue" = "%lld in der Warteschlange";
+"Back" = "Zurück";
+
+/* Settings layout */
+"Appearance" = "Darstellung";
+"General" = "Allgemein";
+"Live TV Tab" = "Live-TV-Tab";
+"Download over Mobile Data" = "Über Mobilfunk laden";
+"When off, downloads wait for Wi-Fi." = "Wenn aus, warten Downloads auf WLAN.";
+"Wi-Fi" = "WLAN";
+"Mobile Data" = "Mobilfunk";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Gilt auch für den Hotspot eines Telefons. Bei Automatisch wählt der Server, was dieses Gerät abspielen kann; ein niedrigeres Limit spart Daten.";
+"Posters and backgrounds are downloaded again when they are shown." = "Poster und Hintergründe werden beim Anzeigen erneut geladen.";
+"Features" = "Funktionen";
+"None" = "Keine";
+"Shows Live TV as a tab at the bottom of the screen." = "Zeigt Live-TV als Tab am unteren Bildschirmrand.";

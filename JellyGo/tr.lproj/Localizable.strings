@@ -471,3 +471,55 @@
 "Composer" = "Besteci";
 "Creator" = "Yaratıcı";
 "Shown in the account menu. Leave empty to use the server address." = "Hesap menüsünde görünür. Sunucu adresini kullanmak için boş bırakın.";
+
+/* Settings */
+"Change" = "Değiştir";
+"No downloads" = "İndirme yok";
+
+/* Live TV */
+"All Channels" = "Tüm Kanallar";
+"%lld channels" = "%lld kanal";
+"Movies, series, channels..." = "Film, dizi, kanal...";
+"Downloaded · %@" = "İndirildi · %@";
+"Cancel Download?" = "İndirme iptal edilsin mi?";
+"Keep Downloading" = "İndirmeye Devam Et";
+"The part already downloaded will be removed." = "İnen kısım silinecek.";
+"1 item" = "1 öge";
+"%lld items" = "%lld öge";
+"%@ left" = "%@ kaldı";
+"%@ free" = "%@ boş";
+"Download Next Automatically" = "Sıradakini otomatik indir";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "İzlenen bölüm silinir, sıradaki iner. Yalnız Wi-Fi.";
+"Continue: %@" = "Devam: %@";
+"Up Next: %@" = "Sıradaki: %@";
+"Watched · can be removed" = "İzlendi · silinebilir";
+"Download %@" = "%@ indir";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Girişi atla";
+"Skip Recap" = "Özeti atla";
+"Skip Preview" = "Fragmanı atla";
+"Skip Credits" = "Jeneriği atla";
+"Next Episode" = "Sonraki bölüm";
+"Play · %lld s" = "Oynat · %lld sn";
+"Watch Credits" = "Jeneriği izle";
+
+"Browse Genres" = "Türlere Göz At";
+
+"Download Queue" = "İndirme Sırası";
+"%lld in Queue" = "Sırada %lld";
+"Back" = "Geri";
+
+/* Settings layout */
+"Appearance" = "Görünüm";
+"General" = "Genel";
+"Live TV Tab" = "Canlı TV Sekmesi";
+"Download over Mobile Data" = "Mobil Veriyle İndir";
+"When off, downloads wait for Wi-Fi." = "Kapalıyken indirmeler Wi‑Fi'yi bekler.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Mobil Veri";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Bir telefonun erişim noktasında da kullanılır. Otomatik'te sunucu bu cihazın oynatabileceğini seçer; düşük bir sınır veri tasarrufu sağlar.";
+"Posters and backgrounds are downloaded again when they are shown." = "Afişler ve arka planlar gösterildiklerinde yeniden indirilir.";
+"Features" = "Özellikler";
+"None" = "Yok";
+"Shows Live TV as a tab at the bottom of the screen." = "Canlı TV'yi ekranın altında bir sekme olarak gösterir.";

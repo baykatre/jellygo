@@ -265,6 +265,36 @@ final class DownloadManager: NSObject, ObservableObject {
         config.isDiscretionary = false
         config.sessionSendsLaunchEvents = true
         urlSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        Task { await recoverFinishedFiles() }
+    }
+
+    /// A finished file is moved into place first and listed afterwards (on the main actor). If
+    /// the app was killed in between, the file is on disk while the item still shows as paused,
+    /// i.e. not downloaded. A paused entry without a transfer whose file exists is complete.
+    private func recoverFinishedFiles() async {
+        let live = Set(await urlSession.allTasks.compactMap(\.taskDescription))
+        let finished = pausedItems.filter { p in
+            !live.contains(p.id) && activeTasks[p.id] == nil && !isDownloaded(p.id)
+                && FileManager.default.fileExists(atPath: p.meta.localURL?.path ?? "")
+        }
+        guard !finished.isEmpty else { return }
+        for p in finished {
+            var item = p.meta
+            if let path = item.localURL?.path {
+                item.fileSize = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int64
+            }
+            log.info("recovered finished download \(p.id, privacy: .public)")
+            downloads.append(item)
+            pausedItems.removeAll { $0.id == p.id }
+            downloadOrder.removeAll { $0 == p.id }
+            metaLock.withLock {
+                pendingMeta[p.id] = nil
+                resumeDataStore[p.id] = nil
+            }
+        }
+        savePausedItems()
+        saveMetadata()
+        saveResumeDataToDisk()
     }
 
     // MARK: - Queries
@@ -308,7 +338,10 @@ final class DownloadManager: NSObject, ObservableObject {
         if let savedData {
             task = urlSession.downloadTask(withResumeData: savedData)
         } else {
-            task = urlSession.downloadTask(with: entry.request)
+            // Mobile data off: the transfer waits for a network that is not metered.
+            var request = entry.request
+            request.allowsExpensiveNetworkAccess = Self.allowsCellular
+            task = urlSession.downloadTask(with: request)
         }
         task.taskDescription = entry.id
 
@@ -341,6 +374,12 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     // MARK: - Start
+
+    /// UserDefaults key of Settings ▸ Downloads ▸ Use Mobile Data (see `AppState.downloadOverCellular`).
+    nonisolated static let cellularKey = "jellygo.downloadOverCellular"
+    nonisolated static var allowsCellular: Bool {
+        UserDefaults.standard.object(forKey: cellularKey) == nil ? true : UserDefaults.standard.bool(forKey: cellularKey)
+    }
 
     func startDownload(item: JellyfinItem, qualityLabel: String, downloadURL: URL, appState: AppState) {
         // Pro-only feature
@@ -1076,6 +1115,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                downloads.removeAll { $0.id == itemId }   // a recovered entry may already exist
                 downloads.append(finalItem)
                 activeTasks.removeValue(forKey: itemId)
                 pausedItems.removeAll { $0.id == itemId }
@@ -1128,9 +1168,10 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 dl.bytesExpected = expected
                 activeTasks[itemId] = dl
             } else if let paused = pausedItems.first(where: { $0.id == itemId }) {
-                // Background task reconnected after kill — promote from paused to active
-                pausedItems.removeAll { $0.id == itemId }
-                savePausedItems()
+                // Background task reconnected after kill — promote from paused to active.
+                // The paused entry stays as the kill-recovery record (as in `launchTask`): it is
+                // the only saved copy of the metadata. Dropping it here meant a second kill left
+                // the finished file unlisted, so the item showed as not downloaded.
                 activeTasks[itemId] = ActiveDownload(
                     id: paused.id, name: paused.name,
                     seriesName: paused.seriesName, seriesId: paused.seriesId,

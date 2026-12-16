@@ -471,3 +471,55 @@
 "Composer" = "Komponist";
 "Creator" = "Skaber";
 "Shown in the account menu. Leave empty to use the server address." = "Vises i kontomenuen. Lad feltet stå tomt for at bruge serveradressen.";
+
+/* Settings */
+"Change" = "Skift";
+"No downloads" = "Ingen downloads";
+
+/* Live TV */
+"All Channels" = "Alle kanaler";
+"%lld channels" = "%lld kanaler";
+"Movies, series, channels..." = "Film, serier, kanaler...";
+"Downloaded · %@" = "Downloadet · %@";
+"Cancel Download?" = "Annuller download?";
+"Keep Downloading" = "Fortsæt download";
+"The part already downloaded will be removed." = "Den allerede downloadede del fjernes.";
+"1 item" = "1 element";
+"%lld items" = "%lld elementer";
+"%@ left" = "%@ tilbage";
+"%@ free" = "%@ ledig";
+"Download Next Automatically" = "Hent næste automatisk";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Et set afsnit fjernes, og det næste hentes. Kun Wi-Fi.";
+"Continue: %@" = "Fortsæt: %@";
+"Up Next: %@" = "Næste: %@";
+"Watched · can be removed" = "Set · kan fjernes";
+"Download %@" = "Hent %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Spring intro over";
+"Skip Recap" = "Spring resumé over";
+"Skip Preview" = "Spring smugkig over";
+"Skip Credits" = "Spring rulletekster over";
+"Next Episode" = "Næste afsnit";
+"Play · %lld s" = "Afspil · %lld s";
+"Watch Credits" = "Se rulletekster";
+
+"Browse Genres" = "Gennemse genrer";
+
+"Download Queue" = "Downloadkø";
+"%lld in Queue" = "%lld i kø";
+"Back" = "Tilbage";
+
+/* Settings layout */
+"Appearance" = "Udseende";
+"General" = "Generelt";
+"Live TV Tab" = "Live-tv-fane";
+"Download over Mobile Data" = "Download via mobildata";
+"When off, downloads wait for Wi-Fi." = "Når den er slået fra, venter downloads på Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Mobildata";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Bruges også på en telefons hotspot. Med Automatisk vælger serveren, hvad denne enhed kan afspille; en lavere grænse sparer data.";
+"Posters and backgrounds are downloaded again when they are shown." = "Plakater og baggrunde hentes igen, når de vises.";
+"Features" = "Funktioner";
+"None" = "Ingen";
+"Shows Live TV as a tab at the bottom of the screen." = "Viser live-tv som en fane nederst på skærmen.";

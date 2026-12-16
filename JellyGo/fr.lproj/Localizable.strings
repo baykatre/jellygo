@@ -471,3 +471,55 @@
 "Composer" = "Compositeur";
 "Creator" = "Créateur";
 "Shown in the account menu. Leave empty to use the server address." = "Affiché dans le menu des comptes. Laissez vide pour utiliser l’adresse du serveur.";
+
+/* Settings */
+"Change" = "Changer";
+"No downloads" = "Aucun téléchargement";
+
+/* Live TV */
+"All Channels" = "Toutes les chaînes";
+"%lld channels" = "%lld chaînes";
+"Movies, series, channels..." = "Films, séries, chaînes...";
+"Downloaded · %@" = "Téléchargé · %@";
+"Cancel Download?" = "Annuler le téléchargement ?";
+"Keep Downloading" = "Continuer";
+"The part already downloaded will be removed." = "La partie déjà téléchargée sera supprimée.";
+"1 item" = "1 élément";
+"%lld items" = "%lld éléments";
+"%@ left" = "%@ restantes";
+"%@ free" = "%@ libres";
+"Download Next Automatically" = "Télécharger la suite automatiquement";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Un épisode vu est supprimé et le suivant se télécharge. Wi-Fi uniquement.";
+"Continue: %@" = "Reprendre : %@";
+"Up Next: %@" = "À suivre : %@";
+"Watched · can be removed" = "Vu · peut être supprimé";
+"Download %@" = "Télécharger %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Passer l’intro";
+"Skip Recap" = "Passer le récap";
+"Skip Preview" = "Passer l’aperçu";
+"Skip Credits" = "Passer le générique";
+"Next Episode" = "Épisode suivant";
+"Play · %lld s" = "Lire · %lld s";
+"Watch Credits" = "Voir le générique";
+
+"Browse Genres" = "Parcourir les genres";
+
+"Download Queue" = "File de téléchargement";
+"%lld in Queue" = "%lld en file d’attente";
+"Back" = "Retour";
+
+/* Settings layout */
+"Appearance" = "Apparence";
+"General" = "Général";
+"Live TV Tab" = "Onglet TV en direct";
+"Download over Mobile Data" = "Télécharger via données cellulaires";
+"When off, downloads wait for Wi-Fi." = "Désactivé, les téléchargements attendent le Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Données cellulaires";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "S'applique aussi au partage de connexion d'un téléphone. En Auto, le serveur choisit ce que cet appareil peut lire ; une limite plus basse économise des données.";
+"Posters and backgrounds are downloaded again when they are shown." = "Les affiches et les fonds sont téléchargés à nouveau lorsqu'ils s'affichent.";
+"Features" = "Fonctionnalités";
+"None" = "Aucun";
+"Shows Live TV as a tab at the bottom of the screen." = "Affiche la TV en direct dans un onglet en bas de l'écran.";

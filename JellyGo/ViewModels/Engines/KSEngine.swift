@@ -25,6 +25,14 @@ final class KSEngine: NSObject, HybridEngine, @unchecked Sendable {
     /// Last route reported to the delegate.
     private var route = EngineRouteInfo(engine: "KSPlayer")
     private var liveStatsTimer: Timer?
+    /// What the channel was opened with, to open it anew when its connection hangs.
+    private var liveStream: (url: URL, options: [String: Any])?
+    private var liveStallWork: DispatchWorkItem?
+    /// Only a channel that has played is watched: opening one may take longer by itself.
+    private var liveHasPlayed = false
+    /// A channel waiting this long for data has a connection that hangs; reopening it
+    /// (as the user's refresh did) brings it back within a second or two.
+    private static let liveStallLimit: TimeInterval = 6
 #if DEBUG
     private var debugOpenStartedAt: CFTimeInterval = 0
     private var debugDidLogVideoDecode = false
@@ -73,6 +81,8 @@ final class KSEngine: NSObject, HybridEngine, @unchecked Sendable {
 #endif
 
         isLiveTV = options["isLiveTV"] as? Bool ?? false
+        liveStream = isLiveTV ? (url, options) : nil
+        liveHasPlayed = false
         fellBackFromAVPlayer = options["fellBackFromAVPlayer"] as? Bool == true
 
         let ksOptions = JellyGoKSOptions()
@@ -92,7 +102,8 @@ final class KSEngine: NSObject, HybridEngine, @unchecked Sendable {
             // Bound stream-info analysis for live zapping (FFmpeg uses microseconds).
             // Keep the playback buffer independent from the startup analysis budget.
             ksOptions.maxAnalyzeDuration = 1_000_000
-            ksOptions.preferredForwardBufferDuration = 8
+            // After a gap: play again once 3 s are in (8 s made every gap 8 s longer).
+            ksOptions.preferredForwardBufferDuration = 3
             ksOptions.maxBufferDuration = 30
         } else {
             // KSMEPlayer reads progressive HTTPS through URLSession (system TLS, hardware AES)
@@ -175,6 +186,8 @@ final class KSEngine: NSObject, HybridEngine, @unchecked Sendable {
     private var ffmpegPlayer: KSMEPlayer? { playerLayer?.player as? KSMEPlayer }
 
     func stop() {
+        liveStallWork?.cancel()
+        liveStallWork = nil
         liveStatsTimer?.invalidate()
         liveStatsTimer = nil
         removePipSubtitleLayer()
@@ -410,6 +423,10 @@ extension KSEngine: KSPlayerLayerDelegate {
             debugLogPlayback(layer: layer, event: "state=\(state)")
         }
 #endif
+        if isLiveTV, layer === playerLayer {
+            if state == .bufferFinished { liveHasPlayed = true }
+            watchForStall(buffering: state == .buffering && liveHasPlayed)
+        }
         switch state {
         case .readyToPlay, .bufferFinished:
             // Back to the normal rebuffer threshold once the quick start/seek has played.
@@ -470,6 +487,22 @@ extension KSEngine: KSPlayerLayerDelegate {
         default:
             break
         }
+    }
+
+    /// Opens the channel anew when it has waited for data too long.
+    private func watchForStall(buffering: Bool) {
+        liveStallWork?.cancel()
+        liveStallWork = nil
+        guard buffering, let stream = liveStream else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.liveStream?.url == stream.url else { return }
+#if DEBUG
+            routeLog("channel waited \(Int(Self.liveStallLimit)) s for data: opening it again")
+#endif
+            self.play(url: stream.url, startTimeMs: 0, options: stream.options)
+        }
+        liveStallWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.liveStallLimit, execute: work)
     }
 
     func player(layer: KSPlayerLayer, currentTime: TimeInterval, totalTime: TimeInterval) {
@@ -733,12 +766,12 @@ final class JellyGoKSOptions: KSOptions {
         true
     }
 
-    /// Force HW decode — Metal renderer handles rotation, no need for SW FFmpeg filters.
+    /// Apple's decoder takes no interlaced H.264 (most broadcast channels), so FFmpeg decodes those on
+    /// the processor whatever we ask, and KSPlayer adds a deinterlacer. Keep it, as bwdif: about three
+    /// times quicker than yadif here, and sharper.
     nonisolated override func process(assetTrack: some MediaPlayerTrack) {
         super.process(assetTrack: assetTrack)
-        // Re-enable HW if super disabled it (rotation/interlace) — Metal can handle it
-        hardwareDecode = true
-        videoFilters.removeAll()
+        videoFilters = videoFilters.map { $0.hasPrefix("yadif=") ? "bwdif=" + $0.dropFirst("yadif=".count) : $0 }
     }
 }
 

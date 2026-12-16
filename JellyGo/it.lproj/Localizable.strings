@@ -471,3 +471,55 @@
 "Composer" = "Compositore";
 "Creator" = "Creatore";
 "Shown in the account menu. Leave empty to use the server address." = "Mostrato nel menu degli account. Lascia vuoto per usare l'indirizzo del server.";
+
+/* Settings */
+"Change" = "Cambia";
+"No downloads" = "Nessun download";
+
+/* Live TV */
+"All Channels" = "Tutti i canali";
+"%lld channels" = "%lld canali";
+"Movies, series, channels..." = "Film, serie, canali...";
+"Downloaded · %@" = "Scaricato · %@";
+"Cancel Download?" = "Annullare il download?";
+"Keep Downloading" = "Continua a scaricare";
+"The part already downloaded will be removed." = "La parte già scaricata verrà rimossa.";
+"1 item" = "1 elemento";
+"%lld items" = "%lld elementi";
+"%@ left" = "%@ rimanenti";
+"%@ free" = "%@ liberi";
+"Download Next Automatically" = "Scarica il successivo automaticamente";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Un episodio visto viene rimosso e si scarica il successivo. Solo Wi-Fi.";
+"Continue: %@" = "Continua: %@";
+"Up Next: %@" = "Prossimo: %@";
+"Watched · can be removed" = "Visto · si può rimuovere";
+"Download %@" = "Scarica %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Salta intro";
+"Skip Recap" = "Salta riassunto";
+"Skip Preview" = "Salta anteprima";
+"Skip Credits" = "Salta titoli di coda";
+"Next Episode" = "Episodio successivo";
+"Play · %lld s" = "Riproduci · %lld s";
+"Watch Credits" = "Guarda i titoli";
+
+"Browse Genres" = "Sfoglia i generi";
+
+"Download Queue" = "Coda download";
+"%lld in Queue" = "%lld in coda";
+"Back" = "Indietro";
+
+/* Settings layout */
+"Appearance" = "Aspetto";
+"General" = "Generali";
+"Live TV Tab" = "Scheda TV in diretta";
+"Download over Mobile Data" = "Scarica con dati cellulare";
+"When off, downloads wait for Wi-Fi." = "Se disattivato, i download attendono il Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Dati cellulare";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Vale anche per l'hotspot di un telefono. Con Auto il server sceglie ciò che questo dispositivo può riprodurre; un limite più basso risparmia dati.";
+"Posters and backgrounds are downloaded again when they are shown." = "Locandine e sfondi vengono riscaricati quando vengono mostrati.";
+"Features" = "Funzioni";
+"None" = "Nessuno";
+"Shows Live TV as a tab at the bottom of the screen." = "Mostra la TV in diretta come scheda nella parte inferiore dello schermo.";

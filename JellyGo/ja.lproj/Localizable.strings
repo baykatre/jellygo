@@ -471,3 +471,55 @@
 "Composer" = "作曲";
 "Creator" = "原案";
 "Shown in the account menu. Leave empty to use the server address." = "アカウントメニューに表示されます。空欄の場合はサーバーアドレスを使用します。";
+
+/* Settings */
+"Change" = "変更";
+"No downloads" = "ダウンロードなし";
+
+/* Live TV */
+"All Channels" = "すべてのチャンネル";
+"%lld channels" = "%lld チャンネル";
+"Movies, series, channels..." = "映画、シリーズ、チャンネル...";
+"Downloaded · %@" = "ダウンロード済み · %@";
+"Cancel Download?" = "ダウンロードをキャンセルしますか？";
+"Keep Downloading" = "ダウンロードを続ける";
+"The part already downloaded will be removed." = "ダウンロード済みの部分は削除されます。";
+"1 item" = "1 項目";
+"%lld items" = "%lld 項目";
+"%@ left" = "残り%@";
+"%@ free" = "空き %@";
+"Download Next Automatically" = "次を自動でダウンロード";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "視聴済みのエピソードを削除し、次をダウンロードします。Wi-Fiのみ。";
+"Continue: %@" = "続き: %@";
+"Up Next: %@" = "次: %@";
+"Watched · can be removed" = "視聴済み・削除可";
+"Download %@" = "%@をダウンロード";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "イントロをスキップ";
+"Skip Recap" = "前回のあらすじをスキップ";
+"Skip Preview" = "予告をスキップ";
+"Skip Credits" = "クレジットをスキップ";
+"Next Episode" = "次のエピソード";
+"Play · %lld s" = "再生 · %lld秒";
+"Watch Credits" = "クレジットを見る";
+
+"Browse Genres" = "ジャンルから探す";
+
+"Download Queue" = "ダウンロードキュー";
+"%lld in Queue" = "待機中 %lld 件";
+"Back" = "戻る";
+
+/* Settings layout */
+"Appearance" = "表示";
+"General" = "一般";
+"Live TV Tab" = "ライブTVタブ";
+"Download over Mobile Data" = "モバイル通信でダウンロード";
+"When off, downloads wait for Wi-Fi." = "オフのとき、ダウンロードはWi‑Fiを待ちます。";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "モバイル通信";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "スマートフォンのテザリング時にも使われます。自動ではこのデバイスで再生できるものをサーバが選びます。上限を下げると通信量を節約できます。";
+"Posters and backgrounds are downloaded again when they are shown." = "ポスターと背景は表示されるときに再ダウンロードされます。";
+"Features" = "機能";
+"None" = "なし";
+"Shows Live TV as a tab at the bottom of the screen." = "ライブTVを画面下部のタブとして表示します。";

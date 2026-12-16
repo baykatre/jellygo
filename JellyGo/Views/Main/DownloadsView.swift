@@ -1,30 +1,102 @@
 import SwiftUI
 
-struct DownloadedSeriesNav: Hashable {
-    let seriesId: String
-}
-
 /// Wraps a downloaded item so its link never resolves through the host stack's generic
 /// `JellyfinItem` destination (which would open the online detail).
 struct DownloadedItemNav: Hashable {
     let item: JellyfinItem
 }
 
+/// Downloads: one list. Running downloads on top, then every downloaded movie and series.
+/// A row opens the normal detail page in its downloads mode; swipe left to delete.
 struct DownloadsView: View {
-    /// true when pushed onto the Home stack (Settings → Download Settings → Downloads)
+    /// true when pushed onto the Home stack (Settings → Downloads)
     /// instead of owning its own NavigationStack as a tab.
     var embedded = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var dm: DownloadManager
-    @State private var showDeleteSeriesConfirm: String? = nil
-    @State private var showDeleteMovieConfirm: String? = nil
-    @State private var scrollOffset: CGFloat = 0
+    @State private var filter: Filter = .all
+    @State private var deleteTarget: Entry? = nil
+    @State private var cancelTarget: [String]? = nil
+    @State private var showQueue = false
+    @State private var freeSpace: Int64 = 0
+    @State private var appearCount = 0
+    @StateObject private var lineup = EpisodeLineup.shared
+    @AppStorage(EpisodeLineup.autoKey) private var autoNext = false
 
-    private var totalSizeFormatted: String {
-        let bytes = dm.downloads.compactMap(\.fileSize).reduce(0, +)
-        guard bytes > 0 else { return "" }
-        return bytes.sizeText
+    enum Filter: Hashable { case all, movies, series }
+
+    /// One list row: a movie, or a series with its downloaded episodes.
+    struct Entry: Identifiable {
+        let id: String
+        let isSeries: Bool
+        let items: [DownloadedItem]
+        var first: DownloadedItem { items[0] }
+        var name: String { isSeries ? (first.seriesName ?? first.name) : first.name }
+        var size: Int64 { items.compactMap(\.fileSize).reduce(0, +) }
+        var latest: Date { items.map(\.addedDate).max() ?? .distantPast }
+    }
+
+    private var entries: [Entry] {
+        let movies = dm.downloads.filter { !$0.isEpisode }
+            .map { Entry(id: $0.id, isSeries: false, items: [$0]) }
+        let series = Dictionary(grouping: dm.downloads.filter(\.isEpisode)) { $0.seriesId ?? $0.id }
+            .map { Entry(id: $0.key, isSeries: true, items: $0.value) }
+        return (movies + series).sorted { $0.latest > $1.latest }
+    }
+
+    /// A download that is running, paused or waiting.
+    struct Pending: Identifiable {
+        let id: String
+        let name: String
+        let seriesId: String?
+        let seriesName: String?
+        let season: Int?
+        let episode: Int?
+        /// Its row: the series, or the movie itself.
+        var groupId: String { seriesId ?? id }
+    }
+
+    private var pending: [Pending] {
+        dm.downloadOrder.compactMap { id in
+            let meta = dm.pausedItems.first { $0.id == id }?.meta ?? dm.downloadQueue.first { $0.id == id }?.meta
+            if let meta {
+                return Pending(id: id, name: meta.name, seriesId: meta.isEpisode ? meta.seriesId : nil,
+                               seriesName: meta.seriesName, season: meta.seasonNumber, episode: meta.episodeNumber)
+            }
+            guard let task = dm.activeTasks[id] else { return nil }
+            return Pending(id: id, name: task.name, seriesId: task.seriesId, seriesName: task.seriesName,
+                           season: nil, episode: nil)
+        }
+    }
+
+    /// The picture at the top of the list, which colours the page background.
+    private var tintURLs: [URL?] {
+        let listed = Set(entries.map(\.id))
+        if let p = pending.first(where: { !listed.contains($0.groupId) }) {
+            return [DownloadManager.localPosterURL(itemId: p.groupId), remoteImage(itemId: p.groupId, type: "Primary")]
+        }
+        let top = entries.first {
+            switch filter {
+            case .all: true
+            case .movies: !$0.isSeries
+            case .series: $0.isSeries
+            }
+        }
+        guard let top else { return [] }
+        return [DownloadManager.localPosterURL(itemId: top.id),
+                remoteImage(itemId: top.id, type: "Primary", serverURL: top.first.serverURL)]
+    }
+
+    private var pageTitle: some View {
+        PageHeader(loc("Downloads"))
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
+    private func loc(_ key: String) -> String {
+        AppState.currentBundle.localizedString(forKey: key, value: nil, table: nil)
     }
 
     var body: some View {
@@ -32,170 +104,380 @@ struct DownloadsView: View {
     }
 
     private var content: some View {
-        Group {
-            Group {
-                if dm.downloads.isEmpty && dm.downloadOrder.isEmpty {
-                    ScrollView {
-                        Color.clear.frame(height: embedded ? 0 : 44)
-                        VStack(spacing: 16) {
-                            Image(systemName: "arrow.down.circle")
-                                .font(.system(size: 48))
-                                .foregroundStyle(.tertiary)
-                            Text(String(localized: "No Downloads", bundle: AppState.currentBundle))
-                                .font(.headline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
-                    }
-                } else {
-                    downloadsList
+        let all = entries
+        let shown = all.filter {
+            switch filter {
+            case .all: true
+            case .movies: !$0.isSeries
+            case .series: $0.isSeries
+            }
+        }
+        let running = pending
+        let listed = Set(all.map(\.id))
+        // Downloads whose movie or series has nothing on the device yet get a row of their own.
+        let newRows = Dictionary(grouping: running.filter { !listed.contains($0.groupId) }, by: \.groupId)
+            .values.map { $0 }
+            .filter { group in
+                switch filter {
+                case .all: true
+                case .movies: group[0].seriesId == nil
+                case .series: group[0].seriesId != nil
                 }
             }
-            .toolbarBackground(embedded ? .automatic : .hidden, for: .navigationBar)
-            .navigationTitle(embedded ? String(localized: "Downloads", bundle: AppState.currentBundle) : "")
-            .navigationBarTitleDisplayMode(embedded ? .inline : .automatic)
-            .overlay(alignment: .top) {
-                if !embedded {
-                HStack {
-                    if horizontalSizeClass != .regular {
-                        Text(String(localized: "Downloads", bundle: AppState.currentBundle))
-                            .font(.largeTitle.bold())
-                            .foregroundStyle(.primary)
-                    }
+        // As a tab on iPhone the page draws its own title, at the same height as Home,
+        // Explore and Live TV (the system's large title sits lower).
+        let ownTitle = !embedded && horizontalSizeClass != .regular
+        return List {
+            if ownTitle { pageTitle }
+            if all.isEmpty && running.isEmpty {
+                emptyState
+            } else {
+                if !running.isEmpty { queueRow(running.count) }
+                if all.contains(where: \.isSeries) && all.contains(where: { !$0.isSeries }) {
+                    filterBar
+                }
+                ForEach(newRows, id: \.first!.groupId) { pendingRow($0) }
+                ForEach(shown) { entry in
+                    entryRow(entry, running: running.filter { $0.groupId == entry.id })
+                }
+                if !all.isEmpty { storageFooter(all) }
+                if all.contains(where: \.isSeries) { autoCard }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        // As a wide-screen tab the title is the tab bar's (iPad) or the toolbar one
+        // `largeScreenPageTitle` adds (wide iPhone), as on the other tabs: no second title.
+        .navigationTitle(ownTitle || !embedded ? "" : loc("Downloads"))
+        .navigationBarTitleDisplayMode(ownTitle || !embedded ? .inline : .large)
+        .navigationBarHidden(ownTitle)
+        .modifier(OptionalLargeScreenTitle(enabled: !embedded, title: loc("Downloads")))
+        .navigationDestination(for: DownloadedItemNav.self) { nav in
+            ItemDetailView(item: nav.item, isFromDownloads: true)
+        }
+        .modifier(OwnItemDestination(enabled: !embedded))
+        .alert(deleteTitle, isPresented: Binding(
+            get: { deleteTarget != nil },
+            set: { if !$0 { deleteTarget = nil } }
+        )) {
+            Button(loc("Delete"), role: .destructive) {
+                deleteTarget?.items.forEach { dm.deleteDownload($0.id) }
+                deleteTarget = nil
+            }
+            Button(loc("Cancel"), role: .cancel) { deleteTarget = nil }
+        } message: {
+            if let t = deleteTarget {
+                Text(t.isSeries
+                     ? String(format: loc("Remove all downloaded episodes of \"%@\"?"), t.name)
+                     : String(format: loc("Remove \"%@\" from your downloads?"), t.name))
+            }
+        }
+        .alert(loc("Cancel Download?"), isPresented: Binding(
+            get: { cancelTarget != nil },
+            set: { if !$0 { cancelTarget = nil } }
+        )) {
+            Button(loc("Cancel Download"), role: .destructive) {
+                cancelTarget?.forEach { dm.cancelDownload($0) }
+                cancelTarget = nil
+            }
+            Button(loc("Keep Downloading"), role: .cancel) { cancelTarget = nil }
+        } message: {
+            Text(loc("The part already downloaded will be removed."))
+        }
+        .task(id: "\(dm.downloads.count)|\(appearCount)") {
+            freeSpace = Self.deviceFreeSpace()
+            // Every visit: the user may have watched further on another device.
+            for id in Set(dm.downloads.compactMap(\.seriesId)) {
+                await lineup.load(seriesId: id, appState: appState, force: true)
+            }
+        }
+        // A tool list like Settings: plain black, so grey secondary text keeps its contrast.
+        .onAppear { appearCount += 1 }
+        .contentTintPage(tintURLs)
+        .sheet(isPresented: $showQueue) { DownloadQueueView() }
+    }
 
-                    Spacer()
+    // MARK: - Queue
 
-                    if !totalSizeFormatted.isEmpty {
-                        HStack(spacing: 4) {
-                            Image(systemName: "internaldrive")
-                                .font(.caption.weight(.semibold))
-                            Text(totalSizeFormatted)
-                                .font(.caption.weight(.semibold))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+    /// "3 in Queue · 4.2 MB/s": opens the full list of running and waiting downloads.
+    private func queueRow(_ count: Int) -> some View {
+        let speed = dm.activeTasks.values.filter { !$0.isFailed }.reduce(0) { $0 + $1.speedBytesPerSec }
+        return Button { showQueue = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(JGColor.success)
+                    .symbolEffect(.pulse, options: .repeating, isActive: speed > 0)
+                Text(String(format: loc("%lld in Queue"), Int64(count)))
+                    .font(.subheadline.weight(.semibold))
+                if speed > 0 {
+                    Text(DownloadQueueView.speedText(speed))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(Color(red: 0.11, green: 0.11, blue: 0.118), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    private var deleteTitle: String {
+        deleteTarget?.isSeries == true ? loc("Delete All Episodes?") : loc("Delete Download?")
+    }
+
+    // MARK: - Automatic Download
+
+    private var autoCard: some View {
+        Toggle(isOn: $autoNext) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(loc("Download Next Automatically"))
+                    .font(.subheadline.weight(.semibold))
+                Text(loc("A watched episode is removed and the next one downloads. Wi-Fi only."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .tint(JGColor.success)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(red: 0.11, green: 0.11, blue: 0.118), in: RoundedRectangle(cornerRadius: 12))
+        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 20, trailing: 20))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    // MARK: - Storage
+
+    private func storageFooter(_ all: [Entry]) -> some View {
+        let total = all.reduce(Int64(0)) { $0 + $1.size }
+        let parts = [total.sizeText, freeSpace > 0 ? String(format: loc("%@ free"), freeSpace.sizeText) : nil]
+        return Text(parts.compactMap { $0 }.joined(separator: " · "))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .listRowInsets(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 20))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+
+    nonisolated static func deviceFreeSpace() -> Int64 {
+        let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            chip(loc("All"), .all)
+            chip(loc("Movies"), .movies)
+            chip(loc("Series"), .series)
+            Spacer()
+        }
+        .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 10, trailing: 20))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    private func chip(_ title: String, _ value: Filter) -> some View {
+        let selected = filter == value
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { filter = value }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? .black : .white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(selected ? Color.white : Color.white.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "arrow.down.circle")
+                .font(.system(size: 48))
+                .foregroundStyle(.tertiary)
+            Text(loc("No Downloads"))
+                .font(.headline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 80)
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    // MARK: - Downloaded Rows
+
+    private func entryRow(_ entry: Entry, running: [Pending]) -> some View {
+        let status = watchStatus(entry)
+        let nav = DownloadedItemNav(item: entry.isSeries ? seriesItem(entry.first) : (DownloadManager.loadItemDetails(itemId: entry.id) ?? entry.first.toJellyfinItem()))
+        // The link sits behind the row so the "download next" button keeps its own tap.
+        return HStack(spacing: 12) {
+                poster(entry, progress: status.progress)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(entry.name)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(2)
+                    Text(subtitle(entry))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let text = status.text {
+                        Text(text)
+                            .font(.subheadline)
+                            .foregroundStyle(status.done ? JGColor.success : .secondary)
+                            .lineLimit(1)
+                    }
+                    if !running.isEmpty {
+                        pendingLine(running)
+                    } else if entry.isSeries {
+                        nextButton(entry)
                     }
                 }
-                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
-                .padding(.top, horizontalSizeClass == .regular ? 8 : 4)
-                .opacity(max(0.0, 1.0 - (scrollOffset / 100.0)))
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        .background { NavigationLink(value: nav) { EmptyView() }.opacity(0) }
+        .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) { deleteTarget = entry } label: {
+                Label(loc("Delete"), systemImage: "trash")
+            }
+        }
+        .contextMenu {
+            if !running.isEmpty {
+                Button(role: .destructive) { cancelTarget = running.map(\.id) } label: {
+                    Label(loc("Cancel Download"), systemImage: "xmark")
                 }
             }
-            .navigationDestination(for: DownloadedItemNav.self) { nav in
-                ItemDetailView(item: nav.item, isFromDownloads: true)
+            Button(role: .destructive) { deleteTarget = entry } label: {
+                Label(entry.isSeries ? loc("Delete All Downloads") : loc("Delete Download"), systemImage: "trash")
             }
-            .modifier(OwnItemDestination(enabled: !embedded))
-            .navigationDestination(for: DownloadedSeriesNav.self) { nav in
-                DownloadedSeriesDetailView(seriesId: nav.seriesId, isSheet: false)
-            }
-            .alert(String(localized: "Delete All Episodes?", bundle: AppState.currentBundle), isPresented: Binding(
-                get: { showDeleteSeriesConfirm != nil },
-                set: { if !$0 { showDeleteSeriesConfirm = nil } }
-            )) {
-                Button(String(localized: "Delete", bundle: AppState.currentBundle), role: .destructive) {
-                    if let sid = showDeleteSeriesConfirm {
-                        dm.downloads
-                            .filter { $0.seriesId == sid }
-                            .forEach { dm.deleteDownload($0.id) }
-                    }
-                    showDeleteSeriesConfirm = nil
-                }
-                Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) { showDeleteSeriesConfirm = nil }
-            } message: {
-                let name = dm.downloads.first { $0.seriesId == showDeleteSeriesConfirm }?.seriesName ?? ""
-                Text(String(format: String(localized: "Remove all downloaded episodes of \"%@\"?", bundle: AppState.currentBundle), name))
-            }
-            .alert(String(localized: "Delete Download?", bundle: AppState.currentBundle), isPresented: Binding(
-                get: { showDeleteMovieConfirm != nil },
-                set: { if !$0 { showDeleteMovieConfirm = nil } }
-            )) {
-                Button(String(localized: "Delete", bundle: AppState.currentBundle), role: .destructive) {
-                    if let id = showDeleteMovieConfirm { dm.deleteDownload(id) }
-                    showDeleteMovieConfirm = nil
-                }
-                Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) { showDeleteMovieConfirm = nil }
-            } message: {
-                let name = dm.downloads.first { $0.id == showDeleteMovieConfirm }?.name ?? ""
-                Text(String(format: String(localized: "Remove \"%@\" from your downloads?", bundle: AppState.currentBundle), name))
-            }
-            .brandPage()
         }
     }
 
-    // MARK: - List
+    /// Where the user is with a movie or a downloaded series.
+    struct WatchStatus {
+        var text: String? = nil
+        var done = false
+        var progress: Double = 0
+    }
 
-    private var downloadsList: some View {
-        ScrollView(showsIndicators: false) {
-            Color.clear.frame(height: embedded ? 0 : 44)
-
-            VStack(alignment: .leading, spacing: 32) {
-
-                if !dm.downloadOrder.isEmpty {
-                    activeSection
-                }
-
-                let movies = dm.downloads.filter { $0.isMovie }
-                if !movies.isEmpty {
-                    posterSection(title: "Movies", items: movies)
-                }
-
-                let episodes = dm.downloads.filter { $0.isEpisode }
-                if !episodes.isEmpty {
-                    seriesSection(episodes: episodes)
-                }
-            }
-            .padding(.top, 28)
-            .padding(.bottom, 40)
+    private func watchStatus(_ entry: Entry) -> WatchStatus {
+        let ordered = entry.items.sorted {
+            ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) < ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
         }
-        .onScrollGeometryChange(for: CGFloat.self) { geo in
-            geo.contentOffset.y + geo.contentInsets.top
-        } action: { _, offset in
-            scrollOffset = offset
+        var firstUnwatched: DownloadedItem?
+        for dl in ordered {
+            // Fresh watch data from the server when there is some; else what was saved with the file.
+            let fresh = dl.seriesId.flatMap { lineup.episode(dl.id, seriesId: $0) }
+            let details = fresh ?? DownloadManager.loadItemDetails(itemId: dl.id)
+            let total = Double(dl.runTimeTicks ?? details?.runTimeTicks ?? 0) / 10_000_000
+            let position = max(Double(details?.userData?.playbackPositionTicks ?? 0) / 10_000_000,
+                               LocalPlaybackStore.position(for: dl.id))
+            let played = details?.userData?.played == true || (total > 0 && position >= total * 0.95)
+            if played { continue }
+            if position > 30, total > 0 {
+                let left = String(format: loc("%@ left"),
+                                  String(format: loc("%lld min"), Int64(max(1, Int((total - position) / 60)))))
+                let text = entry.isSeries
+                    ? String(format: loc("Continue: %@"),
+                             "\(EpisodeLabel.tag(season: dl.seasonNumber, episode: dl.episodeNumber)) · \(left)")
+                    : left
+                return WatchStatus(text: text, progress: position / total)
+            }
+            if firstUnwatched == nil { firstUnwatched = dl }
+        }
+        if let next = firstUnwatched {
+            guard entry.isSeries else { return WatchStatus() }
+            return WatchStatus(text: String(format: loc("Up Next: %@"),
+                                            EpisodeLabel.tag(season: next.seasonNumber, episode: next.episodeNumber)))
+        }
+        return WatchStatus(text: "✓ " + loc("Watched · can be removed"), done: true)
+    }
+
+    /// One tap: the episode after the last downloaded one, in the same quality.
+    @ViewBuilder
+    private func nextButton(_ entry: Entry) -> some View {
+        if let next = lineup.nextToDownload(seriesId: entry.id, dm: dm) {
+            Button {
+                lineup.download(next, likeSeries: entry.id, dm: dm, appState: appState)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.down.circle.fill")
+                    Text(String(format: loc("Download %@"),
+                                EpisodeLabel.tag(season: next.parentIndexNumber, episode: next.indexNumber)))
+                }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.borderless)
+            .padding(.top, 3)
         }
     }
 
-    // MARK: - Series Section
-
-    private func seriesSection(episodes: [DownloadedItem]) -> some View {
-        let groups = Dictionary(grouping: episodes) { $0.seriesId ?? $0.id }
-        let seriesIds = groups.keys.sorted {
-            (groups[$0]?.first?.seriesName ?? "") < (groups[$1]?.first?.seriesName ?? "")
-        }
-        return VStack(alignment: .leading, spacing: 12) {
-            SectionHeaderView(title: "TV Shows")
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(seriesIds, id: \.self) { sid in
-                        if let groupEps = groups[sid], let first = groupEps.first {
-                            let seriesItem = makeSeriesItem(first: first)
-                            let seasonCount = Set(groupEps.compactMap(\.seasonNumber)).count
-                            NavigationLink(value: DownloadedSeriesNav(seriesId: sid)) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    PosterCardView(item: seriesItem, serverURL: first.serverURL, width: 140, showYear: false)
-                                    seriesDetailText(seasonCount: seasonCount, episodeCount: groupEps.count, totalSize: groupEps.compactMap(\.fileSize).reduce(0, +))
-                                        .frame(width: 140, alignment: .leading)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button(role: .destructive) {
-                                    showDeleteSeriesConfirm = sid
-                                } label: {
-                                    Label(String(localized: "Delete All (\(groupEps.count) episodes)", bundle: AppState.currentBundle), systemImage: "trash")
-                                }
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
+    /// 2:3 poster with the watched part under it.
+    private func poster(_ entry: Entry, progress: Double) -> some View {
+        FallbackAsyncImage(
+            primaryURL: DownloadManager.localPosterURL(itemId: entry.id)
+                ?? remoteImage(itemId: entry.id, type: "Primary", serverURL: entry.first.serverURL),
+            fallbackURL: DownloadManager.localBackdropURL(itemId: entry.id),
+            placeholder: Color(.systemGray5)
+                .overlay(Image(systemName: entry.isSeries ? "tv" : "film").foregroundStyle(.secondary).font(.caption))
+        )
+        .frame(width: 64, height: 96)
+        .overlay(alignment: .bottom) {
+            if progress > 0.01 {
+                ProgressView(value: progress)
+                    .tint(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.bottom, 4)
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: 7))
     }
 
-    private func makeSeriesItem(first: DownloadedItem) -> JellyfinItem {
+    private func subtitle(_ entry: Entry) -> String {
+        var parts: [String] = []
+        if entry.isSeries {
+            let n = entry.items.count
+            parts.append(n == 1 ? loc("1 Episode") : String(format: loc("%lld Episodes"), Int64(n)))
+        } else {
+            if let year = entry.first.productionYear { parts.append("\(year)") }
+            if let ticks = entry.first.runTimeTicks, ticks > 0 {
+                let minutes = Int(ticks / 10_000_000 / 60)
+                parts.append(minutes >= 60
+                    ? String(format: loc("%lld h %lld m"), Int64(minutes / 60), Int64(minutes % 60))
+                    : String(format: loc("%lld min"), Int64(minutes)))
+            }
+        }
+        if entry.size > 0 { parts.append(entry.size.sizeText) }
+        // A converted copy says so; the original file needs no label.
+        let qualities = Set(entry.items.map(\.quality))
+        if qualities.count == 1, let q = qualities.first, q != "Direct" { parts.append(entry.first.qualityDisplayName) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func seriesItem(_ first: DownloadedItem) -> JellyfinItem {
         JellyfinItem(
             id: first.seriesId ?? first.id,
             name: first.seriesName ?? first.name,
@@ -214,353 +496,134 @@ struct DownloadsView: View {
         )
     }
 
-    private func makeMovieCardItem(_ item: DownloadedItem) -> JellyfinItem {
-        JellyfinItem(
-            id: item.id, name: item.name, type: "Movie",
-            overview: nil, productionYear: nil,
-            communityRating: nil, criticRating: nil,
-            runTimeTicks: nil, seriesName: nil, seriesId: nil,
-            seasonName: nil, indexNumber: nil, parentIndexNumber: nil,
-            userData: nil, imageBlurHashes: nil,
-            primaryImageAspectRatio: nil, genres: nil,
-            officialRating: nil, taglines: nil, people: nil,
-            premiereDate: nil, mediaStreams: nil, mediaSources: nil,
-            childCount: nil, providerIds: nil,
-            endDate: nil, productionLocations: nil, imageTags: nil, backdropImageTags: nil,
-            channelNumber: nil, currentProgram: nil
-        )
-    }
-
-    private func seriesDetailText(seasonCount: Int, episodeCount: Int, totalSize: Int64) -> some View {
-        let bundle = AppState.currentBundle
-        func localized(_ singular: String, _ pluralKey: String, _ count: Int) -> String {
-            count == 1
-                ? bundle.localizedString(forKey: singular, value: nil, table: nil)
-                : String(format: bundle.localizedString(forKey: pluralKey, value: nil, table: nil), Int64(count))
-        }
-        let parts: [String] = [
-            seasonCount > 0 ? localized("1 Season", "%lld Seasons", seasonCount) : nil,
-            localized("1 Episode", "%lld Episodes", episodeCount),
-            totalSize > 0 ? totalSize.sizeText : nil
-        ].compactMap { $0 }
-        return Text(parts.joined(separator: " \u{00B7} "))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-    }
-
-    private func movieDetailText(item: DownloadedItem) -> some View {
-        let parts: [String] = [
-            item.productionYear.map { "\($0)" },
-            item.runTimeTicks.map { ticks in
-                let totalMinutes = Int(ticks / 10_000_000 / 60)
-                let hours = totalMinutes / 60
-                let mins = totalMinutes % 60
-                let bundle = AppState.currentBundle
-                return hours > 0
-                    ? String(format: bundle.localizedString(forKey: "%lld h %lld m", value: nil, table: nil), Int64(hours), Int64(mins))
-                    : String(format: bundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(mins))
-            },
-            item.fileSize.flatMap { $0 > 0 ? $0.sizeText : nil }
-        ].compactMap { $0 }
-        return Text(parts.joined(separator: " \u{00B7} "))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-    }
-
-    // MARK: - Poster Section (horizontal scroll)
-
-    private func posterSection(title: LocalizedStringKey, items: [DownloadedItem]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeaderView(title: title)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(items) { item in
-                        NavigationLink(value: DownloadedSeriesNav(seriesId: item.id)) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                PosterCardView(item: makeMovieCardItem(item), serverURL: item.serverURL, width: 140, showYear: false)
-                                movieDetailText(item: item)
-                                    .frame(width: 140, alignment: .leading)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                showDeleteMovieConfirm = item.id
-                            } label: {
-                                Label(String(localized: "Delete Download", bundle: AppState.currentBundle), systemImage: "trash")
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-            }
-        }
-    }
-
-    // MARK: - Active Downloads
-
-    private var activeSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeaderView(title: "Downloading")
-
-            VStack(spacing: 10) {
-                ForEach(dm.downloadOrder, id: \.self) { itemId in
-                    if let task = dm.activeTasks[itemId] {
-                        activeRow(task)
-                    } else if let paused = dm.pausedItems.first(where: { $0.id == itemId }) {
-                        pausedRow(paused)
-                    } else if let queued = dm.downloadQueue.first(where: { $0.id == itemId }) {
-                        queuedRow(queued)
-                    }
-                }
-            }
-            .padding(.horizontal, 20)
-        }
-    }
-
-    private func activeRow(_ task: ActiveDownload) -> some View {
-        let navItem = JellyfinItem(
-            id: task.id, name: task.name,
-            type: task.seriesId != nil ? "Episode" : "Movie",
-            overview: nil, productionYear: nil,
-            communityRating: nil, criticRating: nil,
-            runTimeTicks: nil, seriesName: task.seriesName, seriesId: task.seriesId,
-            seasonName: nil, indexNumber: nil, parentIndexNumber: nil,
-            userData: nil, imageBlurHashes: nil,
-            primaryImageAspectRatio: nil, genres: nil,
-            officialRating: nil, taglines: nil, people: nil,
-            premiereDate: nil, mediaStreams: nil, mediaSources: nil,
-            childCount: nil, providerIds: nil,
-            endDate: nil, productionLocations: nil, imageTags: nil, backdropImageTags: nil,
-            channelNumber: nil, currentProgram: nil
-        )
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                NavigationLink(value: DownloadedItemNav(item: navItem)) {
-                    HStack(spacing: 12) {
-                        FallbackAsyncImage(
-                            primaryURL: activeThumbnailURL(task),
-                            fallbackURL: nil,
-                            placeholder: Color(.systemGray5)
-                                .overlay(Image(systemName: "arrow.down.circle").foregroundStyle(.secondary).font(.caption))
-                        )
-                        .frame(width: 80, height: 45)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            if let series = task.seriesName {
-                                Text(series)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Text(task.name)
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-
-                            if task.isFailed {
-                                Label(String(localized: "Failed", bundle: AppState.currentBundle), systemImage: "exclamationmark.circle.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(JGColor.danger)
-                            } else if task.isTranscoding {
-                                Label(String(localized: "Transcoding", bundle: AppState.currentBundle), systemImage: "gearshape.fill")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(JGColor.warning)
-                                HStack(spacing: 4) {
-                                    Text(task.formattedProgress)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    if !task.formattedSpeed.isEmpty {
-                                        Text("·").foregroundStyle(.secondary)
-                                        Text(task.formattedSpeed)
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            } else {
-                                if task.isDirect {
-                                    Label(String(localized: "Direct", bundle: AppState.currentBundle), systemImage: "bolt.fill")
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(JGColor.success)
-                                }
-                                HStack(spacing: 4) {
-                                    Text(task.formattedProgress)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    if !task.formattedSpeed.isEmpty {
-                                        Text("·").foregroundStyle(.secondary)
-                                        Text(task.formattedSpeed)
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                if !task.isFailed && !task.isTranscoding {
-                    Button { dm.pauseDownload(task.id) } label: {
-                        Image(systemName: "pause.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .font(.title3)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button { dm.cancelDownload(task.id) } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .font(.title3)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if !task.isFailed {
-                if task.progress > 0 || task.bytesExpected > 0 {
-                    ProgressView(value: task.progress)
-                        .progressViewStyle(.linear)
-                        .tint(task.isTranscoding ? JGColor.warning : (task.isDirect ? JGColor.success : .accentColor))
-                } else {
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(task.isTranscoding ? JGColor.warning : .accentColor)
-                }
-            }
-        }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func pausedRow(_ entry: PausedDownload) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                NavigationLink(value: DownloadedItemNav(item: entry.meta.toJellyfinItem())) {
-                    HStack(spacing: 12) {
-                        Color(.systemGray5)
-                            .overlay(Image(systemName: "pause.fill").foregroundStyle(.secondary).font(.caption))
-                            .frame(width: 80, height: 45)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            if let series = entry.seriesName {
-                                Text(series)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Text(entry.name)
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                            if entry.isDirect {
-                                Label(String(localized: "Direct", bundle: AppState.currentBundle), systemImage: "bolt.fill")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(JGColor.success)
-                            } else if entry.isTranscoding {
-                                Label(String(localized: "Transcoding", bundle: AppState.currentBundle), systemImage: "gearshape.fill")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(JGColor.warning)
-                            }
-                            if !entry.formattedProgress.isEmpty {
-                                Text(entry.formattedProgress)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Button { dm.resumeDownload(entry.id, appState: appState) } label: {
-                    if entry.isTranscoding {
-                        Label(String(localized: "Restart Download", bundle: AppState.currentBundle), systemImage: "arrow.clockwise")
-                            .font(.caption)
-                    } else {
-                        Image(systemName: "play.circle.fill")
-                            .foregroundStyle(.tint)
-                            .font(.title3)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Button { dm.cancelDownload(entry.id) } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .font(.title3)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if entry.progress > 0 {
-                ProgressView(value: entry.progress)
-                    .progressViewStyle(.linear)
-                    .tint(entry.isTranscoding ? JGColor.warning : (entry.isDirect ? JGColor.success : .accentColor))
-            }
-        }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func queuedRow(_ entry: QueuedDownload) -> some View {
-        HStack(spacing: 12) {
-            NavigationLink(value: DownloadedItemNav(item: entry.meta.toJellyfinItem())) {
-                HStack(spacing: 12) {
-                    Color(.systemGray5)
-                        .overlay(Image(systemName: "clock").foregroundStyle(.secondary).font(.caption))
-                        .frame(width: 80, height: 45)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let series = entry.seriesName {
-                            Text(series)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Text(entry.name)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                        Label(String(localized: "Waiting", bundle: AppState.currentBundle), systemImage: "clock")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            Button { dm.cancelDownload(entry.id) } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-                    .font(.title3)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func activeThumbnailURL(_ task: ActiveDownload) -> URL? {
-        // Prefer local cache
-        if let local = DownloadManager.localBackdropURL(itemId: task.id)
-            ?? DownloadManager.localPosterURL(itemId: task.id) {
-            return local
-        }
-        let isEpisode = task.seriesId != nil
-        let path = isEpisode
-            ? "Items/\(task.id)/Images/Primary"
-            : "Items/\(task.id)/Images/Backdrop"
-        // AsyncImage cannot send headers → token as `ApiKey` query.
-        return JellyfinMediaRequestBuilder.mediaURL(
-            serverURL: appState.serverURL, path: path,
-            queryItems: [URLQueryItem(name: "maxWidth", value: "320")],
+    /// AsyncImage cannot send headers → token as `ApiKey` query.
+    private func remoteImage(itemId: String, type: String, serverURL: String? = nil) -> URL? {
+        JellyfinMediaRequestBuilder.mediaURL(
+            serverURL: serverURL ?? appState.serverURL, path: "Items/\(itemId)/Images/\(type)",
+            queryItems: [URLQueryItem(name: "maxWidth", value: "240")],
             token: appState.token)
     }
+
+    // MARK: - Running Downloads
+
+    /// A movie or series with nothing on the device yet, while its download runs.
+    private func pendingRow(_ group: [Pending]) -> some View {
+        let first = group[0]
+        return HStack(spacing: 12) {
+            FallbackAsyncImage(
+                primaryURL: DownloadManager.localPosterURL(itemId: first.groupId)
+                    ?? remoteImage(itemId: first.groupId, type: "Primary"),
+                fallbackURL: nil,
+                placeholder: Color(.systemGray5)
+            )
+            .frame(width: 64, height: 96)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .opacity(0.6)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(first.seriesName ?? first.name)
+                    .font(.body.weight(.semibold))
+                    .lineLimit(2)
+                pendingLine(group)
+            }
+            Spacer(minLength: 0)
+        }
+        .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) { cancelTarget = group.map(\.id) } label: {
+                Label(loc("Cancel"), systemImage: "xmark")
+            }
+        }
+    }
+
+    /// "S1 · E22 · Downloading · 38%" with the one control it needs; more waiting ones as "+2".
+    private func pendingLine(_ group: [Pending]) -> some View {
+        let shown = group.first { dm.activeTasks[$0.id] != nil } ?? group[0]
+        let id = shown.id
+        let task = dm.activeTasks[id]
+        let paused = task == nil ? dm.pausedItems.first { $0.id == id } : nil
+        let progress = task?.progress ?? paused?.progress ?? 0
+        let state: String = if let task {
+            task.isFailed ? loc("Failed")
+                // An original file fetched in an MP4 box (AV1) is not converted: no "Transcoding".
+                : task.isTranscoding && !task.isDirect ? loc("Transcoding") : loc("Downloading")
+        } else if paused != nil {
+            loc("Paused")
+        } else {
+            loc("Waiting")
+        }
+        let tag = shown.seriesId != nil
+            ? (shown.season != nil ? EpisodeLabel.tag(season: shown.season, episode: shown.episode) : shown.name)
+            : nil
+        return HStack(spacing: 8) {
+            Group {
+                if let task {
+                    if task.isFailed {
+                        controlIcon("exclamationmark.circle.fill", color: JGColor.danger)
+                    } else if task.isTranscoding {
+                        // Transcoding can't be paused: the control stops it (with a question).
+                        Button { cancelTarget = [id] } label: {
+                            ring(task.progress, color: JGColor.warning, symbol: "stop.fill")
+                        }
+                    } else {
+                        Button { dm.pauseDownload(id) } label: {
+                            ring(task.progress, color: task.isDirect ? JGColor.success : .white, symbol: "pause.fill")
+                        }
+                    }
+                } else if let paused {
+                    Button { dm.resumeDownload(id, appState: appState) } label: {
+                        if paused.isTranscoding {
+                            controlIcon("arrow.clockwise.circle", color: .white)
+                        } else {
+                            ring(paused.progress, color: .secondary, symbol: "arrow.down")
+                        }
+                    }
+                } else {
+                    controlIcon("clock", color: .secondary)
+                }
+            }
+            .buttonStyle(.borderless)
+            HStack(spacing: 0) {
+                Text([tag, state].compactMap { $0 }.joined(separator: " · "))
+                if task != nil || paused != nil, !(task?.isFailed ?? false) {
+                    Text(verbatim: " · ")
+                    Text(progress, format: .percent.precision(.fractionLength(0)))
+                }
+                if group.count > 1 { Text(verbatim: " · +\(group.count - 1)") }
+            }
+            .font(.caption)
+            .foregroundStyle(task?.isFailed == true ? JGColor.danger : .secondary)
+            .lineLimit(1)
+            .monospacedDigit()
+        }
+        .padding(.top, 3)
+    }
+
+    /// Progress ring with a small symbol inside — the symbol says what a tap does.
+    private func ring(_ progress: Double, color: Color, symbol: String) -> some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.18), lineWidth: 2.5)
+            Circle()
+                .trim(from: 0, to: max(0.02, progress))
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.3), value: progress)
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 32, height: 32)
+        .contentShape(Circle())
+    }
+
+    private func controlIcon(_ name: String, color: Color) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 24))
+            .foregroundStyle(color)
+            .frame(width: 32, height: 32)
+    }
+
 }
 
 /// Registers the `JellyfinItem` destination only when DownloadsView owns its stack;
@@ -575,5 +638,16 @@ private struct OwnItemDestination: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The page name in the navigation bar on an unfolded iPhone Duo (see `LargeScreenPageTitle`),
+/// only where Downloads is a tab of its own.
+private struct OptionalLargeScreenTitle: ViewModifier {
+    let enabled: Bool
+    let title: String
+
+    func body(content: Content) -> some View {
+        if enabled { content.largeScreenPageTitle(title) } else { content }
     }
 }

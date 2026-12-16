@@ -37,7 +37,7 @@ struct LibraryBrowseView: View {
                     }
                 }
             }
-            .brandPage()
+            .contentTintPage([libraries.first.flatMap { JellyfinAPI.shared.imageURL(serverURL: appState.serverURL, itemId: $0.id, maxWidth: 240) }])
             .navigationTitle(String(localized: "Library", bundle: AppState.currentBundle))
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: LibraryNav.self) { _ in
@@ -260,9 +260,10 @@ struct FavoritesView: View {
                     LazyVGrid(columns: gridColumns, spacing: 16) {
                         ForEach(items) { item in
                             NavigationLink(value: item) {
-                                PosterCardView(item: item, serverURL: appState.serverURL)
+                                PosterCardView(item: item, serverURL: appState.serverURL, zoomId: "grid-" + item.id)
                             }
                             .buttonStyle(.plain)
+                            .zoomLink(itemId: item.id, sourceId: "grid-" + item.id)
                             .onAppear {
                                 if item.id == items.last?.id && items.count < totalCount {
                                     Task { await loadMore() }
@@ -279,7 +280,7 @@ struct FavoritesView: View {
                 }
             }
         }
-        .brandPage()
+        .contentTintPage([items.first.flatMap { JellyfinAPI.shared.imageURL(serverURL: appState.serverURL, itemId: $0.id, maxWidth: 240) }])
         .navigationTitle(String(localized: "Favorites", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.large)
         .task { await loadInitial() }

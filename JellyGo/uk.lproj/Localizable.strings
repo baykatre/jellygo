@@ -471,3 +471,55 @@
 "Composer" = "Композитор";
 "Creator" = "Творець";
 "Shown in the account menu. Leave empty to use the server address." = "Показується в меню акаунтів. Залиште порожнім, щоб використовувати адресу сервера.";
+
+/* Settings */
+"Change" = "Змінити";
+"No downloads" = "Немає завантажень";
+
+/* Live TV */
+"All Channels" = "Усі канали";
+"%lld channels" = "Каналів: %lld";
+"Movies, series, channels..." = "Фільми, серіали, канали...";
+"Downloaded · %@" = "Завантажено · %@";
+"Cancel Download?" = "Скасувати завантаження?";
+"Keep Downloading" = "Продовжити завантаження";
+"The part already downloaded will be removed." = "Уже завантажену частину буде видалено.";
+"1 item" = "1 об'єкт";
+"%lld items" = "Об'єктів: %lld";
+"%@ left" = "Залишилось %@";
+"%@ free" = "Вільно %@";
+"Download Next Automatically" = "Завантажувати наступну автоматично";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Переглянута серія видаляється, наступна завантажується. Лише Wi-Fi.";
+"Continue: %@" = "Продовжити: %@";
+"Up Next: %@" = "Далі: %@";
+"Watched · can be removed" = "Переглянуто · можна видалити";
+"Download %@" = "Завантажити %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Пропустити заставку";
+"Skip Recap" = "Пропустити переказ";
+"Skip Preview" = "Пропустити анонс";
+"Skip Credits" = "Пропустити титри";
+"Next Episode" = "Наступна серія";
+"Play · %lld s" = "Дивитися · %lld с";
+"Watch Credits" = "Дивитися титри";
+
+"Browse Genres" = "Жанри";
+
+"Download Queue" = "Черга завантажень";
+"%lld in Queue" = "У черзі: %lld";
+"Back" = "Назад";
+
+/* Settings layout */
+"Appearance" = "Вигляд";
+"General" = "Загальні";
+"Live TV Tab" = "Вкладка «ТБ»";
+"Download over Mobile Data" = "Завантаження через мобільні дані";
+"When off, downloads wait for Wi-Fi." = "Якщо вимкнено, завантаження чекають на Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Мобільні дані";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Також для точки доступу телефона. У режимі «Авто» сервер вибирає те, що може відтворити цей пристрій; менша межа заощаджує трафік.";
+"Posters and backgrounds are downloaded again when they are shown." = "Постери й фони завантажуються знову під час показу.";
+"Features" = "Функції";
+"None" = "Немає";
+"Shows Live TV as a tab at the bottom of the screen." = "Показує ТБ окремою вкладкою внизу екрана.";

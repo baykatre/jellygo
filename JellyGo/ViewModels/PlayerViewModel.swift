@@ -347,11 +347,15 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         if let hybrid = engine as? HybridEngine {
             let range = options["videoRange"] as? String ?? item?.mediaStreams?.first(where: \.isVideo)?.videoRangeType ?? ""
             let isRepackaged = options["isLiveRemux"] as? Bool == true || options["localRemux"] is LocalRemux
-            let opensInAVPlayer = isRepackaged || options["isLiveTV"] as? Bool != true
+            let isTranscoding = options["isTranscoding"] as? Bool == true
+            // A channel the server converts comes as plain HLS: AVPlayer decodes it in hardware with
+            // much less work than FFmpeg reading the same stream.
+            let opensInAVPlayer = isRepackaged || options["isLiveTV"] as? Bool == true && isTranscoding
+                || options["isLiveTV"] as? Bool != true
                 && options["avPlayerCannotPlay"] as? Bool != true
                 && AVPlayerCompatibility.mayOpen(url, container: options["container"] as? String)
                 // FFmpeg does not find its place in a server's stream.
-                && (!hybrid.alwaysUsesFFmpeg || options["isTranscoding"] as? Bool == true || hybrid.needsAVPlayer(videoRange: range))
+                && (!hybrid.alwaysUsesFFmpeg || isTranscoding || hybrid.needsAVPlayer(videoRange: range))
             options["usesAppleScreen"] = usesAppleScreen
             use(opensInAVPlayer ? appleEngine : ffmpegEngine)
         }
@@ -717,6 +721,19 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
     // MARK: - Load Local
 
+    /// The server's resume point for a downloaded item, in seconds: fresh from the server when
+    /// it can be reached, otherwise what was saved with the download.
+    private func serverResumePoint(for item: JellyfinItem, appState: AppState) async -> (seconds: Double, played: Bool) {
+        var userData = item.userData
+        if NetworkMonitor.shared.isConnected, !appState.manualOffline,
+           let fresh = try? await JellyfinAPI.shared.getItemDetails(
+               serverURL: appState.serverURL, itemId: item.id,
+               userId: appState.userId, token: appState.token) {
+            userData = fresh.userData
+        }
+        return (Double(userData?.playbackPositionTicks ?? 0) / 10_000_000, userData?.played == true)
+    }
+
     func loadLocal(url: URL, item: JellyfinItem, appState: AppState) async {
         let start = UUID()
         currentStart = start
@@ -804,10 +821,16 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             self.item = item
         }
 
-        // Seek to saved local position
+        // Go on from where the user left off: the place saved on this device (offline
+        // watching) or the server's, whichever is further. Starting at 0 used to overwrite the
+        // server's place, so the item fell out of Continue Watching.
         let savedSecs = LocalPlaybackStore.position(for: item.id)
-        if savedSecs > 2 {
-            resumeMs = Int32(savedSecs * 1000)
+        let server = await serverResumePoint(for: item, appState: appState)
+        guard currentStart == start else { return }
+        // Watched to the end (here or anywhere): start over.
+        let resumeSecs = server.played ? 0 : max(savedSecs, server.seconds)
+        if resumeSecs > 2 {
+            resumeMs = Int32(resumeSecs * 1000)
             engine.seekTime(ms: resumeMs)
             didSeekToResume = true
         }
@@ -894,7 +917,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         localFile = nil
         position = 0
         appleSubtitleDelay = 0
-        let quality = qualityOverride ?? appState.defaultVideoQuality
+        let quality = qualityOverride ?? appState.currentVideoQuality
         selectedQuality = VideoQuality.choices(for: item).contains(quality) ? quality : .auto
         selectedAudioStreamIndex = nil
         usesServerAudioTracks = false
@@ -1119,8 +1142,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         let containers = (source.container ?? "").lowercased().split(separator: ",")
         guard engine.usesLocalRemux || streamsForAirPlay, !localRemuxFailed.contains(item.id), AVPlayerCompatibility.canPlayRepackaged(video),
               containers.contains("mkv") || containers.contains("webm") || AVPlayerCompatibility.opens(container: source.container),
-              // Few televisions decode AV1; the server converts it.
-              !streamsForAirPlay || DeviceDecodeCapabilities.normalized(video?.codec ?? "") != "av1",
+              !streamsForAirPlay || !AVPlayerCompatibility.mustConvertForTelevision(video),
               let audio, let url = JellyfinAPI.shared.streamURL(
                 serverURL: appState.serverURL, itemId: item.id, mediaSourceId: source.id, token: appState.token)
         else { return nil }
@@ -1522,7 +1544,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 startSeconds: Double(seekMs) / 1000, forAirPlay: streamsForAirPlay) {
                 convertsForTelevision = streamsForAirPlay && !exceedsCap
                     && (!AVPlayerCompatibility.canPlayRepackaged(videoStream)
-                        || DeviceDecodeCapabilities.normalized(videoStream?.codec ?? "") == "av1")
+                        || AVPlayerCompatibility.mustConvertForTelevision(videoStream))
                 subtitledStream = stream
                 url = stream.masterURL
             }
@@ -1824,6 +1846,16 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         DispatchQueue.main.async { self.position = pos }
     }
 
+    /// Jumps to an exact time, as the server's marks give it.
+    func seek(seconds: Double) {
+        reachedResumePoint = true
+        engine.seekTime(ms: Int32(max(0, seconds) * 1000))
+        if totalSeconds > 0 {
+            let newPos = Float(min(1, max(0, seconds / totalSeconds)))
+            DispatchQueue.main.async { self.position = newPos }
+        }
+    }
+
     func skip(seconds: Int) {
         reachedResumePoint = true
         let currentMs = Int(engine.currentTimeMs)
@@ -1996,7 +2028,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 }
             }
             await MainActor.run {
-                NotificationCenter.default.post(name: .playbackStopped, object: nil)
+                NotificationCenter.default.post(name: .playbackStopped, object: item.id)
             }
         }
     }

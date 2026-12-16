@@ -72,20 +72,19 @@ struct LiveTvSettingsView: View {
     var body: some View {
         List {
             Group {
-                mainSection
+                tabSection
                 if featureActive {
+                    channelsSection
                     sourcesSection
                     guideSection
                     serverSection
-                    channelsSection
                     dataSection
                 }
             }
-            .listRowBackground(SettingsRowBackground())
         }
         .tint(toggleTint)
-        .ambientList()
-        .navigationTitle(loc("Live TV Settings"))
+        .settingsList()
+        .navigationTitle(loc("Live TV"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: featureActive) {
             guard featureActive else { return }
@@ -141,32 +140,17 @@ struct LiveTvSettingsView: View {
 
     // MARK: Sections
 
-    private var mainSection: some View {
+    /// The tab switch: everything below it exists only while Live TV is on.
+    private var tabSection: some View {
         Section {
-            Toggle(isOn: Binding(
-                get: { appState.experimentalLiveTv },
-                set: { newValue in
-                    if newValue && !appState.isPro {
-                        appState.showPaywall = true
-                    } else {
-                        appState.experimentalLiveTv = newValue
-                    }
-                }
-            )) {
-                Label(loc("Live TV"), systemImage: "tv.fill")
-            }
-            if featureActive {
-                Toggle(isOn: $store.showJellyfinChannels) {
-                    Label(loc("Show Jellyfin Channels"), systemImage: "server.rack")
-                }
-                Toggle(isOn: $store.showExternalChannels) {
-                    Label(loc("Show External Playlists"), systemImage: "list.bullet.rectangle")
-                }
-            }
+            Toggle(loc("Live TV Tab"), isOn: Binding(
+                get: { appState.experimentalLiveTv && appState.isPro },
+                set: { on in
+                    if on && !appState.isPro { appState.showPaywall = true } else { appState.experimentalLiveTv = on }
+                }))
         } footer: {
-            if !appState.isPro {
-                Text(loc("Live TV and external playlists are part of JellyGo Pro."))
-            }
+            Text(appState.isPro ? loc("Shows Live TV as a tab at the bottom of the screen.")
+                                : loc("Live TV and external playlists are part of JellyGo Pro."))
         }
     }
 
@@ -185,9 +169,12 @@ struct LiveTvSettingsView: View {
                         }
                     }
             }
-            Button { sheet = .newPlaylist } label: {
-                Label(loc("Add Playlist"), systemImage: "plus")
+            Button(loc("Add Playlist")) { sheet = .newPlaylist }
+                .foregroundStyle(.primary)
+            Picker(loc("Playlist Refresh"), selection: $store.playlistRefreshHours) {
+                ForEach(ExternalLiveTvStore.refreshIntervals, id: \.self) { Text(intervalLabel($0)).tag($0) }
             }
+            .tint(.secondary)
         } header: {
             Text(loc("Sources"))
         } footer: {
@@ -246,16 +233,12 @@ struct LiveTvSettingsView: View {
                         }
                     }
             }
-            Button { sheet = .newGuide } label: {
-                Label(loc("Add Guide"), systemImage: "plus")
-            }
-
-            Picker(loc("Playlist Refresh"), selection: $store.playlistRefreshHours) {
-                ForEach(ExternalLiveTvStore.refreshIntervals, id: \.self) { Text(intervalLabel($0)).tag($0) }
-            }
+            Button(loc("Add Guide")) { sheet = .newGuide }
+                .foregroundStyle(.primary)
             Picker(loc("Guide Refresh"), selection: $store.guideRefreshHours) {
                 ForEach(ExternalLiveTvStore.refreshIntervals, id: \.self) { Text(intervalLabel($0)).tag($0) }
             }
+            .tint(.secondary)
             Stepper(value: $store.guideOffsetMinutes, in: -720...720, step: 30) {
                 HStack {
                     Text(loc("Time Offset"))
@@ -339,7 +322,7 @@ struct LiveTvSettingsView: View {
                 Button(p.name) { Task { await addPlaylistToServer(p) } }
             }
         } label: {
-            Label(loc("Add Playlist to Server"), systemImage: "plus.rectangle.on.rectangle")
+            Text(loc("Add Playlist to Server")).foregroundStyle(.primary)
         }
         .disabled(remoteLists.isEmpty || serverBusy)
 
@@ -348,7 +331,7 @@ struct LiveTvSettingsView: View {
                 Button(g.name) { Task { await addGuideToServer(g) } }
             }
         } label: {
-            Label(loc("Add Guide to Server"), systemImage: "calendar.badge.plus")
+            Text(loc("Add Guide to Server")).foregroundStyle(.primary)
         }
         .disabled(store.guides.isEmpty || serverBusy)
     }
@@ -438,6 +421,8 @@ struct LiveTvSettingsView: View {
 
     private var channelsSection: some View {
         Section {
+            Toggle(loc("Show Jellyfin Channels"), isOn: $store.showJellyfinChannels)
+            Toggle(loc("Show External Playlists"), isOn: $store.showExternalChannels)
             NavigationLink {
                 LiveTvChannelVisibilityView()
             } label: {
@@ -479,16 +464,13 @@ struct LiveTvSettingsView: View {
                 Task { await store.refreshAll() }
             } label: {
                 HStack {
-                    Label(loc("Refresh Now"), systemImage: "arrow.clockwise")
+                    Text(loc("Refresh Now")).foregroundStyle(.primary)
                     Spacer()
                     if store.isRefreshingPlaylists || store.isRefreshingGuide { ProgressView() }
                 }
             }
             .disabled(store.isRefreshingPlaylists || store.isRefreshingGuide || (store.playlists.isEmpty && store.guides.isEmpty))
-            Button(role: .destructive) { showClearGuideAlert = true } label: {
-                Label(loc("Clear Guide Cache"), systemImage: "xmark.bin")
-                    .foregroundStyle(JGColor.danger)
-            }
+            Button(loc("Clear Guide Cache"), role: .destructive) { showClearGuideAlert = true }
         } header: {
             Text(loc("Data"))
         }
@@ -522,10 +504,7 @@ private struct SheetHeader: View {
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 46, height: 46)
-                .background(LinearGradient(
-                    colors: [JGColor.brand, JGColor.brandDeep],
-                    startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(.orange, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(spacing: 6) {
                 Text(title).font(.title3.bold())
                 Text(subtitle)
@@ -838,10 +817,9 @@ struct LiveTvChannelVisibilityView: View {
                     }
                 }
             }
-            .listRowBackground(SettingsRowBackground())
         }
         .tint(toggleTint)
-        .ambientList()
+        .settingsList()
         .navigationTitle(loc("Groups & Channels"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -880,10 +858,9 @@ struct LiveTvGroupChannelsView: View {
                 }
                 .disabled(store.isGroupHidden(sourceId, group))
             }
-            .listRowBackground(SettingsRowBackground())
         }
         .tint(toggleTint)
-        .ambientList()
+        .settingsList()
         .navigationTitle(group.isEmpty ? loc("Ungrouped") : group)
         .navigationBarTitleDisplayMode(.inline)
     }

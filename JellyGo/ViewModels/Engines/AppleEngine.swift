@@ -47,6 +47,8 @@ final class AppleEngine: NSObject, HybridEngine {
     private var playlistIsDolbyVision = false
 
     private var ambientOutput: AVPlayerItemVideoOutput?
+    /// Jellyfin says the video is Dolby Vision.
+    private var sourceIsDolbyVision = false
 
     /// AVPlayer takes this much before it starts; more once the film plays.
     private static let firstBuffer = 1.5
@@ -61,6 +63,7 @@ final class AppleEngine: NSObject, HybridEngine {
         isChannel = options["isLiveTV"] as? Bool == true
         usesAppleScreen = options["usesAppleScreen"] as? Bool == true
         disablesSubtitles = options["disableSubs"] as? Bool == true
+        sourceIsDolbyVision = (options["videoRange"] as? String ?? "").hasPrefix("DOVI")
         report(route: EngineRouteInfo())
 
         let localRemux = options["localRemux"] as? LocalRemux
@@ -120,6 +123,7 @@ final class AppleEngine: NSObject, HybridEngine {
         opensAtResumePosition = false
         askedForDecoder = false
         playlistIsDolbyVision = false
+        sourceIsDolbyVision = false
         seconds = 0
         seekTarget = nil
     }
@@ -441,8 +445,17 @@ final class AppleEngine: NSObject, HybridEngine {
     var supportsAmbientFrames: Bool { true }
 
     /// The frame on screen now, scaled down by AVFoundation in hardware.
+    ///
+    /// Not with Dolby Vision: once an `AVPlayerItemVideoOutput` is on the item, iOS shows the picture without
+    /// its Dolby Vision processing (profile 5 turns pink and green). Then the repackaging makes the colours
+    /// itself from the keyframes (`DolbyVisionAmbient`); without it there is no glow.
     func ambientFrame() -> CVPixelBuffer? {
         guard let item else { return nil }
+        if let remux = item.localRemux, remux.makesAmbientFrames {
+            return remux.ambientFrame(at: item.currentTime().seconds)
+        }
+        // A repackaged file without Dolby Vision for AVPlayer (7, 8.2) plays as plain HDR: its frames are fine.
+        guard !(playlistIsDolbyVision || sourceIsDolbyVision && item.localRemux == nil) else { return nil }
         let output = ambientOutput ?? {
             let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -517,8 +530,14 @@ final class AppleEngine: NSObject, HybridEngine {
         delegate?.engineRouteUpdated(newRoute)
     }
 
+    private var statsReportedAt: CFTimeInterval = 0
+
+    /// Once a second: reading the formats and the access log ten times a second showed in the profile.
     private func reportStats() {
         guard let item else { return }
+        let time = CACurrentMediaTime()
+        guard time - statsReportedAt >= 1 else { return }
+        statsReportedAt = time
         findDecoder()
         // Not known while a television shows the film.
         if videoSize == .zero { reportVideoSize() }
@@ -548,6 +567,7 @@ final class AppleEngine: NSObject, HybridEngine {
         case kCMVideoCodecType_H264: codec = "H264"
         case kCMVideoCodecType_HEVC, kCMVideoCodecType_DolbyVisionHEVC: codec = "HEVC"
         case kCMVideoCodecType_AV1: codec = "AV1"
+        case kCMVideoCodecType_VP9: codec = "VP9"
         default: codec = format.mediaSubType.description.trimmingCharacters(in: CharacterSet(charactersIn: "' ")).uppercased()
         }
         let transfer = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String

@@ -105,13 +105,17 @@ final class NetworkMonitor: ObservableObject {
 
     @Published private(set) var isWiFi: Bool = true
     @Published var isConnected: Bool = true
+    /// Mobile data, or Wi-Fi from a phone's hotspot: the network the system counts as metered.
+    @Published private(set) var isExpensive: Bool = false
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let wifi = path.usesInterfaceType(.wifi)
             let connected = path.status == .satisfied
+            let expensive = path.isExpensive
             DispatchQueue.main.async {
                 self?.isWiFi = wifi
+                self?.isExpensive = expensive
                 self?.isConnected = connected
             }
         }
@@ -181,6 +185,28 @@ final class AppState: ObservableObject {
         rawValue: UserDefaults.standard.string(forKey: "jellygo.defaultQuality") ?? ""
     ) ?? .auto {
         didSet { UserDefaults.standard.set(defaultVideoQuality.rawValue, forKey: "jellygo.defaultQuality") }
+    }
+
+    /// Quality on a metered network (mobile data, a phone's hotspot). Until it is set it
+    /// follows the Wi-Fi quality, so nothing changes for anyone who never touches it.
+    @Published var cellularVideoQuality: VideoQuality = VideoQuality(
+        rawValue: UserDefaults.standard.string(forKey: "jellygo.cellularQuality")
+            ?? UserDefaults.standard.string(forKey: "jellygo.defaultQuality") ?? ""
+    ) ?? .auto {
+        didSet { UserDefaults.standard.set(cellularVideoQuality.rawValue, forKey: "jellygo.cellularQuality") }
+    }
+
+    /// The quality for a stream starting now: the mobile data one on a metered network.
+    var currentVideoQuality: VideoQuality {
+        NetworkMonitor.shared.isExpensive ? cellularVideoQuality : defaultVideoQuality
+    }
+
+    /// Whether downloads may use mobile data. When off they wait for Wi-Fi.
+    @Published var downloadOverCellular: Bool = {
+        let key = DownloadManager.cellularKey
+        return UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
+    }() {
+        didSet { UserDefaults.standard.set(downloadOverCellular, forKey: DownloadManager.cellularKey) }
     }
 
     // MARK: Audio
@@ -472,11 +498,14 @@ final class AppState: ObservableObject {
         persistAccountList()
 
         if account.id == "\(userId)@\(serverURL)" {
-            if let next = savedAccounts.first {
-                switchAccount(next)
-            } else {
-                clearSession()
+            // Move to the first saved account that still has a token; an account without one
+            // can't be opened, and stopping there left the user stuck in the old session.
+            var switched = false
+            for next in savedAccounts where switchAccount(next) {
+                switched = true
+                break
             }
+            if !switched { clearSession() }
         }
     }
 

@@ -28,9 +28,11 @@ struct ItemDetailView: View {
     @State private var downloadPopoverStep: DownloadPopoverStep? = nil
     @State private var pendingDownloadSeason = false
     @State private var showDeleteConfirm = false
-    @State private var showDownloadDetail = false
     @State private var downloadedEpisodeTarget: String? = nil
-    @State private var playAfterSheetDismiss = false
+    @State private var showDeleteAllDownloads = false
+    /// "Downloads" chip beside the season picker: only the episodes on this device.
+    @State private var downloadsOnly = false
+    @Environment(\.dismiss) private var dismiss
     @State private var overviewExpanded = false
     @State private var episodeDeleteTarget: JellyfinItem? = nil
     @State private var pendingQuality: (label: String, bitrate: Int?)? = nil
@@ -72,6 +74,7 @@ struct ItemDetailView: View {
     init(item: JellyfinItem, isFromDownloads: Bool = false, autoPlay: Bool = false) {
         self.item = item
         self.isFromDownloads = isFromDownloads
+        _downloadsOnly = State(initialValue: isFromDownloads)
         self.autoPlay = autoPlay
         _activeItem = State(initialValue: item)
         _zoomSourceId = State(initialValue: ZoomContext.sourceId(for: item.id))
@@ -79,7 +82,20 @@ struct ItemDetailView: View {
 
     private var displayItem: JellyfinItem { vm.fullItem ?? activeItem }
 
+    /// Tracks read from the downloaded file of `activeItem` (see `DownloadedMediaProbe`).
+    @State private var downloadedMedia: DownloadedMediaProbe.Info?
+    private var localMedia: DownloadedMediaProbe.Info? {
+        downloadedMedia?.itemId == activeItem.id ? downloadedMedia : nil
+    }
+    /// Changes when `activeItem` changes or its download appears, is replaced or removed.
+    private var localMediaKey: String {
+        let dl = dm.downloads.first { $0.id == activeItem.id }
+        return "\(activeItem.id)|" + (dl.map { "\($0.quality)|\($0.fileSize ?? 0)" } ?? "-")
+    }
+
     @State private var detailScrollProxy: ScrollViewProxy?
+    /// The hero has scrolled away: from here the bar area softens what passes under it.
+    @State private var scrolledPastHero = false
     /// Season chosen while prefetching (see `DetailPrefetchStore`).
     @State private var prefetchedSeasonId: String?
     @State private var backdropUIImage: UIImage?
@@ -116,6 +132,12 @@ struct ItemDetailView: View {
                 .onAppear { appState.isPlayerActive = true }
         }
         .task {
+            // From Downloads with a connection: the normal page, the chip keeps it to what's downloaded.
+            // Only without a connection is the page built from the downloads alone.
+            if isFromDownloads, NetworkMonitor.shared.isConnected,
+               !appState.manualOffline, !appState.serverUnreachable {
+                isFromDownloads = false
+            }
             let isOffline = isFromDownloads || appState.manualOffline || appState.serverUnreachable
 
             if isOffline {
@@ -142,18 +164,40 @@ struct ItemDetailView: View {
             }
 
             if item.isSeries {
-                // Check for downloaded episodes — prefer the most recent one
-                let latestDownload = dm.downloads
+                // Downloaded episodes: the one stopped halfway, else the first not yet watched,
+                // else the last one — the same pick the Downloads list shows as "Continue"/"Up Next".
+                let downloaded = dm.downloads
                     .filter { ($0.seriesId ?? $0.id) == item.id && $0.isEpisode }
                     .sorted {
-                        let s0 = $0.seasonNumber ?? 0, s1 = $1.seasonNumber ?? 0
-                        if s0 != s1 { return s0 > s1 }
-                        return ($0.episodeNumber ?? 0) > ($1.episodeNumber ?? 0)
+                        ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) < ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
                     }
-                    .first
+                @MainActor func progress(_ dl: DownloadedItem) -> (position: Double, played: Bool) {
+                    let details = DownloadManager.loadItemDetails(itemId: dl.id)
+                    let total = Double(dl.runTimeTicks ?? details?.runTimeTicks ?? 0) / 10_000_000
+                    let position = max(Double(details?.userData?.playbackPositionTicks ?? 0) / 10_000_000,
+                                       LocalPlaybackStore.position(for: dl.id))
+                    return (position, details?.userData?.played == true || (total > 0 && position >= total * 0.95))
+                }
+                let latestDownload = downloaded.first { let p = progress($0); return !p.played && p.position > 30 }
+                    ?? downloaded.first { !progress($0).played }
+                    ?? downloaded.last
 
-                if let dl = latestDownload,
-                   let targetSeason = vm.seasons.first(where: { $0.indexNumber == dl.seasonNumber }) {
+                // The saved season number may not match the server's (a re-numbered season): then
+                // find the season whose episode list holds the downloaded file.
+                var targetSeason: JellyfinItem? = nil
+                if let dl = latestDownload {
+                    targetSeason = vm.seasons.first(where: { $0.indexNumber == dl.seasonNumber })
+                    if targetSeason == nil, !isOffline {
+                        for season in vm.seasons {
+                            await vm.loadEpisodes(seasonId: season.id, appState: appState)
+                            if vm.episodes[season.id]?.contains(where: { $0.id == dl.id }) == true {
+                                targetSeason = season
+                                break
+                            }
+                        }
+                    }
+                }
+                if let dl = latestDownload, let targetSeason {
                     downloadedEpisodeTarget = dl.id
                     selectedSeason = targetSeason
                 } else if !isOffline {
@@ -189,65 +233,13 @@ struct ItemDetailView: View {
                 if let dlId = downloadedEpisodeTarget,
                    let ep = vm.episodes[sid]?.first(where: { $0.id == dlId }) {
                     activeItem = ep
-                    let shouldPlay = playAfterSheetDismiss
                     downloadedEpisodeTarget = nil
-                    playAfterSheetDismiss = false
-                    if shouldPlay {
-                        try? await Task.sleep(for: .milliseconds(400))
-                        await startPlayback()
-                    }
                 } else if item.isEpisode && newSeason?.indexNumber == item.parentIndexNumber {
                     activeItem = item
                 } else if let ep = vm.resumeEpisode(seasonId: sid) {
                     activeItem = ep
                 }
             }
-        }
-        .sheet(isPresented: $showDownloadDetail) {
-            NavigationStack {
-                DownloadedSeriesDetailView(
-                    seriesId: activeItem.seriesId ?? activeItem.id,
-                    onPlay: { downloadedItem in
-                        showDownloadDetail = false
-                        playAfterSheetDismiss = true
-                        downloadedEpisodeTarget = downloadedItem.id
-                        let jellyfinItem = downloadedItem.toJellyfinItem()
-                        let targetSeason = vm.seasons.first(where: { $0.indexNumber == downloadedItem.seasonNumber })
-                        if let targetSeason, targetSeason.id == selectedSeason?.id {
-                            activeItem = jellyfinItem
-                            downloadedEpisodeTarget = nil
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(400))
-                                await startPlayback()
-                                playAfterSheetDismiss = false
-                            }
-                        } else if let targetSeason {
-                            selectedSeason = targetSeason
-                        } else {
-                            activeItem = jellyfinItem
-                            downloadedEpisodeTarget = nil
-                            Task {
-                                try? await Task.sleep(for: .milliseconds(400))
-                                await startPlayback()
-                                playAfterSheetDismiss = false
-                            }
-                        }
-                    },
-                    onNavigate: { jellyfinItem in
-                        showDownloadDetail = false
-                        let targetSeason = vm.seasons.first(where: { $0.indexNumber == jellyfinItem.parentIndexNumber })
-                        if let targetSeason {
-                            selectedSeason = targetSeason
-                        }
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(400))
-                            activeItem = jellyfinItem
-                        }
-                    }
-                )
-            }
-            .environmentObject(appState)
-            .environmentObject(dm)
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackStopped)) { _ in
             Task {
@@ -279,6 +271,14 @@ struct ItemDetailView: View {
                 }
             }
         }
+        .task(id: localMediaKey) {
+            guard let dl = dm.downloads.first(where: { $0.id == activeItem.id }),
+                  DownloadedMediaProbe.needsProbe(dl) else {
+                downloadedMedia = nil
+                return
+            }
+            downloadedMedia = await DownloadedMediaProbe.info(for: dl)
+        }
         .onAppear { detailScrollProxy = scrollProxy }
         }
     }
@@ -288,38 +288,16 @@ struct ItemDetailView: View {
     @ToolbarContentBuilder
     private var detailToolbarContent: some ToolbarContent {
         if isFromDownloads {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    if !appState.manualOffline && !appState.serverUnreachable {
-                        isFromDownloads = false
-                        vm.seasons = []
-                        vm.episodes = [:]
-                        vm.fullItem = nil
-                        selectedSeason = nil
-                        Task {
-                            await vm.load(item: item, appState: appState)
-                            if item.isSeries {
-                                let season = await vm.bestSeasonToOpen(appState: appState)
-                                selectedSeason = season ?? vm.seasons.first
-                            } else {
-                                selectedSeason = vm.seasons.first(where: { $0.indexNumber == item.parentIndexNumber })
-                                    ?? vm.seasons.first
-                                if let sid = selectedSeason?.id {
-                                    await vm.loadEpisodes(seasonId: sid, appState: appState)
-                                }
-                            }
+            if pageDownloads.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(role: .destructive) { showDeleteAllDownloads = true } label: {
+                            Label(String(localized: "Delete All Downloads", bundle: AppState.currentBundle), systemImage: "trash")
                         }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(.white)
                     }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(String(localized: "Downloaded View", bundle: AppState.currentBundle))
-                            .font(.caption.weight(.medium))
-                    }
-                    .foregroundStyle(appState.manualOffline || appState.serverUnreachable ? .gray : JGColor.success)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 5)
                 }
             }
         } else {
@@ -340,6 +318,68 @@ struct ItemDetailView: View {
         }
     }
 
+    /// Back, watched and favourite for a page opened from a Home card, drawn like the
+    /// navigation bar's own glass buttons but as part of the page.
+    private var cardTopBar: some View {
+        GlassEffectContainer {
+            HStack(alignment: .top) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel(Text(String(localized: "Back", bundle: AppState.currentBundle)))
+
+                Spacer()
+
+                if isFromDownloads {
+                    if pageDownloads.count > 1 {
+                        Menu {
+                            Button(role: .destructive) { showDeleteAllDownloads = true } label: {
+                                Label(String(localized: "Delete All Downloads", bundle: AppState.currentBundle), systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .contentShape(.circle)
+                        }
+                        .glassEffect(.regular.interactive(), in: .circle)
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        Button {
+                            Task { await vm.toggleWatched(item: activeItem, appState: appState) }
+                        } label: {
+                            Image(systemName: vm.isWatched ? "eye.fill" : "eye")
+                                .foregroundStyle(.white)
+                                .frame(width: 52, height: 44)
+                                .contentShape(.rect)
+                        }
+                        Button {
+                            Task { await vm.toggleFavorite(item: activeItem, appState: appState) }
+                        } label: {
+                            Image(systemName: vm.isFavorite ? "heart.fill" : "heart")
+                                .foregroundStyle(vm.isFavorite ? JGColor.brand : .white)
+                                .frame(width: 52, height: 44)
+                                .contentShape(.rect)
+                        }
+                    }
+                    .font(.system(size: 19, weight: .medium))
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 6)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
     // MARK: - Detail Scroll View
 
     private var detailScrollView: some View {
@@ -348,8 +388,31 @@ struct ItemDetailView: View {
         }
         .coordinateSpace(name: "detailScroll")
         .ignoresSafeArea(edges: .top)
+        // Over the hero the picture stays clean; once text and buttons reach the top, a soft
+        // fade keeps them from running under the clock and the buttons. Our own, not the bar's
+        // edge effect: with the bar's background hidden iOS 26 draws none.
         .scrollEdgeEffectHidden(true, for: .top)
+        .overlay(alignment: .top) {
+            if scrolledPastHero {
+                DetailTopFade().transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: scrolledPastHero)
+        .onScrollGeometryChange(for: Bool.self) { geo in
+            geo.contentOffset.y > max(220, viewportSize.height * 0.38)
+        } action: { _, past in
+            scrolledPastHero = past
+        }
         .ambientPage()
+        // On a page that grew out of a Home card the buttons sit on the page itself, not in
+        // the navigation bar: dragged down, the card carries them along, while the bar would
+        // switch to Home's (hidden) one and leave the card without them.
+        .overlay(alignment: .top) {
+            if zoomSourceId != nil { cardTopBar }
+        }
+        // A page that grew out of a Home card closes like one: dragged down from the top, the
+        // whole page follows the finger as a card and, let go, zooms back into the card.
+        .modifier(PullDownToClose(enabled: zoomSourceId != nil))
         .zoomDestination(zoomSourceId)
         .onAppear {
             AmbientStore.shared.detailDidAppear()
@@ -360,8 +423,22 @@ struct ItemDetailView: View {
             AmbientStore.shared.pop(owner: ambientOwner)
         }
         .toolbarBackground(.hidden, for: .navigationBar)
+        // Home hides the bar. A page pushed from a list keeps it shown (a drag-to-close that is
+        // taken back would otherwise leave it hidden); a card page draws its own buttons.
+        .toolbarVisibility(zoomSourceId != nil ? .hidden : .visible, for: .navigationBar)
         .navigationTitle("")
         .toolbar { detailToolbarContent }
+        .alert(String(localized: "Delete All Downloads", bundle: AppState.currentBundle), isPresented: $showDeleteAllDownloads) {
+            Button(String(localized: "Delete All", bundle: AppState.currentBundle), role: .destructive) {
+                for dl in pageDownloads { dm.deleteDownload(dl.id) }
+                dismiss()
+            }
+            Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
+        } message: {
+            let size = pageDownloads.compactMap(\.fileSize).reduce(0, +)
+            Text(String(format: String(localized: "Remove %lld downloads (%@)?", bundle: AppState.currentBundle),
+                        Int64(pageDownloads.count), size.sizeText))
+        }
     }
 
     // MARK: - Scroll Content
@@ -370,6 +447,7 @@ struct ItemDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 0).id("detailTop")
             ZStack(alignment: .bottom) {
+                ZStack(alignment: .bottom) {
                 ZStack(alignment: .bottom) {
                 if isWide {
                     // Full-bleed widescreen backdrop on iPad (no mirrored reflection strip)
@@ -391,7 +469,7 @@ struct ItemDetailView: View {
                     .frame(height: backdropHeight)
                     .clipped()
 
-                    // Original — moves with the page, no parallax and no pull-down stretch
+                    // Original
                     GeometryReader { geo in
                         backdropImage
                             .frame(width: geo.size.width, height: imageHeight)
@@ -400,6 +478,11 @@ struct ItemDetailView: View {
                     .frame(height: imageHeight)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
+                }
+                .frame(height: backdropHeight)
+                // The picture lags behind as the page scrolls up. The pull-down stretch (below) is only
+                // for pages pushed without a zoom: on one that grew out of a card, pulling down closes it.
+                .modifier(HeroScrollEffect(kind: .parallax, enabled: true))
 
                 backdropScrim
                 }
@@ -414,6 +497,8 @@ struct ItemDetailView: View {
                     )
                 }
                 .backgroundExtensionEffect()
+                // Outside the mask, so the stretched picture is not cut at the hero's top edge.
+                .modifier(HeroScrollEffect(kind: .stretch, enabled: zoomSourceId == nil))
 
                 // Title + buttons overlay
                 backdropOverlayContent
@@ -566,6 +651,7 @@ struct ItemDetailView: View {
 
                         actionButtons
                             .padding(.top, 6)
+
                     }
                     .frame(maxWidth: 480, alignment: .leading)
 
@@ -636,6 +722,7 @@ struct ItemDetailView: View {
 
                     actionButtons
                         .padding(.vertical, 6)
+
 
                     // Overview (moved from mainContent)
                     overlayOverview
@@ -820,9 +907,10 @@ struct ItemDetailView: View {
             parts.append(rating)
         }
 
-        // Media badges
-        let videoStream = mediaItem.mediaStreams?.first(where: { $0.isVideo })
-        let audioStream = mediaItem.mediaStreams?.first(where: { $0.isAudio })
+        // Media badges: a reduced-quality download is described by its own file.
+        let streams = localMedia?.streams ?? mediaItem.mediaStreams
+        let videoStream = streams?.first(where: { $0.isVideo })
+        let audioStream = streams?.first(where: { $0.isAudio })
 
         if let video = videoStream {
             if let w = video.width {
@@ -864,6 +952,14 @@ struct ItemDetailView: View {
             mediaInfoSection
         }
         .padding(.bottom, 40)
+    }
+
+    // MARK: - Downloads Mode
+
+    /// Everything downloaded for this page: the movie itself, or every episode of the series.
+    private var pageDownloads: [DownloadedItem] {
+        let key = item.isSeries ? item.id : (item.seriesId ?? item.id)
+        return dm.downloads.filter { ($0.seriesId ?? $0.id) == key }
     }
 
     // MARK: - Action Buttons
@@ -958,8 +1054,15 @@ struct ItemDetailView: View {
             dm.downloads.contains { $0.seriesId == activeItem.id }
 
         if isDownloaded, let dl = downloadedItem, activeItem.isEpisode || activeItem.isMovie {
-            // Downloaded: circle with checkmark
-            Button { showDownloadDetail = true } label: {
+            // Downloaded: circle with checkmark; its menu shows the size and deletes.
+            Menu {
+                Section(String(format: String(localized: "Downloaded · %@", bundle: AppState.currentBundle),
+                               (dl.fileSize ?? 0).sizeText)) {
+                    Button(role: .destructive) { showDeleteConfirm = true } label: {
+                        Label(String(localized: "Delete Download", bundle: AppState.currentBundle), systemImage: "trash")
+                    }
+                }
+            } label: {
                 ZStack {
                     Circle()
                         .fill(.ultraThinMaterial)
@@ -971,6 +1074,12 @@ struct ItemDetailView: View {
                 .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
+            .alert(String(localized: "Delete Download", bundle: AppState.currentBundle), isPresented: $showDeleteConfirm) {
+                Button(String(localized: "Delete", bundle: AppState.currentBundle), role: .destructive) { dm.deleteDownload(dl.id) }
+                Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
+            } message: {
+                Text(String(format: String(localized: "Remove \"%@\" from your downloads?", bundle: AppState.currentBundle), dl.name))
+            }
         } else {
             Button {
                 if isDownloading || isQueued || isPaused {
@@ -1063,11 +1172,14 @@ struct ItemDetailView: View {
             return Double(p.bytesReceived) / Double(p.bytesExpected)
         }()
         let progressText: String = task?.formattedProgress ?? pausedItem?.formattedProgress ?? ""
-        let tintColor: Color = isTranscoding ? JGColor.warning : (isDirect ? JGColor.success : .accentColor)
+        // An original-quality download fetched in an MP4 box (AV1) is made on the fly like a
+        // conversion (no pause, no size up front), but the picture is the original: say "Direct".
+        let isConverted = isTranscoding && !isDirect
+        let tintColor: Color = isConverted ? JGColor.warning : (isDirect ? JGColor.success : .accentColor)
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                if isTranscoding {
+                if isConverted {
                     Label(String(localized: "Transcoding", bundle: AppState.currentBundle), systemImage: "gearshape.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(JGColor.warning)
@@ -1311,6 +1423,15 @@ struct ItemDetailView: View {
         let isPlayed = episode.userData?.played ?? false
         let isPartial = !isPlayed && (episode.userData?.playbackPositionTicks ?? 0) > 0
 
+        if isFromDownloads {
+            // A tap plays here, so the episode's own text is one step away.
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { activeItem = episode }
+            } label: {
+                Label(String(localized: "Details", bundle: AppState.currentBundle), systemImage: "info.circle")
+            }
+        }
+
         if !isPlayed {
             Button {
                 Task {
@@ -1496,10 +1617,47 @@ struct ItemDetailView: View {
         }
     }
 
+    /// Ids of this series' episodes that are on the device.
+    private var seriesDownloadIds: Set<String> {
+        guard let sid = item.isSeries ? item.id : item.seriesId else { return [] }
+        return Set(dm.downloads.filter { $0.isEpisode && $0.seriesId == sid }.map(\.id))
+    }
+
+    /// This series' downloaded episodes as page items, from what was saved with each file.
+    /// Prefers the given season; if it holds none, every downloaded episode of the series.
+    private func localDownloadedEpisodes(season: Int?) -> [JellyfinItem] {
+        guard let sid = item.isSeries ? item.id : item.seriesId else { return [] }
+        let all = dm.downloads.filter { $0.isEpisode && $0.seriesId == sid }
+            .sorted { ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) < ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0) }
+        let inSeason = all.filter { $0.seasonNumber == season }
+        return (inSeason.isEmpty ? all : inSeason).map {
+            DownloadManager.loadItemDetails(itemId: $0.id) ?? $0.toJellyfinItem()
+        }
+    }
+
+    private var downloadsChip: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { downloadsOnly.toggle() }
+        } label: {
+            Label(String(localized: "Downloads", bundle: AppState.currentBundle), systemImage: "arrow.down.circle.fill")
+                .font(.caption.weight(.semibold))
+                .labelStyle(CompactLabelStyle())
+                .foregroundStyle(downloadsOnly ? .black : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background {
+                    if downloadsOnly { Capsule().fill(.white) } else { Capsule().fill(.regularMaterial) }
+                }
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, sectionInset)
+    }
+
     // MARK: - Episodes
 
     private var episodeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+          HStack(spacing: 8) {
             // Season selector: horizontal pill strip on iPad (up to 8 seasons), dropdown Menu on iPhone / many seasons
             if vm.seasons.count > 1 && horizontalSizeClass == .regular && vm.seasons.count <= 8 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1552,9 +1710,22 @@ struct ItemDetailView: View {
                     .font(.title3.bold())
                     .padding(.horizontal, sectionInset)
             }
+            if !isFromDownloads && !seriesDownloadIds.isEmpty {
+                Spacer(minLength: 0)
+                downloadsChip
+            }
+          }
 
             // Episode horizontal scroll
-            if let seasonId = selectedSeason?.id, let eps = vm.episodes[seasonId] {
+            if let seasonId = selectedSeason?.id, let seasonEps = vm.episodes[seasonId] {
+                let downloaded = seriesDownloadIds
+                let eps: [JellyfinItem] = {
+                    guard downloadsOnly && !isFromDownloads else { return seasonEps }
+                    let onServer = seasonEps.filter { downloaded.contains($0.id) }
+                    // The server's list doesn't hold the files on the device (season numbers differ,
+                    // the series was re-added…): show the downloads themselves rather than "No Downloads".
+                    return onServer.isEmpty ? localDownloadedEpisodes(season: selectedSeason?.indexNumber) : onServer
+                }()
                 let highlightId = currentHighlightId(seasonId: seasonId)
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -1564,11 +1735,14 @@ struct ItemDetailView: View {
                                     withAnimation(.easeInOut(duration: 0.2)) {
                                         activeItem = episode
                                     }
+                                    // Downloads: the episode is on the device, so a tap plays it.
+                                    if isFromDownloads { Task { await startPlayback() } }
                                 } label: {
                                     EpisodeThumbnailView(
                                         episode: episode,
                                         serverURL: appState.serverURL,
-                                        isCurrent: episode.id == highlightId
+                                        isCurrent: episode.id == highlightId,
+                                        isDownloaded: !isFromDownloads && downloaded.contains(episode.id)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -1601,6 +1775,17 @@ struct ItemDetailView: View {
                             withAnimation { proxy.scrollTo(activeItem.id, anchor: .center) }
                         }
                     }
+                    .onChange(of: downloadsOnly) { _, _ in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            withAnimation { proxy.scrollTo(activeItem.id, anchor: .center) }
+                        }
+                    }
+                }
+                if eps.isEmpty {
+                    Text(String(localized: "No Downloads", bundle: AppState.currentBundle))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, sectionInset)
                 }
             } else {
                 ProgressView()
@@ -1650,11 +1835,16 @@ struct ItemDetailView: View {
             if activeItem.mediaStreams != nil || activeItem.mediaSources != nil { return activeItem }
             return displayItem
         }()
-        let source = mediaItem.mediaSources?.first
-        let videoStream = mediaItem.mediaStreams?.first(where: { $0.isVideo })
-        let audioStream = mediaItem.mediaStreams?.first(where: { $0.isAudio })
+        // A reduced-quality download: its own tracks and size, not the server file's.
+        let local = localMedia
+        let source = local == nil ? mediaItem.mediaSources?.first : nil
+        let streams = local?.streams ?? mediaItem.mediaStreams
+        let videoStream = streams?.first(where: { $0.isVideo })
+        let audioStream = streams?.first(where: { $0.isAudio })
+        let fileSize = local?.fileSize ?? source?.size
+        let fileLabel = local?.qualityLabel ?? source?.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
 
-        if source != nil || videoStream != nil || audioStream != nil {
+        if source != nil || local != nil || videoStream != nil || audioStream != nil {
             VStack(alignment: .leading, spacing: 12) {
                 Text(String(localized: "Media Info", bundle: AppState.currentBundle))
                     .font(.title3.bold())
@@ -1683,13 +1873,12 @@ struct ItemDetailView: View {
                                               detail: parts.joined(separator: " · "))
                             }
                         }
-                        if let source {
-                            let fileName = source.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
-                            let sizeStr: String? = source.size.map { size in
+                        if source != nil || local != nil {
+                            let sizeStr: String? = fileSize.map { size in
                                 let gb = Double(size) / 1_073_741_824
                                 return gb >= 1 ? String(format: "%.2f GB", gb) : String(format: "%.0f MB", Double(size) / 1_048_576)
                             }
-                            let detail = [sizeStr, fileName.isEmpty ? nil : fileName].compactMap { $0 }.joined(separator: " · ")
+                            let detail = [sizeStr, fileLabel.isEmpty ? nil : fileLabel].compactMap { $0 }.joined(separator: " · ")
                             if !detail.isEmpty {
                                 mediaSpecCard(icon: "doc",
                                               title: String(localized: "File", bundle: AppState.currentBundle),
@@ -1701,16 +1890,13 @@ struct ItemDetailView: View {
                     .padding(.horizontal, sectionInset)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        if let path = source?.path {
-                            let fileName = URL(fileURLWithPath: path).lastPathComponent
-                            if !fileName.isEmpty {
-                                Text(fileName)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
+                        if !fileLabel.isEmpty {
+                            Text(fileLabel)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
                         }
-                        if let size = source?.size {
+                        if let size = fileSize {
                             let gb = Double(size) / 1_073_741_824
                             let sizeStr = gb >= 1
                                 ? String(format: "%.2f GB", gb)
@@ -1888,9 +2074,11 @@ struct ItemDetailView: View {
                     ForEach(vm.similarItems) { similar in
                         VStack(alignment: .leading, spacing: 4) {
                             NavigationLink(value: similar) {
-                                PosterCardView(item: similar, serverURL: appState.serverURL, showYear: false)
+                                PosterCardView(item: similar, serverURL: appState.serverURL, showYear: false,
+                                               zoomId: "similar-" + similar.id)
                             }
                             .buttonStyle(.plain)
+                            .zoomLink(itemId: similar.id, sourceId: "similar-" + similar.id)
                             HStack {
                                 if let year = similar.productionYear {
                                     Text(String(year))
@@ -1989,10 +2177,18 @@ struct ItemDetailView: View {
 
 // MARK: - Episode Thumbnail Card
 
+/// Icon and title close together, for small chips.
+private struct CompactLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) { configuration.icon; configuration.title }
+    }
+}
+
 struct EpisodeThumbnailView: View {
     let episode: JellyfinItem
     let serverURL: String
     let isCurrent: Bool
+    var isDownloaded = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -2030,6 +2226,21 @@ struct EpisodeThumbnailView: View {
                     .frame(width: cardWidth, height: cardHeight)
                 }
 
+                if isDownloaded {
+                    VStack {
+                        HStack {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, JGColor.success)
+                                .font(.caption)
+                                .padding(5)
+                            Spacer()
+                        }
+                        Spacer()
+                    }
+                    .frame(width: cardWidth, height: cardHeight)
+                }
+
                 if episode.userData?.played == true {
                     VStack {
                         HStack {
@@ -2052,7 +2263,7 @@ struct EpisodeThumbnailView: View {
 
             if let ep = episode.indexNumber {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(ep). \(episode.name)")
+                    Text(verbatim: EpisodeLabel.numberedTitle(ep, episode.name))
                         .font((horizontalSizeClass == .regular ? Font.subheadline : Font.caption).weight(isCurrent ? .semibold : .medium))
                         .foregroundStyle(isCurrent ? .primary : .secondary)
                         .lineLimit(horizontalSizeClass == .regular ? 1 : 2)
@@ -2260,5 +2471,137 @@ private extension View {
     }
 }
 
+/// The soft fade at the top of a detail page once it has scrolled past the picture: blur and a
+/// little shade under the clock and the bar buttons, gone toward the content.
+private struct DetailTopFade: View {
+    var body: some View {
+        GeometryReader { geo in
+            let height = geo.safeAreaInsets.top + 64
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.black.opacity(0.25))
+                .mask(LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.55),
+                    .init(color: .clear, location: 1),
+                ], startPoint: .top, endPoint: .bottom))
+                .frame(height: height)
+                .offset(y: -geo.safeAreaInsets.top)
+        }
+        .frame(height: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
 
+/// Scroll parallax and pull-down stretch for the detail hero, applied without re-rendering the
+/// page. Parallax: scrolling up, the picture moves at 60% of the page's speed. Stretch: pulled
+/// down past the top, the hero grows from its bottom edge so it stays pinned to the screen's top.
+private struct HeroScrollEffect: ViewModifier {
+    enum Kind { case parallax, stretch }
+    let kind: Kind
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content.visualEffect { [kind] view, proxy in
+                let minY = proxy.frame(in: .scrollView(axis: .vertical)).minY
+                let height = max(proxy.size.height, 1)
+                let pull = kind == .stretch ? max(0, minY) : 0
+                let lag = kind == .parallax ? -min(0, minY) * 0.4 : 0
+                return view
+                    .scaleEffect(1 + pull / height, anchor: .bottom)
+                    .offset(y: lag)
+            }
+        } else {
+            content
+        }
+    }
+}
 
+/// Lets the zoom transition's own drag-to-close work on a page opened from a Home card: the
+/// page's scroll view otherwise takes every downward drag at its top as a bounce, and the
+/// system's card drag (the whole page following the finger, back into the card on release)
+/// starts only now and then.
+private struct PullDownToClose: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content.background { CardDragHook().frame(width: 0, height: 0) }
+        } else {
+            content
+        }
+    }
+}
+
+/// Finds the page's scroll view and the zoom transition's swipe-down-to-close recognizer, and
+/// makes the scroll view's pan wait for that recognizer to fail. At the top a downward drag is
+/// then the system's card drag; any other drag fails it at once and scrolls as before.
+private struct CardDragHook: UIViewRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        DispatchQueue.main.async { context.coordinator.attach(from: view) }
+    }
+
+    final class Coordinator {
+        private weak var linked: UIScrollView?
+
+        private var attempts = 0
+
+        func attach(from view: UIView) {
+            guard linked == nil else { return }
+            // During the opening zoom the recognizer may not be in place yet: try again shortly.
+            defer {
+                if linked == nil, attempts < 10 {
+                    attempts += 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self, weak view] in
+                        if let view { self?.attach(from: view) }
+                    }
+                }
+            }
+            guard view.window != nil else { return }
+            // The hook sits beside the page's scroll view, not in it: look up the ancestors for
+            // the largest scroll view (the page), not one of the horizontal rows inside it.
+            var scrollView: UIScrollView?
+            var ancestor = view.superview
+            var levels = 0
+            while let node = ancestor, scrollView == nil, levels < 10 {
+                scrollView = Self.largestScrollView(in: node)
+                ancestor = node.superview
+                levels += 1
+            }
+            guard let scrollView else { return }
+            // The swipe-down-to-close sits on a view above the page (the zoomed page's host).
+            var node: UIView? = scrollView.superview
+            while let current = node {
+                if let swipe = current.gestureRecognizers?.first(where: {
+                    String(describing: type(of: $0)).contains("ContentSwipeDismiss")
+                }) {
+                    scrollView.panGestureRecognizer.require(toFail: swipe)
+                    linked = scrollView
+                    return
+                }
+                node = current.superview
+            }
+        }
+
+        private static func largestScrollView(in root: UIView) -> UIScrollView? {
+            var best: UIScrollView?
+            var stack = [root]
+            while let node = stack.popLast() {
+                if let sv = node as? UIScrollView, sv.bounds.height > 300,
+                   sv.bounds.width * sv.bounds.height > (best.map { $0.bounds.width * $0.bounds.height } ?? 0) {
+                    best = sv
+                }
+                stack.append(contentsOf: node.subviews)
+            }
+            return best
+        }
+    }
+}

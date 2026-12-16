@@ -36,7 +36,7 @@ extension HybridEngine {
     /// Automatic and Apple's interface: whatever AVPlayer can decode must reach it. MP4/MOV plays as it is,
     /// MKV is repackaged on this device (`LocalRemux`), and the rest goes through a server remux (video
     /// copied into fMP4 HLS, DTS/TrueHD → AAC). FFmpeg only direct-plays video AVPlayer cannot decode
-    /// (VP9, MPEG-2, 10-bit H.264...). Apple's interface has no FFmpeg: the server converts that as well.
+    /// (MPEG-2, 10-bit H.264...) and VP9 that cannot be repackaged here. Apple's interface has no FFmpeg: the server converts that as well.
     ///
     /// "Always KSPlayer": everything FFmpeg plays is direct-played, with all its audio and no server work.
     /// Except Dolby Vision that it cannot render: it shows only the base layer, and profile 5 has none
@@ -129,11 +129,11 @@ extension HybridEngine {
         if alwaysUsesFFmpeg, DeviceDecodeCapabilities.hevc { ffmpegCodecs.insert("hevc", at: 1) }
         if DeviceDecodeCapabilities.vp9 { ffmpegCodecs.append("vp9") }
         var profiles = [
-            // AVPlayer: decodes H.264/HEVC (and AV1 on A17 Pro/M3+) in hardware.
+            // AVPlayer: decodes H.264/HEVC (and AV1 on A17 Pro/M3+, VP9 on most chips) in hardware.
             [
                 "Container": "mp4,m4v,mov",
                 "Type": "Video",
-                "VideoCodec": JellyfinMediaRequestBuilder.hardwareVideoCodecs(av1: true, vp9: false),
+                "VideoCodec": JellyfinMediaRequestBuilder.hardwareVideoCodecs(av1: true, vp9: true),
                 "AudioCodec": alwaysUsesFFmpeg ? JellyfinMediaRequestBuilder.ffmpegAudioCodecs : JellyfinMediaRequestBuilder.avPlayerAudioCodecs,
             ],
             // FFmpeg: codecs AVPlayer cannot play (and 10-bit H.264); H.264/HEVC when it plays everything.

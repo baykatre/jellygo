@@ -519,3 +519,25 @@ extension JellyfinItem {
         self.currentProgram = nil
     }
 }
+
+
+// MARK: - Genres
+
+struct JellyfinGenre: Codable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let movieCount: Int?
+    let seriesCount: Int?
+    let childCount: Int?
+
+    var titleCount: Int { (movieCount ?? 0) + (seriesCount ?? 0) + (movieCount == nil && seriesCount == nil ? (childCount ?? 0) : 0) }
+
+    enum CodingKeys: String, CodingKey {
+        case id = "Id", name = "Name", movieCount = "MovieCount", seriesCount = "SeriesCount", childCount = "ChildCount"
+    }
+}
+
+struct JellyfinGenresResponse: Codable {
+    let items: [JellyfinGenre]
+    enum CodingKeys: String, CodingKey { case items = "Items" }
+}

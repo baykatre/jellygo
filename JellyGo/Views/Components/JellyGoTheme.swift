@@ -7,6 +7,8 @@ nonisolated enum JGColor {
     /// Accent: buttons, selected states, icon badges, live dot, favourite heart.
     static let brand = Color(red: 0.769, green: 0.165, blue: 0.251)      // #C42A40
     /// Darker end of brand gradients.
+    /// The brand colour for words on a dark page: #C42A40 is too dark for small text there.
+    static let brandText = Color(red: 0.941, green: 0.337, blue: 0.420)  // #F0566B
     static let brandDeep = Color(red: 0.549, green: 0.078, blue: 0.157)  // #8C1428
     /// Very dark bordo used as a tint inside backgrounds.
     static let brandShade = Color(red: 0.227, green: 0.039, blue: 0.078) // #3A0A14

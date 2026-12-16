@@ -471,3 +471,55 @@
 "Composer" = "ملحّن";
 "Creator" = "مبتكر العمل";
 "Shown in the account menu. Leave empty to use the server address." = "يظهر في قائمة الحسابات. اتركه فارغًا لاستخدام عنوان الخادم.";
+
+/* Settings */
+"Change" = "تغيير";
+"No downloads" = "لا توجد تنزيلات";
+
+/* Live TV */
+"All Channels" = "كل القنوات";
+"%lld channels" = "%lld قناة";
+"Movies, series, channels..." = "أفلام، مسلسلات، قنوات...";
+"Downloaded · %@" = "تم التنزيل · %@";
+"Cancel Download?" = "إلغاء التنزيل؟";
+"Keep Downloading" = "متابعة التنزيل";
+"The part already downloaded will be removed." = "سيُحذف الجزء الذي تم تنزيله.";
+"1 item" = "عنصر واحد";
+"%lld items" = "%lld عناصر";
+"%@ left" = "متبقٍ %@";
+"%@ free" = "%@ متاحة";
+"Download Next Automatically" = "تنزيل التالي تلقائيًا";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "تُحذف الحلقة المشاهَدة وتُنزَّل التالية. عبر Wi-Fi فقط.";
+"Continue: %@" = "متابعة: %@";
+"Up Next: %@" = "التالي: %@";
+"Watched · can be removed" = "تمت المشاهدة · يمكن حذفه";
+"Download %@" = "تنزيل %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "تخطي المقدمة";
+"Skip Recap" = "تخطي الملخص";
+"Skip Preview" = "تخطي المعاينة";
+"Skip Credits" = "تخطي الشارة";
+"Next Episode" = "الحلقة التالية";
+"Play · %lld s" = "تشغيل · %lld ث";
+"Watch Credits" = "مشاهدة الشارة";
+
+"Browse Genres" = "تصفح الأنواع";
+
+"Download Queue" = "قائمة التنزيل";
+"%lld in Queue" = "%lld في قائمة الانتظار";
+"Back" = "رجوع";
+
+/* Settings layout */
+"Appearance" = "المظهر";
+"General" = "عام";
+"Live TV Tab" = "علامة تبويب البث المباشر";
+"Download over Mobile Data" = "التنزيل عبر بيانات الجوال";
+"When off, downloads wait for Wi-Fi." = "عند الإيقاف تنتظر التنزيلات شبكة Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "بيانات الجوال";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "تُستخدم أيضًا عند الاتصال بنقطة اتصال هاتف. في الوضع التلقائي يختار الخادم ما يمكن لهذا الجهاز تشغيله؛ والحد الأدنى يوفّر البيانات.";
+"Posters and backgrounds are downloaded again when they are shown." = "يُعاد تنزيل الملصقات والخلفيات عند عرضها.";
+"Features" = "الميزات";
+"None" = "لا شيء";
+"Shows Live TV as a tab at the bottom of the screen." = "يعرض البث المباشر كعلامة تبويب أسفل الشاشة.";

@@ -471,3 +471,55 @@
 "Composer" = "Composer";
 "Creator" = "Creator";
 "Shown in the account menu. Leave empty to use the server address." = "Shown in the account menu. Leave empty to use the server address.";
+
+/* Settings */
+"Change" = "Change";
+"No downloads" = "No downloads";
+
+/* Live TV */
+"All Channels" = "All Channels";
+"%lld channels" = "%lld channels";
+"Movies, series, channels..." = "Movies, series, channels...";
+"Downloaded · %@" = "Downloaded · %@";
+"Cancel Download?" = "Cancel Download?";
+"Keep Downloading" = "Keep Downloading";
+"The part already downloaded will be removed." = "The part already downloaded will be removed.";
+"1 item" = "1 item";
+"%lld items" = "%lld items";
+"%@ left" = "%@ left";
+"%@ free" = "%@ free";
+"Download Next Automatically" = "Download Next Automatically";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "A watched episode is removed and the next one downloads. Wi-Fi only.";
+"Continue: %@" = "Continue: %@";
+"Up Next: %@" = "Up Next: %@";
+"Watched · can be removed" = "Watched · can be removed";
+"Download %@" = "Download %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Skip Intro";
+"Skip Recap" = "Skip Recap";
+"Skip Preview" = "Skip Preview";
+"Skip Credits" = "Skip Credits";
+"Next Episode" = "Next Episode";
+"Play · %lld s" = "Play · %lld s";
+"Watch Credits" = "Watch Credits";
+
+"Browse Genres" = "Browse Genres";
+
+"Download Queue" = "Download Queue";
+"%lld in Queue" = "%lld in Queue";
+"Back" = "Back";
+
+/* Settings layout */
+"Appearance" = "Appearance";
+"General" = "General";
+"Live TV Tab" = "Live TV Tab";
+"Download over Mobile Data" = "Download over Mobile Data";
+"When off, downloads wait for Wi-Fi." = "When off, downloads wait for Wi-Fi.";
+"Wi-Fi" = "Wi-Fi";
+"Mobile Data" = "Mobile Data";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data.";
+"Posters and backgrounds are downloaded again when they are shown." = "Posters and backgrounds are downloaded again when they are shown.";
+"Features" = "Features";
+"None" = "None";
+"Shows Live TV as a tab at the bottom of the screen." = "Shows Live TV as a tab at the bottom of the screen.";

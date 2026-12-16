@@ -9,9 +9,6 @@ struct LiveTvView: View {
     @State private var currentChannel: JellyfinItem?
     @State private var isFullscreen = false
     @State private var showFavoritesOnly: Bool = UserDefaults.standard.bool(forKey: "jellygo.liveTvFavoritesOnly")
-    @State private var searchText = ""
-    @State private var isSearchVisible = false
-    @State private var heroIndex = 0
 
     @ObservedObject private var externalStore = ExternalLiveTvStore.shared
 
@@ -22,35 +19,14 @@ struct LiveTvView: View {
             list = list.filter { $0.userData?.isFavorite == true }
         }
 
-        if !searchText.isEmpty {
-            let q = searchText.lowercased()
-            list = list.filter { ch in
-                ch.name.lowercased().contains(q)
-                || ch.channelNumber?.lowercased().contains(q) == true
-                || ch.currentProgram?.name.lowercased().contains(q) == true
-                || (vm.isExternal(ch) && externalStore.groupName(forItemId: ch.id)?.lowercased().contains(q) == true)
-            }
-        }
-
-        // Favorites first
-        if !showFavoritesOnly {
-            list.sort { a, b in
-                let aFav = a.userData?.isFavorite == true
-                let bFav = b.userData?.isFavorite == true
-                if aFav != bFav { return aFav }
-                return false
-            }
-        }
-
         return list
     }
 
-    /// Favorites if any, else the first few channels — featured in the hero slider.
-    private var heroChannels: [JellyfinItem] {
-        let pool = vm.channels.filter(vm.matchesFilters)
-        let favorites = pool.filter { $0.userData?.isFavorite == true }
-        return Array((favorites.isEmpty ? pool : favorites).prefix(8))
+    /// The favourite channels, on their own strip above the full list.
+    private var favoriteChannels: [JellyfinItem] {
+        vm.channels.filter(vm.matchesFilters).filter { $0.userData?.isFavorite == true }
     }
+
 
     var body: some View {
         NavigationStack {
@@ -95,29 +71,13 @@ struct LiveTvView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("")
             .largeScreenPageTitle(String(localized: "Live TV", bundle: AppState.currentBundle))
-            .toolbar {
-                if horizontalSizeClass == .regular {
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button {
-                            withAnimation(.spring(duration: 0.3)) { isSearchVisible.toggle() }
-                            if !isSearchVisible { searchText = "" }
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(isSearchVisible ? Color.accentColor : .primary)
-                        }
-                        Button {
-                            withAnimation(.spring(duration: 0.3)) { showFavoritesOnly.toggle() }
-                            UserDefaults.standard.set(showFavoritesOnly, forKey: "jellygo.liveTvFavoritesOnly")
-                        } label: {
-                            Image(systemName: showFavoritesOnly ? "heart.fill" : "heart")
-                                .foregroundStyle(showFavoritesOnly ? JGColor.brand : .primary)
-                        }
-                    }
-                }
-            }
             // The server's channel list is not fixed for the life of the app: ask again
             // when the screen comes back (throttled inside the view model).
-            .onAppear { Task { await vm.refreshJellyfinIfStale() } }
+            .onAppear {
+                Task { await vm.refreshJellyfinIfStale() }
+                openRequestedChannel()
+            }
+            .onChange(of: vm.channelToOpen?.id) { openRequestedChannel() }
         }
         .onChange(of: appState.playerEngine) { currentChannel = nil }
         .fullScreenCover(isPresented: $isFullscreen, onDismiss: {
@@ -146,276 +106,104 @@ struct LiveTvView: View {
     // MARK: - Header
 
     private var liveTvHeader: some View {
-        HStack(spacing: 12) {
-            Text(String(localized: "Live TV", bundle: AppState.currentBundle))
-                .font(.largeTitle.bold())
-            Spacer()
+        PageHeader(String(localized: "Live TV", bundle: AppState.currentBundle))
+    }
 
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(.spring(duration: 0.3)) { isSearchVisible.toggle() }
-                    if !isSearchVisible { searchText = "" }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(isSearchVisible ? Color.accentColor : .primary)
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .hoverEffect(.highlight)
-                Button {
-                    withAnimation(.spring(duration: 0.3)) { showFavoritesOnly.toggle() }
-                    UserDefaults.standard.set(showFavoritesOnly, forKey: "jellygo.liveTvFavoritesOnly")
-                } label: {
-                    Image(systemName: showFavoritesOnly ? "heart.fill" : "heart")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(showFavoritesOnly ? JGColor.brand : .primary)
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .hoverEffect(.highlight)
-            }
-        }
-        .padding(.horizontal, 20)
-        .pageTitleTopPadding()
-        .padding(.bottom, 8)
+    /// A channel chosen in the search tab plays here, where its player lives.
+    private func openRequestedChannel() {
+        guard let channel = vm.channelToOpen else { return }
+        vm.channelToOpen = nil
+        selectChannel(channel)
     }
 
     // MARK: - Main Content
 
-    private var liveContent: some View {
-        let inset: CGFloat = horizontalSizeClass == .regular ? 36 : 16
-        return VStack(spacing: 0) {
-            if isSearchVisible {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .font(.system(size: 14))
-                    TextField(String(localized: "Search channels", bundle: AppState.currentBundle), text: $searchText)
-                        .font(.system(size: 14))
-                        .textFieldStyle(.plain)
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                                .font(.system(size: 14))
-                        }
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary))
-                .frame(maxWidth: horizontalSizeClass == .regular ? 460 : .infinity)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, inset)
-                .padding(.top, 6)
-                .padding(.bottom, 4)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
+    private var inset: CGFloat { horizontalSizeClass == .regular ? 36 : 16 }
 
-            // Source / group filter chips sit cleanly above the channel grid
-            if !vm.availableSources.isEmpty {
-                sourceFilterBar
-                    .padding(.top, horizontalSizeClass == .regular ? 4 : 0)
-            }
+    private var liveContent: some View {
+        VStack(spacing: 0) {
+            filterBar
 
             ScrollView {
-                VStack(spacing: horizontalSizeClass == .regular ? 22 : 14) {
-                    if searchText.isEmpty && !showFavoritesOnly, !heroChannels.isEmpty {
-                        liveHeroSlider
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if !showFavoritesOnly && !favoriteChannels.isEmpty {
+                        sectionTitle(String(localized: "Favorites", bundle: AppState.currentBundle))
+                        favoritesStrip
+                            .padding(.bottom, 18)
                     }
 
-                    LazyVGrid(
-                        columns: horizontalSizeClass == .regular
-                            ? [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 16)]
-                            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
-                        spacing: horizontalSizeClass == .regular ? 16 : 12
-                    ) {
-                        ForEach(filteredChannels) { channel in
-                            Button {
-                                selectChannel(channel)
-                            } label: {
-                                LiveChannelTile(
-                                    channel: channel,
-                                    serverURL: vm.serverURL,
-                                    isPlaying: channel.id == currentChannel?.id,
-                                    sourceBadge: vm.showsSourceBadges
-                                        ? LiveChannelTile.SourceBadge(isExternal: vm.isExternal(channel), title: vm.sourceLabel(for: channel))
-                                        : nil
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .hoverEffect(.lift)
-                            .contextMenu {
-                                Button {
-                                    toggleFavorite(channel)
-                                } label: {
-                                    if channel.userData?.isFavorite == true {
-                                        Label(String(localized: "Remove from Favorites", bundle: AppState.currentBundle), systemImage: "heart.slash")
-                                    } else {
-                                        Label(String(localized: "Add to Favorites", bundle: AppState.currentBundle), systemImage: "heart")
-                                    }
-                                }
-                            }
-                        }
+                    if !filteredChannels.isEmpty {
+                        sectionTitle(String(localized: "All Channels", bundle: AppState.currentBundle))
+                        channelList
                     }
-                    .padding(.horizontal, inset)
                 }
-                .padding(.top, horizontalSizeClass == .regular ? 6 : 0)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
-            .brandPage()
+            .contentTintPage(liveTintURLs)
             .animation(.default, value: filteredChannels.map(\.id))
         }
     }
 
-    // MARK: - Hero Slider
+    /// The channel on screen (playing, else the first favourite, else the first channel):
+    /// its programme's picture if the guide has one, else the channel's own picture.
+    private var liveTintURLs: [URL?] {
+        guard let ch = currentChannel ?? favoriteChannels.first ?? filteredChannels.first else { return [] }
+        let api = JellyfinAPI.shared
+        return [ch.currentProgram.flatMap { api.imageURL(serverURL: appState.serverURL, itemId: $0.id, maxWidth: 240) },
+                api.imageURL(serverURL: appState.serverURL, itemId: ch.id, maxWidth: 240)]
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.title3.bold())
+            .padding(.horizontal, inset)
+            .padding(.bottom, 8)
+    }
+
+    private var favoritesStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 12) {
+                ForEach(favoriteChannels) { channel in
+                    Button { selectChannel(channel) } label: {
+                        LiveFavoriteCard(channel: channel, serverURL: vm.serverURL,
+                                         isPlaying: channel.id == currentChannel?.id)
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.lift)
+                    .contextMenu { favoriteMenu(channel) }
+                }
+            }
+            .padding(.horizontal, inset)
+        }
+    }
+
+    /// One row per channel; on iPad two columns of rows.
+    private var channelList: some View {
+        LazyVGrid(columns: horizontalSizeClass == .regular
+                    ? [GridItem(.adaptive(minimum: 340), spacing: 28)]
+                    : [GridItem(.flexible())],
+                  spacing: 0) {
+            ForEach(filteredChannels) { channel in
+                LiveChannelRow(channel: channel, serverURL: vm.serverURL,
+                               isPlaying: channel.id == currentChannel?.id,
+                               onPlay: { selectChannel(channel) },
+                               onFavorite: { toggleFavorite(channel) })
+                    .contextMenu { favoriteMenu(channel) }
+            }
+        }
+        .padding(.horizontal, inset)
+    }
 
     @ViewBuilder
-    private var liveHeroSlider: some View {
-        if horizontalSizeClass == .regular {
-            // Multi-card featured carousel on iPad (avoids a single overly-stretched banner)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 16) {
-                    ForEach(heroChannels) { channel in
-                        liveHeroCard(channel: channel, cardWidth: 420)
-                            .hoverEffect(.lift)
-                    }
-                }
-                .padding(.horizontal, 36)
-                .padding(.vertical, 4)
-            }
-        } else {
-            VStack(spacing: 8) {
-                TabView(selection: $heroIndex) {
-                    ForEach(Array(heroChannels.enumerated()), id: \.element.id) { index, channel in
-                        liveHeroCard(channel: channel, cardWidth: nil)
-                            .tag(index)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: 168)
-                .onAppear { if heroIndex >= heroChannels.count { heroIndex = 0 } }
-
-                if heroChannels.count > 1 {
-                    HStack(spacing: 5) {
-                        ForEach(heroChannels.indices, id: \.self) { i in
-                            Capsule()
-                                .fill(i == heroIndex ? Color.accentColor : Color.secondary.opacity(0.3))
-                                .frame(width: i == heroIndex ? 16 : 5, height: 5)
-                        }
-                    }
-                    .animation(.spring(duration: 0.3), value: heroIndex)
-                }
-            }
-            .padding(.bottom, 4)
-        }
-    }
-
-    private func heroColor(for channel: JellyfinItem) -> Color {
-        Color(hue: Double(abs(channel.name.hashValue % 360)) / 360.0, saturation: 0.55, brightness: 0.32)
-    }
-
-    private func liveHeroCard(channel: JellyfinItem, cardWidth: CGFloat?) -> some View {
-        Button { selectChannel(channel) } label: {
-            ZStack {
-                LinearGradient(
-                    colors: [heroColor(for: channel), heroColor(for: channel).opacity(0.6)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-
-                FallbackAsyncImage(
-                    primaryURL: LiveTvChannelArt.logoURL(for: channel, serverURL: vm.serverURL, maxWidth: 400),
-                    fallbackURL: nil,
-                    placeholder: Text(channelMonogram(for: channel))
-                        .font(.system(size: cardWidth != nil ? 62 : 48, weight: .black, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.14))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6),
-                    contentMode: .fit
-                )
-                .padding(cardWidth != nil ? 24 : 28)
-                .opacity(0.85)
-                .frame(maxWidth: cardWidth != nil ? 170 : .infinity, maxHeight: .infinity, alignment: .trailing)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-
-                LinearGradient(
-                    colors: [.black.opacity(0.76), .clear],
-                    startPoint: .bottom, endPoint: .top
-                )
-                .frame(maxHeight: .infinity, alignment: .bottom)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Spacer(minLength: 0)
-
-                    HStack(spacing: 6) {
-                        Circle().fill(JGColor.brand).frame(width: 7, height: 7)
-                            .shadow(color: JGColor.brand.opacity(0.8), radius: 3)
-                        Text(String(localized: "LIVE", bundle: AppState.currentBundle))
-                            .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        if let num = channel.channelNumber {
-                            Text("\u{00B7} \(num)")
-                                .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                .opacity(0.7)
-                        }
-                    }
-                    .foregroundStyle(.white)
-
-                    Text(channel.name)
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-
-                    if let program = channel.currentProgram {
-                        Text(program.name)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.82))
-                            .lineLimit(1)
-
-                        if let prog = program.progress, prog > 0 {
-                            Capsule()
-                                .fill(.white.opacity(0.22))
-                                .frame(width: cardWidth != nil ? 180 : 140, height: 3)
-                                .overlay(alignment: .leading) {
-                                    Capsule()
-                                        .fill(.white.opacity(0.9))
-                                        .frame(width: (cardWidth != nil ? 180 : 140) * min(max(prog, 0), 1), height: 3)
-                                }
-                                .padding(.top, 2)
-                        }
-                    }
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(String(localized: "Watch Live", bundle: AppState.currentBundle))
-                            .font(.system(size: 13, weight: .bold))
-                    }
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(.white, in: Capsule())
-                    .padding(.top, 4)
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private func favoriteMenu(_ channel: JellyfinItem) -> some View {
+        Button { toggleFavorite(channel) } label: {
+            if channel.userData?.isFavorite == true {
+                Label(String(localized: "Remove from Favorites", bundle: AppState.currentBundle), systemImage: "heart.slash")
+            } else {
+                Label(String(localized: "Add to Favorites", bundle: AppState.currentBundle), systemImage: "heart")
             }
         }
-        .buttonStyle(.plain)
-        .frame(width: cardWidth, height: cardWidth != nil ? 190 : 160)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .padding(.horizontal, cardWidth != nil ? 0 : 16)
-    }
-
-    private func channelMonogram(for channel: JellyfinItem) -> String {
-        let cleaned = channel.name
-            .replacingOccurrences(of: "TR:", with: "")
-            .replacingOccurrences(of: "4K", with: "")
-            .replacingOccurrences(of: "FHD", with: "")
-            .replacingOccurrences(of: "HD", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let firstWord = cleaned.split(separator: " ").first.map(String.init) ?? channel.name
-        return String(firstWord.prefix(3)).uppercased()
     }
 
     // MARK: - Actions
@@ -457,39 +245,48 @@ struct LiveTvView: View {
         }
     }
 
-    // MARK: - Source / group filter
+    // MARK: - Filters
 
-    private var sourceFilterBar: some View {
+    /// All, Favourites, then the playlist's groups; the sources only when there are several.
+    private var filterBar: some View {
         VStack(spacing: 6) {
-            filterChipRow {
-                if vm.availableSources.count > 1 {
+            if vm.availableSources.count > 1 {
+                filterChipRow {
                     filterChip(String(localized: "All", bundle: AppState.currentBundle),
-                               count: vm.channelCount(for: .all), selected: vm.sourceFilter == .all) {
+                               count: vm.channelCount(for: .all), selected: vm.sourceFilter == .all, small: true) {
                         vm.sourceFilter = .all
                     }
-                }
-                ForEach(vm.availableSources) { source in
-                    // With a single source the chip is just a label for the channel type.
-                    filterChip(source.title, icon: source.icon, count: vm.channelCount(for: source.filter),
-                               selected: vm.availableSources.count > 1 && vm.sourceFilter == source.filter) {
-                        if vm.availableSources.count > 1 { vm.sourceFilter = source.filter }
-                    }
-                }
-            }
-            if !vm.availableGroups.isEmpty {
-                filterChipRow {
-                    filterChip(String(localized: "All Groups", bundle: AppState.currentBundle), selected: vm.groupFilter == nil, small: true) {
-                        vm.groupFilter = nil
-                    }
-                    ForEach(vm.availableGroups, id: \.self) { group in
-                        filterChip(group, selected: vm.groupFilter == group, small: true) {
-                            vm.groupFilter = group
+                    ForEach(vm.availableSources) { source in
+                        filterChip(source.title, icon: source.icon, count: vm.channelCount(for: source.filter),
+                                   selected: vm.sourceFilter == source.filter, small: true) {
+                            vm.sourceFilter = source.filter
                         }
                     }
                 }
             }
+            filterChipRow {
+                filterChip(String(localized: "All", bundle: AppState.currentBundle),
+                           selected: !showFavoritesOnly && vm.groupFilter == nil) {
+                    setFavoritesOnly(false)
+                    vm.groupFilter = nil
+                }
+                filterChip(String(localized: "Favorites", bundle: AppState.currentBundle),
+                           icon: "heart.fill", selected: showFavoritesOnly) {
+                    setFavoritesOnly(!showFavoritesOnly)
+                }
+                ForEach(vm.availableGroups, id: \.self) { group in
+                    filterChip(group, selected: vm.groupFilter == group) {
+                        vm.groupFilter = vm.groupFilter == group ? nil : group
+                    }
+                }
+            }
         }
-        .padding(.bottom, 6)
+        .padding(.bottom, 10)
+    }
+
+    private func setFavoritesOnly(_ on: Bool) {
+        showFavoritesOnly = on
+        UserDefaults.standard.set(on, forKey: "jellygo.liveTvFavoritesOnly")
     }
 
     private func filterChipRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -506,7 +303,7 @@ struct LiveTvView: View {
         } label: {
             HStack(spacing: 5) {
                 if let icon {
-                    Image(systemName: icon).font(.system(size: 10, weight: .bold))
+                    Image(systemName: icon).font(.system(size: 11, weight: .bold))
                 }
                 Text(title)
                     .lineLimit(1)
@@ -517,108 +314,180 @@ struct LiveTvView: View {
                 }
             }
                 .font(.system(size: small ? 12 : 13, weight: .semibold))
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? Color.black : Color.primary)
                 .padding(.horizontal, small ? 10 : 12)
                 .padding(.vertical, small ? 5 : 7)
-                .background(selected ? JGColor.brand : Color.white.opacity(0.08), in: Capsule())
+                .background(selected ? Color.white : Color.white.opacity(0.08), in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.10), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - Live Channel Row (Flat List)
+// MARK: - Channel Logo
 
-private struct LiveChannelTile: View {
-    struct SourceBadge {
-        let isExternal: Bool
-        let title: String
+/// The channel's logo, or its initials on a colour of its own (the same colour every time).
+struct LiveChannelLogo: View {
+    let channel: JellyfinItem
+    let serverURL: String
+    var width: CGFloat = 44
+    var height: CGFloat = 30
+
+    static func initials(of name: String) -> String {
+        let words = name
+            .replacingOccurrences(of: "TR:", with: "")
+            .split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" })
+            .map(String.init)
+            .filter { !["HD", "FHD", "UHD", "4K", "RAW", "TV"].contains($0.uppercased()) }
+        guard let first = words.first else { return String(name.prefix(2)).uppercased() }
+        if words.count == 1 { return String(first.prefix(3)).uppercased() }
+        let letters = words.prefix(3).compactMap(\.first).map(String.init).joined()
+        return letters.uppercased()
     }
 
+    /// String.hashValue changes every launch: add up the letters instead.
+    static func colour(for name: String) -> Color {
+        let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+        return Color(hue: Double(sum % 360) / 360, saturation: 0.55, brightness: 0.55)
+    }
+
+    var body: some View {
+        FallbackAsyncImage(
+            primaryURL: LiveTvChannelArt.logoURL(for: channel, serverURL: serverURL, maxWidth: 160),
+            fallbackURL: nil,
+            placeholder: Text(Self.initials(of: channel.name))
+                .font(.system(size: height * 0.42, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Self.colour(for: channel.name)),
+            contentMode: .fit
+        )
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+/// How far the programme on air has gone.
+struct ProgramProgress: View {
+    let progress: Double
+    var width: CGFloat? = nil
+
+    var body: some View {
+        Capsule()
+            .fill(.white.opacity(0.16))
+            .overlay(alignment: .leading) {
+                GeometryReader { g in
+                    Capsule().fill(JGColor.brandText).frame(width: g.size.width * min(max(progress, 0), 1))
+                }
+            }
+            .frame(width: width, height: 3)
+    }
+}
+
+// MARK: - Favourite Card
+
+private struct LiveFavoriteCard: View {
     let channel: JellyfinItem
     let serverURL: String
     let isPlaying: Bool
-    var sourceBadge: SourceBadge?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                LiveChannelLogo(channel: channel, serverURL: serverURL, width: 48, height: 32)
+                Spacer(minLength: 0)
+                Text(String(localized: "LIVE", bundle: AppState.currentBundle))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(JGColor.brand, in: RoundedRectangle(cornerRadius: 4))
+            }
+            .padding(.bottom, 2)
+            Text(channel.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            Text(channel.currentProgram?.name ?? String(localized: "No program info", bundle: AppState.currentBundle))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            ProgramProgress(progress: channel.currentProgram?.progress ?? 0)
+                .opacity(channel.currentProgram == nil ? 0 : 1)
+        }
+        .padding(12)
+        .frame(width: 176, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            if isPlaying {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(JGColor.brandText, lineWidth: 1.5)
+            }
+        }
+    }
+}
+
+// MARK: - Channel Row
+
+/// Number, logo, name and what is on; the heart on the right adds or removes a favourite.
+private struct LiveChannelRow: View {
+    let channel: JellyfinItem
+    let serverURL: String
+    let isPlaying: Bool
+    let onPlay: () -> Void
+    let onFavorite: () -> Void
 
     private var isFavorite: Bool { channel.userData?.isFavorite == true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Top metadata strip (keeps source badge and favorite heart from colliding with the logo)
-            if sourceBadge != nil || isFavorite {
-                HStack(spacing: 6) {
-                    if let sourceBadge {
-                        HStack(spacing: 3) {
-                            Image(systemName: sourceBadge.isExternal ? "list.bullet.rectangle" : "server.rack")
-                                .font(.system(size: 8, weight: .bold))
-                            Text(sourceBadge.title)
-                                .font(.system(size: 9, weight: .semibold))
-                                .lineLimit(1)
-                                .frame(maxWidth: 70, alignment: .leading)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
+        HStack(spacing: 12) {
+            Button(action: onPlay) {
+                HStack(spacing: 12) {
+                    Text(channel.channelNumber ?? "")
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.white.opacity(0.08), in: Capsule())
+                        .frame(width: 30, alignment: .trailing)
+                    LiveChannelLogo(channel: channel, serverURL: serverURL)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(channel.name)
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
+                            if isPlaying {
+                                Image(systemName: "speaker.wave.2.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(JGColor.brandText)
+                            }
+                        }
+                        Text(channel.currentProgram?.name ?? String(localized: "No program info", bundle: AppState.currentBundle))
+                            .font(.subheadline)
+                            .foregroundStyle(channel.currentProgram == nil ? .tertiary : .secondary)
+                            .lineLimit(1)
+                        if let progress = channel.currentProgram?.progress, progress > 0 {
+                            ProgramProgress(progress: progress, width: 64)
+                                .padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: 0)
-                    if isFavorite {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(JGColor.danger)
-                    }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
-            // Channel logo
-            FallbackAsyncImage(
-                primaryURL: LiveTvChannelArt.logoURL(for: channel, serverURL: serverURL, maxWidth: 240),
-                fallbackURL: nil,
-                placeholder: Text(channel.name.prefix(2).uppercased())
-                    .font(.system(size: 20, weight: .black, design: .rounded))
-                    .foregroundStyle(.secondary),
-                contentMode: .fit
-            )
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .padding(.vertical, 2)
-
-            HStack(spacing: 6) {
-                if let num = channel.channelNumber {
-                    Text(num)
-                        .font(.system(size: 12, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Text(channel.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if isPlaying {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.tint)
-                }
+            Button(action: onFavorite) {
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .font(.body)
+                    .foregroundStyle(isFavorite ? AnyShapeStyle(JGColor.brandText) : AnyShapeStyle(.tertiary))
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
             }
-
-            Text(channel.currentProgram?.name ?? String(localized: "No program info", bundle: AppState.currentBundle))
-                .font(.system(size: 13))
-                .foregroundStyle(channel.currentProgram == nil ? .tertiary : .secondary)
-                .lineLimit(1)
-
-            GeometryReader { geo in
-                Capsule()
-                    .fill(.white.opacity(0.16))
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(.tint)
-                            .frame(width: geo.size.width * (channel.currentProgram?.progress ?? 0))
-                    }
-            }
-            .frame(height: 3)
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                                       bundle: AppState.currentBundle))
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(highlighted: isPlaying)
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) {
+            Divider().padding(.leading, 98)
+        }
     }
 }

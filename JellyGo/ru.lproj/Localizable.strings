@@ -471,3 +471,55 @@
 "Composer" = "Композитор";
 "Creator" = "Создатель";
 "Shown in the account menu. Leave empty to use the server address." = "Показывается в меню аккаунтов. Оставьте пустым, чтобы использовать адрес сервера.";
+
+/* Settings */
+"Change" = "Сменить";
+"No downloads" = "Нет загрузок";
+
+/* Live TV */
+"All Channels" = "Все каналы";
+"%lld channels" = "Каналов: %lld";
+"Movies, series, channels..." = "Фильмы, сериалы, каналы...";
+"Downloaded · %@" = "Загружено · %@";
+"Cancel Download?" = "Отменить загрузку?";
+"Keep Downloading" = "Продолжить загрузку";
+"The part already downloaded will be removed." = "Уже загруженная часть будет удалена.";
+"1 item" = "1 объект";
+"%lld items" = "Объектов: %lld";
+"%@ left" = "Осталось %@";
+"%@ free" = "Свободно %@";
+"Download Next Automatically" = "Загружать следующую автоматически";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Просмотренная серия удаляется, следующая загружается. Только Wi-Fi.";
+"Continue: %@" = "Продолжить: %@";
+"Up Next: %@" = "Далее: %@";
+"Watched · can be removed" = "Просмотрено · можно удалить";
+"Download %@" = "Загрузить %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Пропустить заставку";
+"Skip Recap" = "Пропустить пересказ";
+"Skip Preview" = "Пропустить анонс";
+"Skip Credits" = "Пропустить титры";
+"Next Episode" = "Следующая серия";
+"Play · %lld s" = "Смотреть · %lld с";
+"Watch Credits" = "Смотреть титры";
+
+"Browse Genres" = "Жанры";
+
+"Download Queue" = "Очередь загрузок";
+"%lld in Queue" = "В очереди: %lld";
+"Back" = "Назад";
+
+/* Settings layout */
+"Appearance" = "Оформление";
+"General" = "Общие";
+"Live TV Tab" = "Вкладка «ТВ»";
+"Download over Mobile Data" = "Загрузка по сотовой сети";
+"When off, downloads wait for Wi-Fi." = "Если выключено, загрузки ждут Wi‑Fi.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Сотовые данные";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Также для точки доступа телефона. В режиме «Авто» сервер выбирает то, что может воспроизвести это устройство; меньший предел экономит трафик.";
+"Posters and backgrounds are downloaded again when they are shown." = "Постеры и фоны загружаются снова при показе.";
+"Features" = "Функции";
+"None" = "Нет";
+"Shows Live TV as a tab at the bottom of the screen." = "Показывает ТВ отдельной вкладкой внизу экрана.";

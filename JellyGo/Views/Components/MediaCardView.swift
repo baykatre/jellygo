@@ -18,6 +18,50 @@ enum EpisodeLabel {
             return ""
         }
     }
+
+    /// "3. Name" for an episode row, without numbering twice when the server's name already
+    /// carries the number ("1. Bölüm: …", "Episode 3").
+    static func numberedTitle(_ number: Int, _ name: String) -> String {
+        let title = name.trimmingCharacters(in: .whitespaces)
+        let leading = title.prefix(while: \.isNumber)
+        if !leading.isEmpty, Int(leading) == number { return title }
+        let words = title.split(separator: " ")
+        if words.count <= 2, let last = words.last, Int(last) == number { return title }
+        return "\(number). \(title)"
+    }
+}
+
+// MARK: - Page header
+
+/// The large title of a top-level tab on iPhone (Live TV, Downloads, Search): same font, height
+/// and margins as the titles Home and Explore draw over their hero, like the Apple TV app.
+/// An optional trailing view sits on the title's line.
+struct PageHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
+
+    /// Space between the title and the page's first content (Apple TV: about 16pt).
+    static var bottomGap: CGFloat { 14 }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(title)
+                .font(.largeTitle.bold())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            trailing
+        }
+        .padding(.horizontal, 20)
+        .pageTitleTopPadding()
+        .padding(.bottom, Self.bottomGap)
+    }
+}
+
+extension PageHeader where Trailing == EmptyView {
+    init(_ title: String) {
+        self.init(title: title) { EmptyView() }
+    }
 }
 
 // MARK: - Page title inset
@@ -842,6 +886,9 @@ struct PosterCardView: View {
     var width: CGFloat? = nil
     var showYear: Bool = true
     var showShadow: Bool = true
+    /// The id this card's picture is registered under as a zoom source. A row that shows an
+    /// item also shown elsewhere on the same page gives its own, so the ids stay unique.
+    var zoomId: String? = nil
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -860,7 +907,7 @@ struct PosterCardView: View {
                 posterImage
                     .frame(width: cardW, height: cardH)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .zoomSource(item.id)
+                    .zoomSource(zoomId)
 
                 // Gradient title overlay
                 LinearGradient(

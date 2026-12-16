@@ -46,6 +46,13 @@ struct JellyGoPlayerView: View {
     @GestureState private var isTouchingProgressBar = false
     @State private var scrubbedSeconds: Double = 0
     @State private var scrubTranslation: CGPoint = .zero
+    @State private var previews = ScrubbingPreviews()
+    /// Intro, recap and credits of the playing episode.
+    @State private var skipSegments = SkipSegments()
+    /// The episode after this one (across seasons), for the card at the credits.
+    @State private var nextEpisode: JellyfinItem?
+    /// The episode whose next-episode card the viewer put away with "Watch Credits".
+    @State private var nextCardDismissedFor: String?
 
     // Aspect fill — inline (externalVM) starts fit, fullscreen starts fit; pinch to zoom
     @State private var isAspectFilled: Bool
@@ -261,7 +268,7 @@ struct JellyGoPlayerView: View {
 
                     // Dim overlay: 0.5 when overlay visible & not scrubbing (not needed in Tabletop Mode)
                     Color.black
-                        .opacity(effectiveDim ? 0.5 : 0)
+                        .opacity(effectiveDim ? 0.5 : showsPreviewCard ? 0.25 : 0)
                         .animation(.easeInOut(duration: 0.3), value: effectiveDim)
                         .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
                         .contentShape(Rectangle())
@@ -416,6 +423,10 @@ struct JellyGoPlayerView: View {
                         appleCloseButton
                     } else if applePlayer == nil || vm.isLoading || vm.error != nil {
                         controlsOverlay(geo: geo, tabletopFold: tabletopFold)
+                    }
+
+                    if !isInline, !isLive, !vm.isLoading, vm.error == nil, !vm.isPipActive, tabletopFold == nil {
+                        skipPrompts
                     }
 
                     // Brightness bar (left — confined above hinge in Tabletop Mode)
@@ -667,6 +678,20 @@ struct JellyGoPlayerView: View {
             }
         }
         .animation(.spring(duration: 0.4, bounce: 0.15), value: showEpisodeList)
+        .task(id: item.id) {
+            nextEpisode = nil
+            skipSegments.reset()
+            guard !isLive, !ExternalLiveTvID.isExternal(item.id), NetworkMonitor.shared.isConnected,
+                  !appState.manualOffline else { return }
+            async let segments: () = skipSegments.load(itemId: item.id, appState: appState)
+            async let next: () = loadNextEpisode()
+            _ = await (segments, next)
+        }
+        .task(id: item.id) {
+            // Downloaded films play without the server; channels have no previews.
+            guard localURL == nil, !isLive, !ExternalLiveTvID.isExternal(item.id) else { previews.reset(); return }
+            await previews.load(itemId: item.id, mediaSourceId: item.mediaSources?.first?.id, appState: appState)
+        }
         .task {
             if !externalVM {
                 vm.disableEngineSubtitles()
@@ -940,10 +965,12 @@ struct JellyGoPlayerView: View {
     }
 
     private func switchToEpisode(_ episode: JellyfinItem) {
+        let otherSeason = episode.isEpisode && episode.parentIndexNumber != item.parentIndexNumber
         withAnimation(.spring(duration: 0.4, bounce: 0.15)) {
             showEpisodeList = false
             item = episode
         }
+        if otherSeason { Task { await loadEpisodeList() } }
         Task {
             vm.stop()
             subtitleManager.reset()
@@ -1055,14 +1082,56 @@ struct JellyGoPlayerView: View {
         .glassEffect(.clear, in: .capsule)
         .environment(\.layoutDirection, .leftToRight)
         .overlay(alignment: .top) {
-            if isSlowScrubbing {
-                HStack {
-                    Image(systemName: "backward.fill")
-                    Text(String(localized: "Slow Scrubbing", bundle: AppState.currentBundle))
-                    Image(systemName: "forward.fill")
-                }.font(.caption).offset(y: -26)
+            if isSlowScrubbing && !showsScrubbingLabel {
+                slowScrubbingLabel.offset(y: -26)
                     .transition(.opacity.animation(.linear(duration: 0.1)))
             }
+        }
+    }
+
+    private var slowScrubbingLabel: some View {
+        HStack {
+            Image(systemName: "backward.fill")
+            Text(String(localized: "Slow Scrubbing", bundle: AppState.currentBundle))
+            Image(systemName: "forward.fill")
+        }.font(.caption)
+    }
+
+    /// The picture under the finger, when the server made pictures for this film.
+    private var showsPreviewCard: Bool { isScrubbing && !isLive && previews.hasPictures }
+
+    /// Without pictures, the time and the chapter alone (when the film has chapters).
+    private var showsScrubbingLabel: Bool {
+        showsPreviewCard || isScrubbing && !isLive && previews.chapterName(at: scrubbedSeconds) != nil
+    }
+
+    /// Above the bar, following the finger; it stops where it would leave the time labels.
+    @ViewBuilder
+    private var scrubbingPreview: some View {
+        if showsScrubbingLabel {
+            let barWidth = max(1, sliderContentSize.width)
+            let cardWidth = min(260, max(150, barWidth * 0.34))
+            let reach: CGFloat = 56
+            let centre = min(max(displayProgress * barWidth, cardWidth / 2 - reach), barWidth - cardWidth / 2 + reach)
+            let time = fmtTime(scrubbedSeconds)
+            let chapter = previews.chapterName(at: scrubbedSeconds)
+            VStack(spacing: 8) {
+                if isSlowScrubbing { slowScrubbingLabel.foregroundStyle(.white) }
+                if showsPreviewCard {
+                    ScrubbingPreviewCard(picture: previews.picture(at: scrubbedSeconds), aspect: previews.aspect,
+                                         width: cardWidth, time: time, chapter: chapter)
+                } else {
+                    ScrubbingTimeLabel(time: time, chapter: chapter)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .glassEffect(.clear, in: .capsule)
+                }
+            }
+            .frame(width: cardWidth + 2 * reach)
+            .fixedSize(horizontal: false, vertical: true)
+            .offset(x: centre - barWidth / 2,
+                    y: -((Self.controlHeight - sliderContentSize.height) / 2 + 12))
+            .allowsHitTesting(false)
+            .transition(.opacity.animation(.linear(duration: 0.12)))
         }
     }
 
@@ -1185,10 +1254,16 @@ struct JellyGoPlayerView: View {
 
     private var sfCapsuleSlider: some View {
         LivePlaybackView(live: vm.live) {
-            JGProgressBar(progress: displayProgress, buffered: vm.bufferedPosition)
+            JGProgressBar(progress: displayProgress, buffered: vm.bufferedPosition,
+                          marks: skipSegments.marks(total: vm.totalSeconds))
         }
             .frame(height: isScrubbing ? 14 : 8)
             .animation(.bouncy(duration: 0.4, extraBounce: 0.1), value: isScrubbing)
+            .overlay(alignment: .top) {
+                // A line with no height on the bar's top edge: the preview stands on it.
+                Color.clear.frame(height: 0)
+                    .overlay(alignment: .bottom) { scrubbingPreview }
+            }
             .background(GeometryReader { g in
                 Color.clear.onAppear { sliderContentSize = g.size }
                     .onChange(of: g.size) { _, s in sliderContentSize = s }
@@ -1724,6 +1799,54 @@ struct JellyGoPlayerView: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+
+    // MARK: - Skip Intro / Next Episode
+
+    private var skipPrompts: some View {
+        let margins = controlMargins
+        // Apple's screen shows and hides its controls itself: stay above where they would be.
+        let ownControlsUp = applePlayer == nil && showOverlay && !isScrubbing
+        let controlsUp = applePlayer != nil || ownControlsUp
+        return SkipPromptLayer(
+            live: vm.live,
+            segments: skipSegments,
+            seconds: { vm.currentSeconds },
+            total: vm.totalSeconds,
+            isPlaying: vm.isPlaying,
+            controlsShown: ownControlsUp,
+            next: nextEpisode,
+            nextDismissed: nextCardDismissedFor == item.id,
+            serverURL: appState.serverURL,
+            onSkip: { end in
+                pokeTimer()
+                vm.seek(seconds: end)
+            },
+            onPlayNext: {
+                guard let next = nextEpisode else { return }
+                switchToEpisode(next)
+            },
+            onWatchCredits: { nextCardDismissedFor = item.id }
+        )
+        .padding(.trailing, margins.trailing)
+        .padding(.bottom, margins.bottom + (controlsUp ? 2 * (Self.controlHeight + Self.controlSpacing) : 0))
+        .animation(.spring(duration: 0.4, bounce: 0.15), value: controlsUp)
+        .sfVisible(!isScrubbing && !showEpisodeList && !showDelayBar)
+    }
+
+    /// The episode after this one: the next in the list when it is loaded, else the server's.
+    private func loadNextEpisode() async {
+        guard item.isEpisode, let seriesId = item.seriesId else { return }
+        if let idx = episodeListItems.firstIndex(where: { $0.id == item.id }), idx + 1 < episodeListItems.count {
+            nextEpisode = episodeListItems[idx + 1]
+            return
+        }
+        let current = item.id
+        let next = try? await JellyfinAPI.shared.getEpisodeAfter(
+            serverURL: appState.serverURL, seriesId: seriesId, itemId: current,
+            userId: appState.userId, token: appState.token)
+        guard !Task.isCancelled, item.id == current else { return }
+        nextEpisode = next
     }
 
     private func loadEpisodeList() async {
@@ -2459,10 +2582,20 @@ private struct JGOverlayButtonStyle: ButtonStyle {
 private struct JGProgressBar: View {
     let progress: Double
     var buffered: Double = 0
+    /// Intro and credits, as fractions of the film.
+    var marks: [ClosedRange<Double>] = []
     @State private var sz: CGSize = .zero
 
     var body: some View {
         Capsule().fill(.white.opacity(0.25))
+            .overlay(alignment: .leading) {
+                ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
+                    Capsule()
+                        .fill(JGColor.brandText.opacity(0.55))
+                        .frame(width: max(sz.height, sz.width * (mark.upperBound - mark.lowerBound)))
+                        .offset(x: sz.width * mark.lowerBound)
+                }
+            }
             .overlay(alignment: .leading) {
                 // Buffer indicator (light gray, behind playback)
                 if buffered > 0 {

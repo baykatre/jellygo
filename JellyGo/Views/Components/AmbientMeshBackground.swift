@@ -15,6 +15,21 @@ struct AmbientPalette: Equatable, Sendable {
         SIMD3(0.30, 0.03, 0.08), SIMD3(0.52, 0.08, 0.13),
     ])
 
+    /// Quieter version for tool pages: colours a little darker, and grey pictures
+    /// (white channel logos, black-and-white posters) give graphite instead of a light grey wash.
+    nonisolated func subdued() -> AmbientPalette {
+        AmbientPalette(colors: zip(colors, Self.graphite.colors).map { c, slate in
+            let spread = max(c.x, c.y, c.z) - min(c.x, c.y, c.z)
+            return spread < 0.06 ? slate : c * 0.88
+        })
+    }
+
+    /// Tool pages with nothing colourful on top: a soft slate, clearly lighter than the black canvas.
+    static let graphite = AmbientPalette(colors: [
+        SIMD3(0.21, 0.21, 0.24), SIMD3(0.17, 0.17, 0.20),
+        SIMD3(0.18, 0.18, 0.21), SIMD3(0.20, 0.20, 0.23),
+    ])
+
     func mixed(with other: AmbientPalette, _ t: Double) -> AmbientPalette {
         AmbientPalette(colors: zip(colors, other.colors).map { $0 + ($1 - $0) * t })
     }
@@ -188,20 +203,18 @@ extension View {
         containerBackground(for: .navigation) { AmbientBackdrop() }
     }
 
-    /// Drifting gradient in the app's own colours, for pages that are not about a title
-    /// (Settings, Live TV, Search, Downloads).
-    func brandPage() -> some View {
-        containerBackground(for: .navigation) { BrandGlowBackground() }
+    /// Settings pages: the system's grouped list on black, like the main Settings page.
+    /// Bordo switches and checkmarks (iOS switches turn green otherwise), labels without icons.
+    func settingsList() -> some View {
+        tint(JGColor.brand)
+            .labelStyle(SettingsBadgeLabelStyle())
+            .settingsBackground()
     }
 
-    /// For `List`/`Form` settings pages: brand background, opaque list background removed.
-    /// Settings sub-pages: bordo switches/checkmarks (iOS switches ignore the accent colour
-    /// otherwise and turn green) and the same bordo icon badges as the main Settings page.
-    func ambientList() -> some View {
+    /// Settings pages: no artwork on top, so the slate of the tool pages instead of the list's black.
+    func settingsBackground() -> some View {
         scrollContentBackground(.hidden)
-            .tint(JGColor.brand)
-            .labelStyle(SettingsBadgeLabelStyle())
-            .brandPage()
+            .contentTintPage([])
     }
 }
 
@@ -226,10 +239,10 @@ private struct ZoomScope: ViewModifier {
 }
 
 private struct ZoomSource: ViewModifier {
-    let id: String
+    let id: String?
     @Environment(\.zoomNamespace) private var namespace
     func body(content: Content) -> some View {
-        if let namespace { content.matchedTransitionSource(id: id, in: namespace) } else { content }
+        if let namespace, let id { content.matchedTransitionSource(id: id, in: namespace) } else { content }
     }
 }
 
@@ -244,8 +257,13 @@ private struct ZoomDestination: ViewModifier {
 extension View {
     /// Provides the namespace that links cards to the detail pages they open.
     func zoomScope() -> some View { modifier(ZoomScope()) }
-    /// Marks a card as the origin of the zoom into the item with this id.
-    func zoomSource(_ id: String) -> some View { modifier(ZoomSource(id: id)) }
+    /// Marks a card as the origin of the zoom into the item with this id (none when nil).
+    func zoomSource(_ id: String?) -> some View { modifier(ZoomSource(id: id)) }
+    /// On a link to an item's detail page: a tap tells the page to grow out of the view
+    /// registered as `zoomSource(sourceId)`, and pulled down, to shrink back into it.
+    func zoomLink(itemId: String, sourceId: String) -> some View {
+        simultaneousGesture(TapGesture().onEnded { ZoomContext.announce(itemId: itemId, sourceId: sourceId) })
+    }
     /// Makes this page open by growing out of the matching `zoomSource`.
     func zoomDestination(_ id: String?) -> some View { modifier(ZoomDestination(id: id)) }
 }
@@ -297,78 +315,11 @@ enum ZoomContext {
     }
 }
 
-/// Background for pages that are not about a title: near-black canvas with a few soft
-/// bordo glows drifting near the top corners. Most of the page stays black so the cards
-/// carry the screen; the colour is an accent, not a wash.
-struct BrandGlowBackground: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-
-    @ObservedObject private var motion = BackgroundMotion.shared
-
-    private var isStill: Bool {
-        reduceMotion || scenePhase != .active || ProcessInfo.processInfo.isLowPowerModeEnabled
-            || motion.isCovered
-    }
-
-    /// One soft, slow-drifting patch of colour (unit coordinates of the page).
-    private struct Patch {
-        let color: Color
-        let center: CGPoint, radius: CGSize
-        let period: Double, phase: Double
-    }
-
-    // "Muted aurora": three bordo tones on the canvas black — low saturation, wide and blurry.
-    private let patches: [Patch] = [
-        Patch(color: Color(red: 0.300, green: 0.050, blue: 0.105),
-              center: CGPoint(x: 0.25, y: 0.15), radius: CGSize(width: 0.62, height: 0.36), period: 19, phase: 0),
-        Patch(color: Color(red: 0.180, green: 0.032, blue: 0.068),
-              center: CGPoint(x: 0.85, y: 0.44), radius: CGSize(width: 0.56, height: 0.31), period: 23, phase: 2.4),
-        Patch(color: Color(red: 0.235, green: 0.045, blue: 0.090),
-              center: CGPoint(x: 0.38, y: 0.89), radius: CGSize(width: 0.66, height: 0.36), period: 27, phase: 4.1),
-    ]
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: isStill)) { context in
-            let t = isStill ? 0 : context.date.timeIntervalSinceReferenceDate
-            Canvas { ctx, size in
-                for p in patches {
-                    let wave = sin(t / p.period * 2 * .pi + p.phase)
-                    let cx = (p.center.x + 0.07 * wave) * size.width
-                    let cy = (p.center.y + 0.05 * wave) * size.height
-                    let rx = p.radius.width * size.width
-                    let ry = p.radius.height * size.height
-                    // Draw a unit circle gradient stretched to an ellipse.
-                    var c = ctx
-                    c.translateBy(x: cx, y: cy)
-                    c.scaleBy(x: rx, y: ry)
-                    c.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
-                           with: .radialGradient(
-                            Gradient(stops: [
-                                .init(color: p.color.opacity(0.85), location: 0),
-                                .init(color: p.color.opacity(0.55), location: 0.45),
-                                .init(color: p.color.opacity(0), location: 1),
-                            ]),
-                            center: .zero, startRadius: 0, endRadius: 1))
-                }
-            }
-        }
-        .background(JGColor.canvas)
-        .ignoresSafeArea()
-    }
-}
-
-/// Label with its icon in a small bordo badge, as on the main Settings page.
+/// Labels on the settings sub-pages: the text alone. Coloured icon squares belong to the
+/// main Settings list, where the colour tells the group.
 struct SettingsBadgeLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 12) {
-            configuration.icon
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(JGColor.brandGradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            configuration.title
-        }
+        configuration.title
     }
 }
 
@@ -385,5 +336,60 @@ final class BackgroundMotion: ObservableObject {
     private func update() {
         let covered = coverCount > 0
         if covered != isCovered { isCovered = covered }
+    }
+}
+
+// MARK: - Content-tinted page background
+
+/// Background for tool pages (Downloads, Live TV, Search): the same drifting gradient as the
+/// detail pages, tinted by what sits at the top of this page — the first download, the
+/// channel on air, the first result. With nothing to show it stays graphite.
+/// Colour always comes from content, never from the app's own bordo, so the bordo
+/// controls on top don't compete with it.
+struct ContentTintBackground: View {
+    /// Pictures to try in order; the first that loads gives the colours.
+    let urls: [URL]
+
+    @State private var palette = AmbientPalette.graphite
+
+    /// Palettes already worked out, so going back to a page doesn't flash grey first.
+    @MainActor private static var cache: [URL: AmbientPalette] = [:]
+
+    var body: some View {
+        AmbientMeshBackground(palette: palette)
+            .ignoresSafeArea()
+            .task(id: urls) { await update() }
+    }
+
+    private func update() async {
+        if let hit = urls.lazy.compactMap({ Self.cache[$0] }).first {
+            palette = hit
+            return
+        }
+        for url in urls {
+            let image: UIImage?
+            if url.isFileURL {
+                image = await Task.detached(priority: .utility) {
+                    (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))
+                }.value
+            } else {
+                image = await ImageCache.shared.fetch(url: url)
+            }
+            guard !Task.isCancelled else { return }
+            guard let image else { continue }
+            let found = await Task.detached(priority: .utility) { image.ambientPalette()?.subdued() }.value
+            guard let found else { continue }
+            Self.cache[url] = found
+            palette = found
+            return
+        }
+        palette = .graphite
+    }
+}
+
+extension View {
+    /// A tool page whose background takes its colours from the given pictures (see `ContentTintBackground`).
+    func contentTintPage(_ urls: [URL?]) -> some View {
+        containerBackground(for: .navigation) { ContentTintBackground(urls: urls.compactMap { $0 }) }
     }
 }

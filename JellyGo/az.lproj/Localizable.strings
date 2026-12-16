@@ -471,3 +471,55 @@
 "Composer" = "Bəstəkar";
 "Creator" = "Yaradıcı";
 "Shown in the account menu. Leave empty to use the server address." = "Hesab menyusunda görünür. Server ünvanını istifadə etmək üçün boş buraxın.";
+
+/* Settings */
+"Change" = "Dəyiş";
+"No downloads" = "Endirmə yoxdur";
+
+/* Live TV */
+"All Channels" = "Bütün kanallar";
+"%lld channels" = "%lld kanal";
+"Movies, series, channels..." = "Film, serial, kanal...";
+"Downloaded · %@" = "Endirildi · %@";
+"Cancel Download?" = "Endirmə ləğv edilsin?";
+"Keep Downloading" = "Endirməyə davam et";
+"The part already downloaded will be removed." = "Endirilmiş hissə silinəcək.";
+"1 item" = "1 element";
+"%lld items" = "%lld element";
+"%@ left" = "%@ qaldı";
+"%@ free" = "%@ boş";
+"Download Next Automatically" = "Növbətini avtomatik yüklə";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "İzlənilən bölüm silinir, növbəti yüklənir. Yalnız Wi-Fi.";
+"Continue: %@" = "Davam: %@";
+"Up Next: %@" = "Növbəti: %@";
+"Watched · can be removed" = "İzlənildi · silinə bilər";
+"Download %@" = "%@ yüklə";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Girişi keç";
+"Skip Recap" = "Xülasəni keç";
+"Skip Preview" = "Anonsu keç";
+"Skip Credits" = "Titrləri keç";
+"Next Episode" = "Növbəti seriya";
+"Play · %lld s" = "Oynat · %lld san";
+"Watch Credits" = "Titrlərə bax";
+
+"Browse Genres" = "Janrlara bax";
+
+"Download Queue" = "Endirmə növbəsi";
+"%lld in Queue" = "Növbədə %lld";
+"Back" = "Geri";
+
+/* Settings layout */
+"Appearance" = "Görünüş";
+"General" = "Ümumi";
+"Live TV Tab" = "Canlı TV bölməsi";
+"Download over Mobile Data" = "Mobil data ilə endir";
+"When off, downloads wait for Wi-Fi." = "Söndürüldükdə endirmələr Wi‑Fi gözləyir.";
+"Wi-Fi" = "Wi‑Fi";
+"Mobile Data" = "Mobil data";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Telefonun giriş nöqtəsində də istifadə olunur. Avtomatik rejimdə server bu cihazın oynada biləcəyini seçir; aşağı limit data qənaət edir.";
+"Posters and backgrounds are downloaded again when they are shown." = "Afişalar və fonlar göstəriləndə yenidən endirilir.";
+"Features" = "Xüsusiyyətlər";
+"None" = "Yoxdur";
+"Shows Live TV as a tab at the bottom of the screen." = "Canlı TV-ni ekranın altında bölmə kimi göstərir.";

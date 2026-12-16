@@ -471,3 +471,55 @@
 "Composer" = "Kompositör";
 "Creator" = "Skapare";
 "Shown in the account menu. Leave empty to use the server address." = "Visas i kontomenyn. Lämna tomt för att använda serveradressen.";
+
+/* Settings */
+"Change" = "Byt";
+"No downloads" = "Inga nedladdningar";
+
+/* Live TV */
+"All Channels" = "Alla kanaler";
+"%lld channels" = "%lld kanaler";
+"Movies, series, channels..." = "Filmer, serier, kanaler...";
+"Downloaded · %@" = "Nedladdad · %@";
+"Cancel Download?" = "Avbryt nedladdning?";
+"Keep Downloading" = "Fortsätt ladda ner";
+"The part already downloaded will be removed." = "Den redan nedladdade delen tas bort.";
+"1 item" = "1 objekt";
+"%lld items" = "%lld objekt";
+"%@ left" = "%@ kvar";
+"%@ free" = "%@ ledigt";
+"Download Next Automatically" = "Ladda ner nästa automatiskt";
+"A watched episode is removed and the next one downloads. Wi-Fi only." = "Ett sett avsnitt tas bort och nästa laddas ner. Endast Wi-Fi.";
+"Continue: %@" = "Fortsätt: %@";
+"Up Next: %@" = "Nästa: %@";
+"Watched · can be removed" = "Sett · kan tas bort";
+"Download %@" = "Ladda ner %@";
+
+/* Player: skip intro, next episode */
+"Skip Intro" = "Hoppa över intro";
+"Skip Recap" = "Hoppa över sammanfattning";
+"Skip Preview" = "Hoppa över förhandstitt";
+"Skip Credits" = "Hoppa över eftertexter";
+"Next Episode" = "Nästa avsnitt";
+"Play · %lld s" = "Spela · %lld s";
+"Watch Credits" = "Se eftertexter";
+
+"Browse Genres" = "Bläddra bland genrer";
+
+"Download Queue" = "Nedladdningskö";
+"%lld in Queue" = "%lld i kö";
+"Back" = "Tillbaka";
+
+/* Settings layout */
+"Appearance" = "Utseende";
+"General" = "Allmänt";
+"Live TV Tab" = "Live-tv-flik";
+"Download over Mobile Data" = "Ladda ned via mobildata";
+"When off, downloads wait for Wi-Fi." = "När det är av väntar nedladdningar på wifi.";
+"Wi-Fi" = "Wifi";
+"Mobile Data" = "Mobildata";
+"Also used on a phone's hotspot. Auto lets the server pick what this device can play; a lower limit saves data." = "Gäller även en telefons surfzon. Med Auto väljer servern vad den här enheten kan spela upp; en lägre gräns sparar data.";
+"Posters and backgrounds are downloaded again when they are shown." = "Affischer och bakgrunder laddas ned igen när de visas.";
+"Features" = "Funktioner";
+"None" = "Inga";
+"Shows Live TV as a tab at the bottom of the screen." = "Visar live-tv som en flik längst ned på skärmen.";
