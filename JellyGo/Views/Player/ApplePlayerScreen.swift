@@ -6,12 +6,14 @@ struct ApplePlayerScreen: UIViewControllerRepresentable {
     let player: AVPlayer
     let item: JellyfinItem
     let onPictureInPicture: (Bool) -> Void
+    let onClose: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
+        let controller = ClosingPlayerViewController()
         controller.delegate = context.coordinator
+        controller.onClose = onClose
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.updatesNowPlayingInfoCenter = false // NowPlayingManager does
         if item.isChannel {
@@ -62,5 +64,18 @@ struct ApplePlayerScreen: UIViewControllerRepresentable {
         func playerViewControllerDidStopPictureInPicture(_: AVPlayerViewController) { onPictureInPicture(false) }
         func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(_: AVPlayerViewController) -> Bool { false }
         func playerViewController(_: AVPlayerViewController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) { done(true) }
+    }
+}
+
+/// Apple's close button takes the whole cover away at once. Here it closes as our own does, so that a
+/// phone turns back before the page below is there again.
+class ClosingPlayerViewController: AVPlayerViewController {
+    var onClose: () -> Void = {}
+
+    override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        // One of its own sheets (the subtitles, the sound) is what goes first.
+        guard presentedViewController == nil else { return super.dismiss(animated: flag, completion: completion) }
+        onClose()
+        completion?()
     }
 }

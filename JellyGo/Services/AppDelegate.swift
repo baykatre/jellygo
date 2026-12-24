@@ -6,6 +6,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     static var orientationLock: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait
 
+    /// What an iPad may turn to: everything, but only landscape while the full-screen player is there.
+    static var padOrientations: UIInterfaceOrientationMask = .all
+
     /// True on iPad or on foldable devices (iPhone Duo) when unfolded onto the large inner
     /// display (`min(width, height) >= 600pt`, which is `669pt` on Duo inner vs `466pt` on Duo
     /// outer and `<= 440pt` on standard iPhones). Because it uses the short dimension, it is
@@ -45,7 +48,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        if Self.isPad { return .all }
+        if Self.isPad { return Self.padOrientations }
         if Self.allowsFreeRotation(for: window) { return .allButUpsideDown }
         return AppDelegate.orientationLock
     }

@@ -38,6 +38,9 @@ final class DetailPrefetchStore {
         return s
     }
 
+    /// Drops one page's data: something on it was watched or marked.
+    func drop(_ itemId: String) { snapshots[itemId] = nil }
+
     /// Drops everything (account / server switch).
     func reset() {
         snapshots.removeAll()

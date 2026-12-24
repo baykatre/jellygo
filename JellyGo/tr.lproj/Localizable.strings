@@ -89,7 +89,7 @@
 "Subtitles" = "Altyazılar";
 "Enable by Default" = "Varsayılan Olarak Etkin";
 "Home Screen" = "Ana Ekran";
-"Choose which sections appear on the home screen." = "Ana ekranda hangi bölümlerin görüneceğini seçin.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "Ana ekranda hangi bölümlerin görüneceğini seçin. Sırayı değiştirmek için sürükleyin.";
 "Downloaded Content" = "İndirilen İçerik";
 "Image Cache" = "Görsel Önbellek";
 "Clear Cache" = "Önbelleği Temizle";
@@ -295,9 +295,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "\"%@\" dizisinin tüm indirilen bölümleri kaldırılsın mı?";
 "Sign out of %@?" = "%@ oturumu kapatılsın mı?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Bu uygulama TMDB ve TMDB API'lerini kullanır ancak TMDB tarafından onaylanmamış, sertifikalandırılmamış veya desteklenmemiştir.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "ör. Ev, Uzak, VPN…";
 
@@ -394,7 +391,6 @@
 "New address (leave empty to keep)" = "Yeni adres (korumak için boş bırak)";
 "No channels to show. Check the sources in Live TV Settings." = "Gösterilecek kanal yok. Canlı TV Ayarları'ndaki kaynakları kontrol et.";
 "No live channels found in this list." = "Bu listede canlı kanal bulunamadı.";
-"No program info" = "Program bilgisi yok";
 "No tuners or guide providers on the server." = "Sunucuda tuner veya rehber sağlayıcısı yok.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "Sunucuya tuner ve rehber sağlayıcısını yalnız bir Jellyfin yöneticisi ekleyebilir. Normal bir kullanıcı olarak oturum açtın.";
 "Only a server administrator can change Live TV sources on the server." = "Sunucudaki Canlı TV kaynaklarını yalnız sunucu yöneticisi değiştirebilir.";
@@ -523,3 +519,31 @@
 "Features" = "Özellikler";
 "None" = "Yok";
 "Shows Live TV as a tab at the bottom of the screen." = "Canlı TV'yi ekranın altında bir sekme olarak gösterir.";
+
+/* Library tab */
+"Sort" = "Sırala";
+"Date Added" = "Eklenme Tarihi";
+"In Progress" = "Yarım Kalan";
+"Go Online" = "Çevrimiçi Ol";
+
+/* Playback and downloads */
+"Play from Beginning" = "Baştan Oynat";
+"Sleep Timer" = "Uyku Zamanlayıcısı";
+"End of Episode" = "Bölüm Sonunda";
+"End of Movie" = "Film Sonunda";
+"Ends at %@" = "Bitiş %@";
+"Download movies and episodes to watch them without a connection." = "İnternet olmadan izlemek için film ve bölüm indirin.";
+
+/* Entry screen */
+"Servers" = "Sunucular";
+"Port" = "Port";
+"Connection type" = "Bağlantı türü";
+"Scan your network or enter the address of your Jellyfin server." = "Ağınızı tarayın ya da Jellyfin sunucunuzun adresini yazın.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "Sunucu bulunamadı. Cihazınız sunucuyla aynı ağda mı? İsterseniz adresi elle yazın.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo'nun ağınızdaki cihazları arama izni yok. Bunu Ayarlar'dan değiştirebilirsiniz.";
+"This address only works with https." = "Bu adres yalnızca https ile açılır.";
+"No secure connection. Check the port and the server's certificate." = "Güvenli bağlantı kurulamadı. Portu ve sunucunun sertifikasını kontrol edin.";
+"The server can't be reached. Check the address and the port." = "Sunucuya ulaşılamadı. Adresi ve portu kontrol edin.";
+"All its saved addresses are removed from this device:" = "Kayıtlı adreslerinin hepsi bu cihazdan kaldırılır:";
+"Remove Only This Address" = "Yalnızca Bu Adresi Kaldır";
+"You will continue as %@." = "Ardından %@ hesabıyla devam edilir.";

@@ -9,18 +9,18 @@ final class ItemDetailViewModel: ObservableObject {
     @Published var episodes: [String: [JellyfinItem]] = [:]
     @Published var isLoading = false
     @Published var isFavorite = false
-    @Published var isWatched = false
     @Published var similarItems: [JellyfinItem] = []
 
     /// `isPrefetch`: fetching ahead for `DetailPrefetchStore` — skips the side effects that
     /// belong to actually opening the page (offline caching, server metadata refresh).
     func load(item: JellyfinItem, appState: AppState, isPrefetch: Bool = false) async {
         isLoading = true
-        isFavorite = item.userData?.isFavorite ?? false
-        isWatched = item.userData?.played ?? false
+        // Until the details are here; on a reload what is shown is newer than the card. An
+        // episode's own mark says nothing about its series.
+        if fullItem == nil, !item.isEpisode { isFavorite = item.userData?.isFavorite ?? false }
 
-        // Offline: load cached details immediately
-        if !NetworkMonitor.shared.isConnected {
+        // Offline, also by hand: what was saved with the downloads
+        if !NetworkMonitor.shared.isConnected || appState.manualOffline || appState.serverUnreachable {
             loadOfflineData(item: item)
             isLoading = false
             return
@@ -49,7 +49,6 @@ final class ItemDetailViewModel: ObservableObject {
             if let details {
                 fullItem = details
                 isFavorite = details.userData?.isFavorite ?? isFavorite
-                isWatched = details.userData?.played ?? isWatched
             }
             if let seasonsResponse {
                 seasons = seasonsResponse.items
@@ -70,13 +69,16 @@ final class ItemDetailViewModel: ObservableObject {
                     sortOrder: "Ascending",
                     limit: 100
                 )
+                async let seriesTask = JellyfinAPI.shared.getItemDetails(
+                    serverURL: appState.serverURL,
+                    itemId: seriesId,
+                    userId: appState.userId,
+                    token: appState.token
+                )
                 let details = try? await detailsTask
                 let seasonsResponse = try? await episodesTask
-                if let details {
-                    fullItem = details
-                    isFavorite = details.userData?.isFavorite ?? isFavorite
-                    isWatched = details.userData?.played ?? isWatched
-                }
+                if let details { fullItem = details }
+                if let series = try? await seriesTask { isFavorite = series.userData?.isFavorite ?? isFavorite }
                 if let seasonsResponse {
                     seasons = seasonsResponse.items
                     // Find and load the current season
@@ -86,17 +88,14 @@ final class ItemDetailViewModel: ObservableObject {
                         await loadEpisodes(seasonId: first.id, appState: appState)
                     }
                 }
-                _ = seriesId
             } else if let details = try? await detailsTask {
                 fullItem = details
                 isFavorite = details.userData?.isFavorite ?? isFavorite
-                isWatched = details.userData?.played ?? isWatched
             }
         } else {
             if let details = try? await detailsTask {
                 fullItem = details
                 isFavorite = details.userData?.isFavorite ?? isFavorite
-                isWatched = details.userData?.played ?? isWatched
             }
         }
 
@@ -173,8 +172,7 @@ final class ItemDetailViewModel: ObservableObject {
         seasons = snapshot.seasons
         episodes = snapshot.episodes
         similarItems = snapshot.similarItems
-        isFavorite = snapshot.fullItem?.userData?.isFavorite ?? item.userData?.isFavorite ?? false
-        isWatched = snapshot.fullItem?.userData?.played ?? item.userData?.played ?? false
+        if !item.isEpisode { isFavorite = snapshot.fullItem?.userData?.isFavorite ?? item.userData?.isFavorite ?? false }
         isLoading = false
     }
 
@@ -328,8 +326,7 @@ final class ItemDetailViewModel: ObservableObject {
                 ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0)
             }
             episodes[seasonId] = seasonEps.map { dl in
-                // Try loading cached full details, fall back to basic conversion
-                DownloadManager.loadItemDetails(itemId: dl.id) ?? dl.toJellyfinItem()
+                dl.offlineItem()
             }
         }
     }
@@ -339,9 +336,8 @@ final class ItemDetailViewModel: ObservableObject {
         // Load cached full item details
         if let cached = DownloadManager.loadItemDetails(itemId: item.id) {
             fullItem = cached
-            isFavorite = cached.userData?.isFavorite ?? isFavorite
-            isWatched = cached.userData?.played ?? isWatched
         }
+        isFavorite = DownloadManager.loadItemDetails(itemId: favoriteId(of: item))?.userData?.isFavorite ?? isFavorite
         // For episodes, also try loading series details (ratings, cast live on the series)
         if item.isEpisode, let seriesId = item.seriesId,
            fullItem == nil || fullItem?.people == nil {
@@ -389,8 +385,7 @@ final class ItemDetailViewModel: ObservableObject {
                     ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0)
                 }
                 episodes[seasonId] = seasonEps.map { dl in
-                    // Try loading cached full details, fall back to basic conversion
-                    DownloadManager.loadItemDetails(itemId: dl.id) ?? dl.toJellyfinItem()
+                    dl.offlineItem()
                 }
             }
         }
@@ -414,27 +409,36 @@ final class ItemDetailViewModel: ObservableObject {
         )
     }
 
+    /// The heart always means the series, whichever episode is chosen or the page was opened with.
+    private func favoriteId(of item: JellyfinItem) -> String {
+        item.isEpisode ? item.seriesId ?? item.id : item.id
+    }
+
     func toggleFavorite(item: JellyfinItem, appState: AppState) async {
         let newValue = !isFavorite
         isFavorite = newValue
-        try? await JellyfinAPI.shared.setFavorite(
-            serverURL: appState.serverURL,
-            itemId: item.id,
-            userId: appState.userId,
-            token: appState.token,
-            isFavorite: newValue
-        )
+        do {
+            try await JellyfinAPI.shared.setFavorite(
+                serverURL: appState.serverURL,
+                itemId: favoriteId(of: item),
+                userId: appState.userId,
+                token: appState.token,
+                isFavorite: newValue
+            )
+        } catch { isFavorite = !newValue } // the server did not take it
     }
 
-    func toggleWatched(item: JellyfinItem, appState: AppState) async {
-        let newValue = !isWatched
-        isWatched = newValue
-        try? await JellyfinAPI.shared.setPlayed(
-            serverURL: appState.serverURL,
-            itemId: item.id,
-            userId: appState.userId,
-            token: appState.token,
-            played: newValue
-        )
+    /// An episode of the seasons loaded so far.
+    func episode(_ id: String) -> JellyfinItem? {
+        for list in episodes.values { if let episode = list.first(where: { $0.id == id }) { return episode } }
+        return nil
+    }
+
+    /// Puts the watched state and position everywhere the page shows them.
+    func setUserData(_ data: JellyfinUserData?, of itemId: String) {
+        for (season, list) in episodes {
+            if let i = list.firstIndex(where: { $0.id == itemId }) { episodes[season]?[i].userData = data }
+        }
+        if fullItem?.id == itemId { fullItem?.userData = data }
     }
 }

@@ -21,6 +21,20 @@ final class AppleEngine: NSObject, HybridEngine {
     private let picture = PlayerLayerView()
     private var pipSubtitle: Task<Void, Never>?
 
+    /// Apple's screen: the subtitle that was showing when a film closed. It goes on after a change of
+    /// quality or sound track, and in the next episode if it was picked by hand.
+    private struct ShownSubtitle {
+        var itemId: String?
+        var wasPicked: Bool
+        /// Nil = none was showing.
+        var option: Any?
+        var language: String?
+    }
+    private var shownSubtitle: ShownSubtitle?
+    private var subtitleGroup: AVMediaSelectionGroup?
+    private var subtitleWatch: Task<Void, Never>?
+    private var itemId: String?
+
     private var usesAppleScreen = false
     private var isChannel = false
     private var disablesSubtitles = false
@@ -74,10 +88,17 @@ final class AppleEngine: NSObject, HybridEngine {
         item.preferredForwardBufferDuration = isChannel ? Self.channelBuffer : Self.firstBuffer
         let player = AVPlayer(playerItem: item)
         player.actionAtItemEnd = .pause
-        // The app's screen draws the subtitles; iOS must not turn one on as well.
+        itemId = options["itemId"] as? String
+        let shown = usesAppleScreen && !isChannel ? shownSubtitle.flatMap { $0.wasPicked || $0.itemId == itemId ? $0 : nil } : nil
+        // The app's screen draws the subtitles; iOS must not turn one on as well. In Apple's this stays on, for it
+        // also picks the sound in the phone's language: there `startSubtitle` overrules it.
         if !usesAppleScreen { player.appliesMediaSelectionCriteriaAutomatically = false }
         self.item = item
         self.player = player
+        if usesAppleScreen {
+            startSubtitle(of: item, goingOnWith: shown, isOff: options["startsWithSubtitles"] as? Bool == false,
+                          languages: isChannel ? [] : options["subtitleLanguages"] as? [String] ?? [])
+        }
 
         picture.playerLayer.player = player
         surface.show(picture)
@@ -102,8 +123,52 @@ final class AppleEngine: NSObject, HybridEngine {
         startOnceBuffered()
     }
 
+    /// Apple's screen: iOS would go by the phone's languages alone, also when subtitles are off in the app or
+    /// another language is preferred there. Without any of `languages` in the film the choice is left to iOS.
+    private func startSubtitle(of item: AppleEngineItem, goingOnWith shown: ShownSubtitle?, isOff: Bool, languages: [String]) {
+        subtitleWatch = Task { [weak self] in
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: .legible), !Task.isCancelled else { return }
+            if self?.isChannel == false { self?.subtitleGroup = group }
+            guard !item.pickedSubtitle else { return }
+            if let shown {
+                let option = shown.option.flatMap { shownOption in
+                    group.mediaSelectionOption(withPropertyList: shownOption)
+                        ?? shown.language.flatMap { Self.subtitle(in: [$0], of: group) }
+                        ?? Self.subtitle(in: languages, of: group)
+                }
+                item.start(with: option, in: group)
+            } else if isOff {
+                item.start(with: nil, in: group)
+            } else if let option = Self.subtitle(in: languages, of: group) {
+                item.start(with: option, in: group)
+            }
+        }
+    }
+
+    /// The best one for the first language the film has. A file lists each subtitle twice, the second time with
+    /// nothing but its forced lines.
+    private static func subtitle(in languages: [String], of group: AVMediaSelectionGroup) -> AVMediaSelectionOption? {
+        for language in languages {
+            let options = AVMediaSelectionGroup.mediaSelectionOptions(from: group.options, filteredAndSortedAccordingToPreferredLanguages: [language])
+                .filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+            if let option = options.first(where: { !$0.hasMediaCharacteristic(.describesMusicAndSoundForAccessibility) }) ?? options.first {
+                return option
+            }
+        }
+        return nil
+    }
+
     func stop() {
-        [startWatch, tracksWatch, playlistWatch, pipSubtitle].forEach { $0?.cancel() }
+        if isReady, let item, let subtitleGroup {
+            // "Off" leaves one with nothing but forced lines.
+            let option = item.currentMediaSelection.selectedMediaOption(in: subtitleGroup)
+                .flatMap { $0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) ? nil : $0 }
+            let wasPicked = item.pickedSubtitle || shownSubtitle?.wasPicked == true
+            shownSubtitle = ShownSubtitle(itemId: itemId, wasPicked: wasPicked, option: option?.propertyList(), language: option?.extendedLanguageTag)
+        }
+        item?.restoreCaptions()
+        subtitleGroup = nil
+        [startWatch, tracksWatch, playlistWatch, pipSubtitle, subtitleWatch].forEach { $0?.cancel() }
         observers = []
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -247,10 +312,16 @@ final class AppleEngine: NSObject, HybridEngine {
             engine.onExternalPlayback?(isActive)
         }
         watch(posted(AVAudioSession.interruptionNotification)) { engine, note in engine.interrupted(note) }
-        watch(posted(UIApplication.didEnterBackgroundNotification)) { engine, _ in engine.enteredBackground() }
+        watch(posted(UIApplication.didEnterBackgroundNotification)) { engine, _ in
+            engine.enteredBackground()
+            item.restoreCaptions()
+        }
         watch(posted(UIApplication.willEnterForegroundNotification)) { engine, _ in
             engine.picture.playerLayer.player = engine.player
+            item.matchCaptions()
         }
+        // Not by way of the queue, which no longer runs then.
+        posted(UIApplication.willTerminateNotification).sink { [weak item] _ in item?.restoreCaptions() }.store(in: &observers)
 #if DEBUG
         watch(posted(AVPlayerItem.newErrorLogEntryNotification, item)) { _, _ in
             guard let event = item.errorLog()?.events.last else { return }
@@ -300,7 +371,9 @@ final class AppleEngine: NSObject, HybridEngine {
         // The television may have started from the beginning.
         if player.isExternalPlaybackActive, seconds - item.currentTime().seconds > 15 { seek(toSeconds: seconds) }
         item.preferredForwardBufferDuration = isChannel ? Self.channelBuffer : Self.buffer
-        tracks(.audio).dropFirst().forEach { $0.isEnabled = false }
+        // One sound at a time: the one iOS picked, or the first if a file has several switched on.
+        let sounds = tracks(.audio), playing = sounds.first(where: \.isEnabled)
+        for sound in sounds where sound !== playing && sound.isEnabled { sound.isEnabled = false }
         isPlaying = player.timeControlStatus != .paused
         log("ready")
         delegate?.engineStateChanged(isPlaying: isPlaying, isBuffering: false, error: nil)
@@ -409,8 +482,7 @@ final class AppleEngine: NSObject, HybridEngine {
     var currentAudioTrackIndex: Int32 { current(.audio) }
 
     func setSubtitleTrack(_ index: Int32) {
-        // In Apple's screen they are its business: on, off and the language are what was last picked in
-        // its menu (iOS keeps that for all apps); the app's own choice is only the stream's default.
+        // In Apple's screen they are its business, once `startSubtitle` has set the first one.
         guard !usesAppleScreen else { return }
         for (i, track) in tracks(.subtitle).enumerated() { track.isEnabled = Int32(i) == index }
     }

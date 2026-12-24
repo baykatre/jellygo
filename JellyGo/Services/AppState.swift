@@ -43,6 +43,30 @@ enum PlayerEngine: String, CaseIterable, Identifiable {
     var interfaceName: String { self == .apple ? "Apple" : "JellyGo" }
 }
 
+/// A row of Home that can be hidden and moved.
+enum HomeSection: String, CaseIterable, Identifiable {
+    case continueWatching, nextUp, latestMovies, latestShows
+    var id: String { rawValue }
+
+    static let orderKey = "jellygo.homeSectionOrder"
+
+    /// The saved order. A row added by a later version comes at the end.
+    static func stored() -> [HomeSection] {
+        let saved = (UserDefaults.standard.stringArray(forKey: orderKey) ?? []).compactMap(HomeSection.init)
+        return saved + allCases.filter { !saved.contains($0) }
+    }
+
+    var title: String {
+        let bundle = AppState.currentBundle
+        return switch self {
+        case .continueWatching: String(localized: "Continue Watching", bundle: bundle)
+        case .nextUp: String(localized: "Next Up", bundle: bundle)
+        case .latestMovies: String(localized: "Latest Movies", bundle: bundle)
+        case .latestShows: String(localized: "Latest TV Shows", bundle: bundle)
+        }
+    }
+}
+
 enum VideoQuality: String, CaseIterable, Identifiable {
     /// The server decides: direct play, container change (remux) or transcode, based on
     /// what this device and engine decode (see `JellyfinAPI.getPlaybackInfo`).
@@ -152,6 +176,7 @@ final class AppState: ObservableObject {
     /// Set to non-nil to present the paywall sheet from anywhere in the app.
     @Published var showPaywall: Bool = false
     @Published var isPlayerActive = false      // true while player is presented
+    @Published var isHomeReady = false         // true once Home can be shown: the splash screen waits for it
     @Published var sessionId: UUID = UUID()   // changes on every account switch → triggers reloads
     @Published var serverURL: String = ""
     @Published var serverName: String = ""
@@ -277,6 +302,10 @@ final class AppState: ObservableObject {
     }
 
     // MARK: Home Sections
+    /// The rows of Home from top to bottom, hidden ones included.
+    @Published var homeSectionOrder: [HomeSection] = HomeSection.stored() {
+        didSet { UserDefaults.standard.set(homeSectionOrder.map(\.rawValue), forKey: HomeSection.orderKey) }
+    }
     @Published var showContinueWatching: Bool = {
         let key = "jellygo.showContinueWatching"
         return UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
@@ -454,10 +483,12 @@ final class AppState: ObservableObject {
         if !isAuthenticated { withAnimation { isAuthenticated = true } }
     }
 
-    func logout() {
+    /// Signs the person out, with all the addresses they have here: moving on to the next address of
+    /// the same account looked as if nothing had happened. `onlyThisAddress` keeps the others.
+    func logout(onlyThisAddress: Bool = false) {
         APICache.shared.clear()
-        removeAccount(SavedAccount(userId: userId, username: username,
-                                   serverURL: serverURL, serverName: serverName))
+        remove(onlyThisAddress ? currentAccounts.filter { $0.id == currentAccountId } : currentAccounts)
+        moveOn()
     }
 
     // MARK: - Multi-Account
@@ -488,25 +519,43 @@ final class AppState: ObservableObject {
         return true
     }
 
+    var currentAccountId: String { "\(userId)@\(serverURL)" }
+
+    /// The signed-in person's accounts: one for each address of the server.
+    var currentAccounts: [SavedAccount] { savedAccounts.filter { $0.userId == userId } }
+
+    /// Who is signed in once the current person has signed out. An account without a token can't be opened.
+    var nextPerson: SavedAccount? { savedAccounts.first { $0.userId != userId && hasToken($0) } }
+
+    private func hasToken(_ account: SavedAccount) -> Bool {
+        KeychainService.shared.getToken(forAccountId: account.tokenKey) != nil
+    }
+
     func removeAccount(_ account: SavedAccount) {
-        // Only delete the shared token if no other account uses the same tokenKey
-        let sharesToken = savedAccounts.contains { $0.id != account.id && $0.tokenKey == account.tokenKey }
-        if !sharesToken {
+        remove([account])
+        if account.id == currentAccountId { moveOn() }
+    }
+
+    private func remove(_ accounts: [SavedAccount]) {
+        let ids = Set(accounts.map(\.id))
+        savedAccounts.removeAll { ids.contains($0.id) }
+        // The addresses of one person share a token: it stays while one of them is left.
+        for account in accounts where !savedAccounts.contains(where: { $0.tokenKey == account.tokenKey }) {
             KeychainService.shared.deleteToken(forAccountId: account.tokenKey)
         }
-        savedAccounts.removeAll { $0.id == account.id }
         persistAccountList()
+    }
 
-        if account.id == "\(userId)@\(serverURL)" {
-            // Move to the first saved account that still has a token; an account without one
-            // can't be opened, and stopping there left the user stuck in the old session.
-            var switched = false
-            for next in savedAccounts where switchAccount(next) {
-                switched = true
-                break
-            }
-            if !switched { clearSession() }
+    /// Leaves the session whose account was removed: for another address of the same person, else for
+    /// the next person, else for the sign-in screen.
+    private func moveOn() {
+        guard let next = currentAccounts.first(where: hasToken) ?? nextPerson, switchAccount(next) else {
+            clearSession()
+            return
         }
+        // The address may not answer from here: then another one that does, or the offline page.
+        guard !manualOffline, NetworkMonitor.shared.isConnected else { return }
+        Task { await validateAndFallback() }
     }
 
     // MARK: - Startup Connectivity
@@ -634,8 +683,16 @@ final class AppState: ObservableObject {
 }
 
 extension AppState {
-    /// The subtitles to try, best first: preferred language, secondary, the file's default (no random fallback).
+    /// The languages of subtitles to start with, best first. None for "System Default".
+    var subtitleLanguages: [String] {
+        guard !preferredSubtitleLanguage.isEmpty else { return [] }
+        return [preferredSubtitleLanguage, secondarySubtitleLanguage].filter { !$0.isEmpty && $0 != "off" }
+    }
+
+    /// The subtitles to start with, best first: preferred language, secondary, the file's default (no random fallback).
+    /// None while the setting is off.
     func preferredSubtitles(in streams: [JellyfinMediaStream]) -> [JellyfinMediaStream] {
+        guard subtitlesEnabledByDefault else { return [] }
         let preferred = preferredSubtitleLanguage.lowercased()
         let secondary = secondarySubtitleLanguage.lowercased()
         var candidates: [JellyfinMediaStream] = []

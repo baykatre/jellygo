@@ -89,7 +89,7 @@
 "Subtitles" = "Undertexter";
 "Enable by Default" = "Aktivera som standard";
 "Home Screen" = "Startskärm";
-"Choose which sections appear on the home screen." = "Välj vilka sektioner som visas på startskärmen.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "Välj vilka sektioner som visas på startskärmen. Dra dem för att ändra ordningen.";
 "Downloaded Content" = "Nedladdat innehåll";
 "Image Cache" = "Bildcache";
 "Clear Cache" = "Rensa cache";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "Ta bort alla nedladdade avsnitt av \"%@\"?";
 "Sign out of %@?" = "Logga ut från %@?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Denna applikation använder TMDB och TMDB API:er men är inte godkänd, certifierad eller på annat sätt godkänd av TMDB.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "t.ex. Hem, Fjärr, VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "Ny adress (lämna tomt för att behålla)";
 "No channels to show. Check the sources in Live TV Settings." = "Inga kanaler att visa. Kontrollera källorna i inställningarna för live-tv.";
 "No live channels found in this list." = "Inga livekanaler hittades i listan.";
-"No program info" = "Ingen programinfo";
 "No tuners or guide providers on the server." = "Inga mottagare eller guidekällor på servern.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "Endast en Jellyfin-administratör kan lägga till mottagare och guidekällor på servern. Du är inloggad som vanlig användare.";
 "Only a server administrator can change Live TV sources on the server." = "Endast en serveradministratör kan ändra live-tv-källor på servern.";
@@ -523,3 +519,31 @@
 "Features" = "Funktioner";
 "None" = "Inga";
 "Shows Live TV as a tab at the bottom of the screen." = "Visar live-tv som en flik längst ned på skärmen.";
+
+/* Library tab */
+"Sort" = "Sortera";
+"Date Added" = "Tillagd";
+"In Progress" = "Pågående";
+"Go Online" = "Gå online";
+
+/* Playback and downloads */
+"Play from Beginning" = "Spela från början";
+"Sleep Timer" = "Insomningstimer";
+"End of Episode" = "Avsnittets slut";
+"End of Movie" = "Filmens slut";
+"Ends at %@" = "Slutar %@";
+"Download movies and episodes to watch them without a connection." = "Ladda ner filmer och avsnitt för att titta utan anslutning.";
+
+/* Entry screen */
+"Servers" = "Servrar";
+"Port" = "Port";
+"Connection type" = "Anslutningstyp";
+"Scan your network or enter the address of your Jellyfin server." = "Sök i ditt nätverk eller ange adressen till din Jellyfin-server.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "Ingen server hittades. Är den här enheten på samma nätverk som servern? Du kan också ange adressen.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo får inte söka efter enheter i ditt nätverk. Du kan ändra det i Inställningar.";
+"This address only works with https." = "Den här adressen fungerar bara med https.";
+"No secure connection. Check the port and the server's certificate." = "Ingen säker anslutning. Kontrollera porten och serverns certifikat.";
+"The server can't be reached. Check the address and the port." = "Servern går inte att nå. Kontrollera adressen och porten.";
+"All its saved addresses are removed from this device:" = "Alla sparade adresser tas bort från den här enheten:";
+"Remove Only This Address" = "Ta bara bort den här adressen";
+"You will continue as %@." = "Sedan fortsätter du som %@.";

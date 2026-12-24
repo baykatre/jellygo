@@ -89,7 +89,7 @@
 "Subtitles" = "Ondertitels";
 "Enable by Default" = "Standaard inschakelen";
 "Home Screen" = "Startscherm";
-"Choose which sections appear on the home screen." = "Kies welke secties op het startscherm worden weergegeven.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "Kies welke secties op het startscherm worden weergegeven. Sleep ze om de volgorde te wijzigen.";
 "Downloaded Content" = "Gedownloade inhoud";
 "Image Cache" = "Afbeeldingscache";
 "Clear Cache" = "Cache wissen";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "Alle gedownloade afleveringen van \"%@\" verwijderen?";
 "Sign out of %@?" = "Uitloggen bij %@?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Deze applicatie maakt gebruik van TMDB en de TMDB API's maar is niet goedgekeurd, gecertificeerd of anderszins geautoriseerd door TMDB.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "bijv. Thuis, Extern, VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "Nieuw adres (leeg laten om te behouden)";
 "No channels to show. Check the sources in Live TV Settings." = "Geen zenders om te tonen. Controleer de bronnen in Live-tv-instellingen.";
 "No live channels found in this list." = "Geen livezenders gevonden in deze lijst.";
-"No program info" = "Geen programma-info";
 "No tuners or guide providers on the server." = "Geen tuners of gidsbronnen op de server.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "Alleen een Jellyfin-beheerder kan tuners en gidsbronnen aan de server toevoegen. Je bent aangemeld als gewone gebruiker.";
 "Only a server administrator can change Live TV sources on the server." = "Alleen een serverbeheerder kan live-tv-bronnen op de server wijzigen.";
@@ -523,3 +519,31 @@
 "Features" = "Functies";
 "None" = "Geen";
 "Shows Live TV as a tab at the bottom of the screen." = "Toont live tv als tabblad onderaan het scherm.";
+
+/* Library tab */
+"Sort" = "Sorteren";
+"Date Added" = "Datum toegevoegd";
+"In Progress" = "Bezig";
+"Go Online" = "Online gaan";
+
+/* Playback and downloads */
+"Play from Beginning" = "Vanaf begin afspelen";
+"Sleep Timer" = "Slaaptimer";
+"End of Episode" = "Einde van aflevering";
+"End of Movie" = "Einde van film";
+"Ends at %@" = "Eindigt om %@";
+"Download movies and episodes to watch them without a connection." = "Download films en afleveringen om ze zonder verbinding te bekijken.";
+
+/* Entry screen */
+"Servers" = "Servers";
+"Port" = "Poort";
+"Connection type" = "Type verbinding";
+"Scan your network or enter the address of your Jellyfin server." = "Zoek in je netwerk of voer het adres van je Jellyfin-server in.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "Geen server gevonden. Zit dit apparaat op hetzelfde netwerk als de server? Je kunt het adres ook invoeren.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo mag niet naar apparaten in je netwerk zoeken. Je kunt dit wijzigen in Instellingen.";
+"This address only works with https." = "Dit adres werkt alleen met https.";
+"No secure connection. Check the port and the server's certificate." = "Geen beveiligde verbinding. Controleer de poort en het certificaat van de server.";
+"The server can't be reached. Check the address and the port." = "De server is niet bereikbaar. Controleer het adres en de poort.";
+"All its saved addresses are removed from this device:" = "Alle opgeslagen adressen worden van dit apparaat verwijderd:";
+"Remove Only This Address" = "Alleen dit adres verwijderen";
+"You will continue as %@." = "Daarna ga je verder als %@.";

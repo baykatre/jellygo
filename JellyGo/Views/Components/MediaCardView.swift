@@ -105,6 +105,116 @@ extension View {
     }
 }
 
+// MARK: - Top fade
+
+/// Blur and a little shade, gone toward its lower end: keeps a clock, buttons or a title readable
+/// over what scrolls under them.
+private struct FadeBand: View {
+    /// The length over which it runs out.
+    let fade: CGFloat
+
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(Color.black.opacity(0.25))
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: fade)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The fade at the top of a page that starts with a picture, once it has scrolled past it.
+struct PageTopFade: View {
+    /// What it has to keep readable: the clock alone, or also the bar's glass buttons below it.
+    /// A title without glass of its own brings its own fade (`HeroPageTitle`).
+    enum Cover { case clock, bar }
+    var cover = Cover.bar
+
+    var body: some View {
+        GeometryReader { geo in
+            FadeBand(fade: cover == .bar ? 56 : 32)
+                .frame(height: geo.safeAreaInsets.top + (cover == .bar ? 64 : 16))
+                .offset(y: -geo.safeAreaInsets.top)
+        }
+        .frame(height: 0)
+    }
+}
+
+/// On the scroll view of a page with a hero (Home, Explore, offline Home, a detail page).
+/// Over the hero the picture stays clean; from there on `PageTopFade` keeps what scrolls up from
+/// running into the clock and the title. Our own, not the bar's edge effect: with the bar's
+/// background hidden iOS 26 draws none.
+private struct HeroTopFade: ViewModifier {
+    @Binding var isPast: Bool
+    let viewportHeight: CGFloat
+    let cover: PageTopFade.Cover
+
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectHidden(true, for: .top)
+            .overlay(alignment: .top) {
+                if isPast { PageTopFade(cover: cover).transition(.opacity) }
+            }
+            .animation(.easeInOut(duration: 0.2), value: isPast)
+            .onScrollGeometryChange(for: Bool.self) { [viewportHeight] geo in
+                geo.contentOffset.y > max(220, viewportHeight * 0.38)
+            } action: { _, past in
+                isPast = past
+            }
+    }
+}
+
+extension View {
+    func heroTopFade(isPast: Binding<Bool>, viewportHeight: CGFloat, cover: PageTopFade.Cover = .bar) -> some View {
+        modifier(HeroTopFade(isPast: isPast, viewportHeight: viewportHeight, cover: cover))
+    }
+}
+
+/// The title and trailing controls Home draws over its hero: large on the picture, small once
+/// the page has scrolled past it, away while scrolling down.
+struct HeroPageTitle<Trailing: View>: View {
+    let title: String
+    let isPastHero: Bool
+    let isShown: Bool
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(isPastHero ? .title3.bold() : .largeTitle.bold())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            trailing
+        }
+        .padding(.horizontal, PosterGrid.inset(isRegular: horizontalSizeClass == .regular))
+        .frame(minHeight: 44)
+        .pageTitleTopPadding()
+        // As tall as the row is, which grows with the text size. iPad's bar has its own.
+        .background {
+            if isPastHero, horizontalSizeClass != .regular {
+                FadeBand(fade: 36)
+                    .padding(.bottom, -36)
+                    .ignoresSafeArea(edges: .top)
+                    .transition(.opacity)
+            }
+        }
+        .opacity(isShown ? 1 : 0)
+        .offset(y: isShown ? 0 : -20)
+        .animation(.easeInOut(duration: 0.2), value: isPastHero)
+    }
+}
+
 // MARK: - Large-screen page title
 
 /// On an unfolded iPhone Duo the app is in regular width, so the compact floating page title is
@@ -152,46 +262,69 @@ struct FallbackAsyncImage<Placeholder: View>: View {
     var contentMode: ContentMode = .fill
 
     @State private var useFallback = false
-    @State private var uiImage: UIImage?
+    @State private var loaded: (url: URL, image: UIImage)?
     @State private var failed = false
 
     var body: some View {
         let url = (useFallback ? fallbackURL : primaryURL) ?? fallbackURL
+        let image = image(for: url)
 
-        Group {
-            if let uiImage {
-                Image(uiImage: uiImage).resizable().aspectRatio(contentMode: contentMode)
-            } else if failed {
-                if !useFallback && fallbackURL != nil {
-                    Color.clear.onAppear { useFallback = true }
-                } else {
-                    placeholder
+        ZStack {
+            if image == nil {
+                Group {
+                    if failed || url == nil {
+                        if failed && !useFallback && fallbackURL != nil {
+                            Color.clear.onAppear { useFallback = true }
+                        } else {
+                            placeholder
+                        }
+                    } else {
+                        placeholder.overlay(LateSpinner())
+                    }
                 }
-            } else if url == nil {
-                placeholder
-            } else {
-                placeholder.overlay(ProgressView().tint(.secondary))
+                // Stays under the picture until that one has come up.
+                .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.1).delay(0.2))))
+            }
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+                    .transition(.opacity)
             }
         }
         .task(id: url) {
-            guard let url else { uiImage = nil; failed = false; return }
-            if let cached = ImageCache.shared.memoryCachedImage(for: url) {
-                uiImage = cached
-                failed = false
-                return
-            }
-            uiImage = nil
             failed = false
+            guard let url else { return }
+            if let image { loaded = (url, image); return }
             guard let image = await ImageCache.shared.fetch(url: url) else {
                 failed = true
                 return
             }
-            uiImage = image
+            withAnimation(.easeOut(duration: 0.2)) { loaded = (url, image) }
         }
+    }
+
+    /// A picture that is in memory is there from the first frame on. Without a server there are no addresses,
+    /// but what has been loaded stays while the page makes way for the offline one.
+    private func image(for url: URL?) -> UIImage? {
+        guard let url else { return loaded?.image }
+        if let loaded, loaded.url == url { return loaded.image }
+        return ImageCache.shared.memoryCachedImage(for: url)
     }
 }
 
+/// A spinner for what takes long; most pictures are there before it would be.
+struct LateSpinner: View {
+    @State private var isLate = false
 
+    var body: some View {
+        ProgressView().tint(.secondary)
+            .opacity(isLate ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { isLate = true }
+            }
+    }
+}
 
 // MARK: - Hero Banner
 
@@ -233,6 +366,7 @@ struct HeroBannerView: View {
     var fadesIntoBackground = true
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var measuredWidth: CGFloat = 0
 
     // Two stable layers: A and B. One is "current", the other is "next".
@@ -273,7 +407,21 @@ struct HeroBannerView: View {
 
     private var currentItemIndex: Int { aIsCurrent ? indexA : indexB }
 
+    /// The page of a title grows out of the info button and shrinks back into it. Out of the banner, as wide
+    /// as the screen, there was no card to see: the page only seemed to slide.
+    private func zoomId(_ item: JellyfinItem) -> String { "hero-info-" + item.id }
+
+    private func open(_ item: JellyfinItem, with action: (JellyfinItem) -> Void) {
+        ZoomContext.announce(itemId: item.id, sourceId: zoomId(item))
+        action(item)
+    }
+
     var body: some View {
+        // Worked out anew at every step: the pictures and the words do not change over at one speed.
+        SteppedView(value: progress) { banner(progress: $0) }
+    }
+
+    private func banner(progress: CGFloat) -> some View {
         let metrics = layoutMetrics
         let size = metrics.size
         let imageHeight = metrics.imageHeight
@@ -283,34 +431,48 @@ struct HeroBannerView: View {
         // Crossfade: starts at 15% drag, fully swapped by 55%
         let fadeRaw = (abs(norm) - 0.15) / 0.4
         let fadeProg = min(max(fadeRaw, 0), 1)
+        // The words change over one after the other: two titles on top of each other can't be read.
+        let outWords = 1 - min(abs(norm) / 0.45, 1)
+        let inWords = max((abs(norm) - 0.45) / 0.55, 0)
         // Direction sign: -1 when swiping left (next), +1 when swiping right (prev)
         let dir: CGFloat = norm < 0 ? -1 : 1
+        // With Reduce Motion one only fades into the other.
+        let travel = reduceMotion ? 0 : size.width
+        // A wide picture has nothing left at its sides to move in.
+        let pictureTravel = isWide ? 0 : travel * 0.3
 
         // Multi-layer parallax (Disney+ style)
         // Both layers move in the SAME direction, at different speeds
         // Outgoing: moves with the drag
-        let outBg   = norm * size.width * 0.3
-        let outLogo = norm * size.width * 0.55
-        let outBtn  = norm * size.width * 0.7
+        let outBg   = norm * pictureTravel
+        let outLogo = norm * travel * 0.55
+        let outBtn  = norm * travel * 0.7
         // Incoming: starts offset on opposite side, slides toward center
-        let inBg   = -dir * size.width * 0.3 * (1.0 - fadeProg)
-        let inLogo = -dir * size.width * 0.55 * (1.0 - fadeProg)
-        let inBtn  = -dir * size.width * 0.7 * (1.0 - fadeProg)
+        let inBg   = -dir * pictureTravel * (1.0 - fadeProg)
+        let inLogo = -dir * travel * 0.3 * (1.0 - inWords)
+        let inBtn  = -dir * travel * 0.4 * (1.0 - inWords)
+        let shownIndex = abs(norm) > 0.5 ? (aIsCurrent ? indexB : indexA) : currentItemIndex
+        let past = PastScreen.length
 
-        ZStack(alignment: .bottom) {
+        return ZStack(alignment: .bottom) {
             ZStack(alignment: .bottom) {
+                // The next picture comes up over the current one, which stays: fading both would
+                // let the black behind them through half way.
                 // Layer A — backdrop
                 backdropLayer(item: items[indexA], size: size, imageHeight: imageHeight, isWide: isWide,
                               parallaxOffset: aIsCurrent ? outBg : inBg)
-                    .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
+                    .opacity(aIsCurrent ? 1 : fadeProg)
+                    .zIndex(aIsCurrent ? 0 : 1)
 
                 // Layer B — backdrop
                 backdropLayer(item: items[indexB], size: size, imageHeight: imageHeight, isWide: isWide,
                               parallaxOffset: aIsCurrent ? inBg : outBg)
-                    .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
+                    .opacity(aIsCurrent ? fadeProg : 1)
+                    .zIndex(aIsCurrent ? 1 : 0)
 
                 // Progressive blur + subtle gradient
                 gradientOverlay(size: size, isWide: isWide)
+                    .zIndex(2)
             }
             .mask {
                 // Artwork (not the logo/buttons on top) dissolves into the page background.
@@ -319,33 +481,35 @@ struct HeroBannerView: View {
                         ? [.init(color: .white, location: 0), .init(color: .white, location: isWide ? 0.72 : 0.66),
                            .init(color: .clear, location: 1)]
                         : [.init(color: .white, location: 0), .init(color: .white, location: 1)],
-                    startPoint: .top, endPoint: .bottom
+                    startPoint: PastScreen.point(y: 0, of: CGSize(width: size.width, height: size.height + pullDown), past: past),
+                    endPoint: .bottom
                 )
             }
             .backgroundExtensionEffect()
+            .padding([.top, .horizontal], -past)
 
             // Content A
             contentOverlay(item: items[indexA], size: size, isWide: isWide,
                            logoOffset: aIsCurrent ? outLogo : inLogo,
                            btnOffset: aIsCurrent ? outBtn : inBtn)
-                .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
+                .opacity(aIsCurrent ? outWords : inWords)
 
             // Content B
             contentOverlay(item: items[indexB], size: size, isWide: isWide,
                            logoOffset: aIsCurrent ? inLogo : outLogo,
                            btnOffset: aIsCurrent ? inBtn : outBtn)
-                .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
+                .opacity(aIsCurrent ? inWords : outWords)
 
             // Dot indicator
             if items.count > 1 {
                 HStack(spacing: 6) {
                     ForEach(items.indices, id: \.self) { i in
                         Capsule()
-                            .fill(i == currentItemIndex ? Color.white : Color.white.opacity(0.35))
-                            .frame(width: i == currentItemIndex ? (isWide ? 24 : 20) : (isWide ? 6 : 5), height: isWide ? 6 : 5)
+                            .fill(i == shownIndex ? Color.white : Color.white.opacity(0.35))
+                            .frame(width: i == shownIndex ? (isWide ? 24 : 20) : (isWide ? 6 : 5), height: isWide ? 6 : 5)
                     }
                 }
-                .animation(.spring(duration: 0.3), value: currentItemIndex)
+                .animation(.spring(duration: 0.3), value: shownIndex)
                 .frame(maxWidth: .infinity, alignment: isWide ? .trailing : .center)
                 .padding(.horizontal, isWide ? 36 : 0)
                 .padding(.bottom, isWide ? 44 : 18)
@@ -361,11 +525,7 @@ struct HeroBannerView: View {
         .offset(y: -pullDown)
         .padding(.bottom, -pullDown)
         .contentShape(Rectangle())
-        .onTapGesture {
-            let item = items[currentItemIndex]
-            ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
-            if let onTap { onTap(item) } else { onPlay(item) }
-        }
+        .onTapGesture { open(items[currentItemIndex], with: onTap ?? onPlay) }
         .gesture(items.count > 1 ? dragGesture(size: size) : nil)
         .onReceive(autoTimer) { now in
             // Hold the slide while a detail page is open, and after coming back give the
@@ -379,7 +539,9 @@ struct HeroBannerView: View {
                 pauseUntil = now.addingTimeInterval(5.5)
                 return
             }
-            guard isVisible, items.count > 1, now >= pauseUntil, !isTransitioning, !isDragging else { return }
+            // Nor does it move by itself with Reduce Motion, or while it is scrolled away.
+            guard isVisible, items.count > 1, now >= pauseUntil, !isTransitioning, !isDragging,
+                  !reduceMotion, scrollOffset < size.height * 0.6 else { return }
             commitTransition(direction: -1, size: size)
         }
         .onAppear {
@@ -482,40 +644,43 @@ struct HeroBannerView: View {
     private func backdropLayer(item: JellyfinItem, size: CGSize, imageHeight: CGFloat, isWide: Bool, parallaxOffset: CGFloat = 0) -> some View {
         // Scroll parallax: image moves at 40% of scroll speed → feels sticky
         let scrollParallax = scrollOffset * 0.4
+        let past = PastScreen.length
         let imgView = FallbackAsyncImage(
             primaryURL: bannerBackdropURL(item: item),
             fallbackURL: nil,
             placeholder: JGColor.placeholder
         )
-        .offset(x: parallaxOffset, y: scrollParallax)
+        .offset(x: parallaxOffset)
 
         GeometryReader { geo in
             if isWide {
                 // Full-bleed widescreen artwork on iPad (no mirrored reflection strip)
-                imgView
-                    .frame(width: geo.size.width, height: size.height + pullDown)
-                    .clipped()
+                PastScreenPicture(width: geo.size.width, height: size.height + pullDown, past: past,
+                                  drop: scrollParallax) { imgView }
             } else {
                 // Reflection
                 imgView
+                    .offset(y: scrollParallax)
                     .frame(width: geo.size.width, height: imageHeight)
                     .clipped()
                     .scaleEffect(y: -1)
-                    .offset(y: imageHeight + pullDown)
+                    .offset(y: past + imageHeight + pullDown)
 
                 // Original
-                imgView
-                    .frame(width: geo.size.width, height: imageHeight + pullDown)
-                    .clipped()
+                PastScreenPicture(width: geo.size.width, height: imageHeight + pullDown, past: past,
+                                  drop: scrollParallax) { imgView }
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: size.height + pullDown)
+        .frame(height: size.height + pullDown + past)
         .clipped()
     }
 
     @ViewBuilder
     private func gradientOverlay(size: CGSize, isWide: Bool) -> some View {
+        let past = PastScreen.length
+        let area = CGSize(width: size.width, height: size.height + pullDown)
+        let top = PastScreen.point(y: 0, of: area, past: past)
         ZStack(alignment: .bottom) {
             if isWide {
                 // Editorial left + bottom vignette so left-aligned hero copy stays crisp on any backdrop
@@ -525,8 +690,8 @@ struct HeroBannerView: View {
                         .init(color: .black.opacity(0.35), location: 0.38),
                         .init(color: .clear, location: 0.68),
                     ],
-                    startPoint: .leading,
-                    endPoint: .trailing
+                    startPoint: PastScreen.point(x: 0, of: area, past: past),
+                    endPoint: PastScreen.point(x: 1, of: area, past: past)
                 )
 
                 LinearGradient(
@@ -536,7 +701,7 @@ struct HeroBannerView: View {
                         .init(color: .black.opacity(0.55), location: 0.84),
                         .init(color: .black.opacity(0.85), location: 1.0),
                     ],
-                    startPoint: .top,
+                    startPoint: top,
                     endPoint: .bottom
                 )
             } else {
@@ -550,7 +715,7 @@ struct HeroBannerView: View {
                                 .init(color: .clear, location: 0.48),
                                 .init(color: .white, location: 0.75),
                             ],
-                            startPoint: .top,
+                            startPoint: top,
                             endPoint: .bottom
                         )
                     )
@@ -562,13 +727,13 @@ struct HeroBannerView: View {
                         .init(color: .black.opacity(0.4), location: 0.82),
                         .init(color: .black.opacity(0.6), location: 1.0),
                     ],
-                    startPoint: .top,
+                    startPoint: top,
                     endPoint: .bottom
                 )
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: size.height + pullDown)
+        .frame(height: area.height + past)
         .allowsHitTesting(false)
     }
 
@@ -603,8 +768,7 @@ struct HeroBannerView: View {
 
                 HStack(spacing: 12) {
                     Button {
-                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
-                        onPlay(item)
+                        open(item, with: onPlay)
                     } label: {
                         Label(String(localized: "Play", bundle: AppState.currentBundle), systemImage: "play.fill")
                             .font(.body.weight(.semibold))
@@ -617,8 +781,7 @@ struct HeroBannerView: View {
                     .hoverEffect(.lift)
 
                     Button {
-                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
-                        if let onTap { onTap(item) } else { onPlay(item) }
+                        open(item, with: onTap ?? onPlay)
                     } label: {
                         Label(String(localized: "Details", bundle: AppState.currentBundle), systemImage: "info.circle")
                             .font(.body.weight(.semibold))
@@ -627,7 +790,7 @@ struct HeroBannerView: View {
                             .padding(.vertical, 14)
                             .background(.ultraThinMaterial, in: Capsule())
                             .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
-                            .zoomSource("hero-info-" + item.id)
+                            .zoomSource(zoomId(item))
                     }
                     .buttonStyle(.plain)
                     .hoverEffect(.lift)
@@ -651,27 +814,25 @@ struct HeroBannerView: View {
 
                 // Genre line: Type · Genre1 · Genre2
                 genreLine(item: item)
+                    .multilineTextAlignment(.center)
                     .offset(x: logoOffset)
 
                 HStack(spacing: 10) {
                     Button {
-                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
-                        onPlay(item)
+                        open(item, with: onPlay)
                     } label: { bannerPlayLabel }
 
                     Button {
-                        ZoomContext.announce(itemId: item.id, sourceId: "hero-info-" + item.id)
                         // Info opens the detail page (same as tapping the banner); only where a
                         // screen gives no detail action does it fall back to the play action.
-                        if let onTap { onTap(item) } else { onPlay(item) }
+                        open(item, with: onTap ?? onPlay)
                     } label: {
                         Image(systemName: "info.circle")
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.white)
                             .frame(width: 48, height: 48)
                             .background(.ultraThinMaterial, in: Circle())
-                            // The detail page grows out of this button and shrinks back into it.
-                            .zoomSource("hero-info-" + item.id)
+                            .zoomSource(zoomId(item))
                     }
                     .buttonStyle(.plain)
                 }
@@ -787,6 +948,24 @@ struct HeroBannerView: View {
     }
 }
 
+/// Builds its content for every step of an animated number, for what does not follow it in a straight line.
+private struct SteppedView<Content: View>: View, Animatable {
+    var value: CGFloat
+    let content: (CGFloat) -> Content
+
+    init(value: CGFloat, @ViewBuilder content: @escaping (CGFloat) -> Content) {
+        self.value = value
+        self.content = content
+    }
+
+    var animatableData: CGFloat {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View { content(value) }
+}
+
 // MARK: - Cached Backdrop Image
 
 /// Caches UIImage in @State so it persists across SwiftUI view rebuilds (e.g. returning from player).
@@ -820,65 +999,152 @@ private struct CachedBackdropImage: View {
     }
 }
 
-// Skeleton placeholder while loading
+/// The hero while it is loading: the same parts in the same places, so that nothing moves when it comes.
 struct HeroBannerPlaceholder: View {
     var viewportSize: CGSize = .zero
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var shimmer = false
     @State private var measuredWidth: CGFloat = 0
 
     var body: some View {
         let width = viewportSize.width > 0 ? viewportSize.width : (measuredWidth > 0 ? measuredWidth : (horizontalSizeClass == .regular ? 820 : 390))
-        let size = HeroBannerLayout.metrics(
+        let metrics = HeroBannerLayout.metrics(
             isRegular: horizontalSizeClass == .regular,
             containerWidth: width,
             viewportHeight: viewportSize.height
-        ).size
+        )
         ZStack(alignment: .bottom) {
             LinearGradient(
-                colors: [JGColor.placeholder, JGColor.canvas],
+                colors: [JGColor.placeholder, JGColor.placeholder.opacity(0)],
                 startPoint: .top, endPoint: .bottom
             )
 
-            VStack(alignment: .center, spacing: 12) {
-                // Logo placeholder
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(.white.opacity(shimmer ? 0.12 : 0.07))
-                    .frame(width: 180, height: 38)
-                // Meta row
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(.white.opacity(shimmer ? 0.1 : 0.05))
-                    .frame(width: 110, height: 14)
-                // Buttons
-                HStack(spacing: 10) {
-                    Capsule()
-                        .fill(.white.opacity(shimmer ? 0.18 : 0.1))
-                        .frame(width: 120, height: 44)
-                    Capsule()
-                        .fill(.white.opacity(shimmer ? 0.1 : 0.06))
-                        .frame(width: 120, height: 44)
+            Group {
+                if metrics.isWide {
+                    VStack(alignment: .leading, spacing: 12) {
+                        PlaceholderBar(width: 280, height: 72)
+                        PlaceholderBar(width: 220, height: 14)
+                        PlaceholderBar(width: 480, height: 14)
+                        PlaceholderBar(width: 400, height: 14)
+                        HStack(spacing: 12) {
+                            Capsule().frame(width: 158, height: 48)
+                            Capsule().frame(width: 152, height: 48)
+                        }
+                        .padding(.top, 4)
+                    }
+                    .padding(.horizontal, 36)
+                    .padding(.bottom, 36)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(spacing: 10) {
+                        PlaceholderBar(width: 220, height: 64)
+                        PlaceholderBar(width: 110, height: 12)
+                        HStack(spacing: 10) {
+                            Capsule().frame(width: 176, height: 48)
+                            Circle().frame(width: 48, height: 48)
+                        }
+                    }
+                    .padding(.bottom, 38)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 38)
+            .foregroundStyle(.white.opacity(0.09))
+            .modifier(Pulse())
         }
         .frame(maxWidth: .infinity)
-        .frame(height: size.height)
+        .frame(height: metrics.size.height)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
             if newWidth > 0, abs(newWidth - measuredWidth) > 1 {
                 measuredWidth = newWidth
             }
         }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                shimmer = true
+        .accessibilityHidden(true)
+    }
+}
+
+/// A row of wide cards while it is loading.
+struct CardRowPlaceholder: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        let isRegular = horizontalSizeClass == .regular
+        let width: CGFloat = isRegular ? 340 : 280 // `BackdropCardView`
+        VStack(alignment: .leading, spacing: 12) {
+            PlaceholderBar(width: 130, height: 22)
+            HStack(spacing: isRegular ? 18 : 14) {
+                ForEach(0..<4, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 12).frame(width: width, height: width * 9 / 16)
+                }
             }
         }
+        .placeholderRow(inset: isRegular ? 36 : 20)
+    }
+}
+
+struct PlaceholderBar: View {
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View { RoundedRectangle(cornerRadius: 6).frame(width: width, height: height) }
+}
+
+extension View {
+    /// A row of what is still loading. It takes the page's width, however wide its cards are together.
+    func placeholderRow(inset: CGFloat) -> some View {
+        foregroundStyle(.white.opacity(0.09))
+            .modifier(Pulse())
+            .padding(.leading, inset)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .clipped()
+            .accessibilityHidden(true)
+    }
+}
+
+/// Slow breathing of what is still loading; still with Reduce Motion.
+struct Pulse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.phaseAnimator(reduceMotion ? [1] : [1, 0.55]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.9) }
     }
 }
 
 
-// MARK: - Poster Card (2:3) — gradient title overlay
+// MARK: - Watched badge
+
+/// The green check on a watched title's picture. VoiceOver would call the bare symbol
+/// "Selected", so it is hidden and the card's title says it instead (`spoken`).
+struct WatchedBadge: View {
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.caption)
+            .foregroundStyle(.white)
+            .background(JGColor.success, in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    /// "Name, Watched" for a watched title, else the name alone.
+    static func spoken(_ name: String, watched: Bool) -> String {
+        watched ? name + ", " + String(localized: "Watched", bundle: AppState.currentBundle) : name
+    }
+}
+
+// MARK: - Poster grid
+
+/// The columns of every poster grid. Their cards use `fillsWidth`.
+enum PosterGrid {
+    static func maxColumn(isRegular: Bool) -> CGFloat { isRegular ? 190 : 140 }
+
+    static func columns(isRegular: Bool) -> [GridItem] {
+        // From 100pt a small iPhone still fits three.
+        [GridItem(.adaptive(minimum: isRegular ? 156 : 100, maximum: maxColumn(isRegular: isRegular)),
+                  spacing: isRegular ? 18 : 12, alignment: .top)]
+    }
+
+    /// Side margins, the same as the page's title and rows.
+    static func inset(isRegular: Bool) -> CGFloat { isRegular ? 36 : 20 }
+}
+
+// MARK: - Poster Card (2:3) — title and year below
 
 struct PosterCardView: View {
     let item: JellyfinItem
@@ -889,6 +1155,9 @@ struct PosterCardView: View {
     /// The id this card's picture is registered under as a zoom source. A row that shows an
     /// item also shown elsewhere on the same page gives its own, so the ids stay unique.
     var zoomId: String? = nil
+    /// In a grid (see `PosterGrid`): as wide as its column instead of a width of its own, which
+    /// ran over the neighbouring cards on phones whose columns are narrower.
+    var fillsWidth = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -896,57 +1165,49 @@ struct PosterCardView: View {
         width ?? (horizontalSizeClass == .regular ? 156 : 120)
     }
 
-    var height: CGFloat { resolvedWidth * 3 / 2 }
+    /// Asked from the server at twice the width the card can have.
+    private var imageWidth: Int {
+        let points = fillsWidth ? PosterGrid.maxColumn(isRegular: horizontalSizeClass == .regular) : resolvedWidth
+        return Int(points * 2)
+    }
 
     @ViewBuilder
     var body: some View {
-        let cardW = resolvedWidth
-        let cardH = height
+        // In a row the card has its own size; in a grid it takes the column's.
+        let cardW: CGFloat? = fillsWidth ? nil : resolvedWidth
         VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .bottom) {
-                posterImage
-                    .frame(width: cardW, height: cardH)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .zoomSource(zoomId)
-
-                // Gradient title overlay
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.7)],
-                    startPoint: .center, endPoint: .bottom
-                )
+            Color.clear
+                .aspectRatio(2 / 3, contentMode: .fit)
+                .frame(width: cardW, height: cardW.map { $0 * 3 / 2 })
+                .overlay { posterImage }
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Spacer()
-                    if item.userData?.played == true {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.white)
-                            .background(JGColor.success, in: Circle())
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.horizontal, 6)
-                    }
-                    Text(displayName)
-                        .font(.system(size: horizontalSizeClass == .regular ? 13 : 11, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .padding(.horizontal, 7)
-                        .padding(.bottom, 6)
+                .zoomSource(zoomId)
+                .overlay(alignment: .topTrailing) {
+                    if isWatched { WatchedBadge().padding(7) }
                 }
-                .frame(width: cardW, height: cardH)
-            }
-            .shadow(color: showShadow ? .black.opacity(0.3) : .clear, radius: 6, y: 3)
+                .shadow(color: showShadow ? .black.opacity(0.3) : .clear, radius: 6, y: 3)
 
-            if showYear {
-                Text(displayYear)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            // One line, like the wide cards: a longer name would push the year down on that card only.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayName)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white)
+                    .nameLines()
+                    .accessibilityLabel(Text(verbatim: WatchedBadge.spoken(displayName, watched: isWatched)))
+                if showYear {
+                    Text(displayYear)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
         }
-        .frame(width: cardW)
+        .frame(width: cardW, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .hoverEffect(.lift)
     }
+
+    private var isWatched: Bool { item.userData?.played == true }
 
     // For episodes in Latest Shows, show the parent series poster + name
     private var displayId: String { item.isEpisode ? (item.seriesId ?? item.id) : item.id }
@@ -961,7 +1222,7 @@ struct PosterCardView: View {
     private var posterImage: some View {
         FallbackAsyncImage(
             primaryURL: DownloadManager.localPosterURL(itemId: displayId)
-                ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: displayId, imageType: "Primary", maxWidth: Int(resolvedWidth * 2)),
+                ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: displayId, imageType: "Primary", maxWidth: imageWidth),
             fallbackURL: nil,
             placeholder: RoundedRectangle(cornerRadius: 10)
                 .fill(.quaternary)
@@ -981,6 +1242,8 @@ struct BackdropCardView<MenuContent: View>: View {
     let serverURL: String
     var width: CGFloat? = nil
     var showPlayOverlay: Bool = false
+    /// The card's name as the origin of the zoom into its page.
+    var zoomId: String? = nil
     var overlayMenu: (() -> MenuContent)?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -993,16 +1256,19 @@ struct BackdropCardView<MenuContent: View>: View {
 }
 
 extension BackdropCardView where MenuContent == EmptyView {
-    init(item: JellyfinItem, serverURL: String, width: CGFloat? = nil, showPlayOverlay: Bool = false) {
+    init(item: JellyfinItem, serverURL: String, width: CGFloat? = nil, showPlayOverlay: Bool = false, zoomId: String? = nil) {
         self.item = item
         self.serverURL = serverURL
         self.width = width
         self.showPlayOverlay = showPlayOverlay
+        self.zoomId = zoomId
         self.overlayMenu = nil
     }
 }
 
 extension BackdropCardView {
+
+    private var displayName: String { item.isEpisode ? (item.seriesName ?? item.name) : item.name }
 
     private var progressValue: Double? {
         guard let userData = item.userData,
@@ -1037,7 +1303,7 @@ extension BackdropCardView {
                 backdropImage
                     .frame(width: cardW, height: cardH)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .zoomSource(item.id)
+                    .zoomSource(zoomId)
                     .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
 
                 if showPlayOverlay {
@@ -1069,10 +1335,7 @@ extension BackdropCardView {
                     VStack {
                         HStack {
                             Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.white)
-                                .background(JGColor.success, in: Circle())
+                            WatchedBadge()
                                 .padding(7)
                         }
                         Spacer()
@@ -1082,10 +1345,11 @@ extension BackdropCardView {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.isEpisode ? (item.seriesName ?? item.name) : item.name)
+                Text(displayName)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
                     .frame(width: cardW, alignment: .leading)
+                    .accessibilityLabel(Text(verbatim: WatchedBadge.spoken(displayName, watched: item.userData?.played == true)))
 
                 if item.isEpisode, let season = item.parentIndexNumber, let ep = item.indexNumber {
                     Text(verbatim: "\(EpisodeLabel.tag(season: season, episode: ep)) \u{2014} \(item.name)")

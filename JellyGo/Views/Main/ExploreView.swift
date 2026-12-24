@@ -5,15 +5,16 @@ struct ExploreView: View {
     @EnvironmentObject private var appState: AppState
     @ObservedObject var vm: ExploreViewModel
     @State private var heroPlayItem: JellyfinItem?
-    @State private var heroDetailItem: JellyfinItem?
+    @StateObject private var navigator = StackNavigator()
     @State private var heroPullDown: CGFloat = 0
     @State private var viewportSize: CGSize = .zero
     @State private var titleOpacity: Double = 1
+    @State private var scrolledPastHero = false
     @State private var isRefreshing = false
     @State private var pullTriggered = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigator.path) {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     // Hero Banner
@@ -27,24 +28,15 @@ struct ExploreView: View {
                             viewportSize: viewportSize,
                             onPlay: { item in
                                 if item.isMovie || item.isEpisode {
-                                    if AppDelegate.allowsFreeRotation() {
-                                        heroPlayItem = item
-                                    } else {
-                                        AppDelegate.orientationLock = .landscape
-                                        PlayerContainerView.rotate(to: .landscapeRight)
-                                        Task {
-                                            try? await Task.sleep(for: .milliseconds(300))
-                                            heroPlayItem = item
-                                        }
-                                    }
+                                    openPlayer { heroPlayItem = item }
                                 } else {
                                     // Series: no single episode to direct-play — open detail
                                     // page, which resolves resume/next-up and plays from there.
-                                    heroDetailItem = item
+                                    navigator.open(item)
                                 }
                             },
                             onTap: { item in
-                                heroDetailItem = item
+                                navigator.open(item)
                             }
                         )
                     }
@@ -114,8 +106,10 @@ struct ExploreView: View {
                     Color.clear.frame(height: 40)
                 }
             }
+            .scrollClipDisabled() // see `PastScreen`
             .ignoresSafeArea(edges: .top)
-            .scrollEdgeEffectHidden(true, for: .top)
+            .heroTopFade(isPast: $scrolledPastHero, viewportHeight: viewportSize.height,
+                         cover: horizontalSizeClass == .regular ? .bar : .clock)
             // With the bottom inset, so the hero keeps its height when a pushed page hides the tab bar.
             .onGeometryChange(for: CGSize.self) {
                 CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.bottom)
@@ -177,9 +171,6 @@ struct ExploreView: View {
             .navigationDestination(for: JellyfinItem.self) { item in
                 ItemDetailView(item: item)
             }
-            .navigationDestination(item: $heroDetailItem) { item in
-                ItemDetailView(item: item)
-            }
             .navigationDestination(for: ExploreBrowseDestination.self) { dest in
                 ExploreSectionListView(destination: dest)
             }
@@ -193,6 +184,7 @@ struct ExploreView: View {
                     .onAppear { appState.isPlayerActive = true }
             }
         }
+        .environment(\.navigator, navigator)
         .task(id: appState.sessionId) {
             guard vm.featuredItems.isEmpty else { return }
             await vm.load(appState: appState)
@@ -236,6 +228,7 @@ struct ExploreView: View {
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
+            .scrollClipDisabled()
         }
     }
 

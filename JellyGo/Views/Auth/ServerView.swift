@@ -1,1168 +1,604 @@
 import SwiftUI
-import Network
-import Combine
 
-// MARK: - Network Scanner
-
-@MainActor
-final class JellyfinNetworkScanner: ObservableObject {
-    @Published var results: [DiscoveredServer] = []
-    @Published var isScanning = false
-
-    struct DiscoveredServer: Identifiable, Equatable {
-        let id = UUID()
-        let name: String
-        let url: String
-
-        static func == (lhs: Self, rhs: Self) -> Bool { lhs.url == rhs.url }
-    }
-
-    private var scanTask: Task<Void, Never>?
-    private var readSource: DispatchSourceRead?
-    private var socketFD: Int32 = -1
-
-    func scan() {
-        results = []
-        isScanning = true
-
-        scanTask = Task { [weak self] in
-            await self?.triggerLocalNetworkPermission()
-            try? await Task.sleep(for: .milliseconds(300))
-            await MainActor.run { self?.udpDiscovery() }
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            await MainActor.run { self?.stopScan() }
-        }
-    }
-
-    private func triggerLocalNetworkPermission() async {
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_jellyfin._tcp.", domain: "local."), using: .init())
-        browser.start(queue: .main)
-        try? await Task.sleep(for: .seconds(1))
-        browser.cancel()
-    }
-
-    private func udpDiscovery() {
-        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard fd >= 0 else { return }
-        socketFD = fd
-
-        var yes: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
-
-        var bindAddr = sockaddr_in()
-        bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        bindAddr.sin_family = sa_family_t(AF_INET)
-        bindAddr.sin_port = 0
-        bindAddr.sin_addr.s_addr = INADDR_ANY
-        withUnsafePointer(to: &bindAddr) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-
-        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global())
-        readSource = source
-        source.setEventHandler { [weak self] in
-            var buffer = [UInt8](repeating: 0, count: 4096)
-            var srcAddr = sockaddr_in()
-            var srcLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-            let n = withUnsafeMutablePointer(to: &srcAddr) { ptr in
-                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    recvfrom(fd, &buffer, buffer.count, 0, $0, &srcLen)
-                }
-            }
-            guard n > 0 else { return }
-            let data = Data(buffer[..<n])
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let name = json["Name"] as? String else { return }
-
-            let ipBytes = withUnsafeBytes(of: srcAddr.sin_addr.s_addr) { Array($0) }
-            let sourceIP = ipBytes.map { String($0) }.joined(separator: ".")
-            let port = (json["Address"] as? String).flatMap { URLComponents(string: $0)?.port } ?? 8096
-            let url = "http://\(sourceIP):\(port)"
-
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if !self.results.contains(where: { $0.url == url }) {
-                    self.results.append(DiscoveredServer(name: name, url: url))
-                }
-            }
-        }
-        source.resume()
-
-        // Subnet broadcast (255.255.255.255 doesn't work on iOS)
-        var broadcastAddr: in_addr_t = INADDR_BROADCAST
-        var ifaddrsPtr: UnsafeMutablePointer<ifaddrs>?
-        if getifaddrs(&ifaddrsPtr) == 0, let first = ifaddrsPtr {
-            var ptr: UnsafeMutablePointer<ifaddrs>? = first
-            while let ifa = ptr {
-                if String(cString: ifa.pointee.ifa_name) == "en0",
-                   ifa.pointee.ifa_addr.pointee.sa_family == sa_family_t(AF_INET),
-                   let addr = ifa.pointee.ifa_addr,
-                   let mask = ifa.pointee.ifa_netmask {
-                    let ip = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
-                    let netmask = mask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
-                    broadcastAddr = ip | ~netmask
-                    break
-                }
-                ptr = ifa.pointee.ifa_next
-            }
-            freeifaddrs(first)
-        }
-
-        var destAddr = sockaddr_in()
-        destAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        destAddr.sin_family = sa_family_t(AF_INET)
-        destAddr.sin_port = UInt16(7359).bigEndian
-        destAddr.sin_addr.s_addr = broadcastAddr
-        let message = "Who is JellyfinServer?".data(using: .utf8)!
-        message.withUnsafeBytes { buf in
-            withUnsafePointer(to: &destAddr) { ptr in
-                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    sendto(fd, buf.baseAddress, buf.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-                }
-            }
-        }
-    }
-
-    func stopScan() {
-        scanTask?.cancel()
-        scanTask = nil
-        readSource?.cancel()
-        readSource = nil
-        if socketFD >= 0 { close(socketFD); socketFD = -1 }
-        isScanning = false
-    }
-}
-
-// MARK: - ServerView
-
+/// The way into a server: the page of the first launch, or the "Add Account" sheet with the same steps.
 struct ServerView: View {
     @EnvironmentObject private var appState: AppState
-    @Environment(\.dismiss) private var dismiss
+    @State private var model = SignInModel()
 
-    /// true when adding an account from Settings: the same server/login steps in a plain
-    /// sheet, without the welcome screen's poster carousel. The first-run screen is unchanged.
+    /// true when adding an account to those already signed in.
     private let compact: Bool
 
     init(compact: Bool = false) {
         self.compact = compact
     }
 
-    // Server
-    @State private var serverHost = ""
-    @State private var serverPort = "8096"
-    @State private var useHTTPS = false
-    @State private var serverInfo: JellyfinServerInfo?
-    @StateObject private var scanner = JellyfinNetworkScanner()
+    var body: some View {
+        let saved = savedServers
+        Group {
+            if compact {
+                AddAccountPage(model: model, savedServers: saved)
+            } else {
+                EntryPage(model: model, savedServers: saved)
+            }
+        }
+        .task(id: saved) { await model.checkSavedServers(saved.map(\.url)) }
+        .onChange(of: model.scanner.servers) { _, servers in
+            if let first = servers.first { model.suggest(first.url) }
+        }
+        .onDisappear {
+            model.stopScan()
+            model.cancelQuickConnect()
+        }
+        .alert(String(localized: "Account Already Added", bundle: AppState.currentBundle),
+               isPresented: $model.isDuplicate, presenting: model.duplicateUsername) { _ in
+            Button(String(localized: "OK", bundle: AppState.currentBundle)) { appState.closeAddAccountSheet = true }
+        } message: { username in
+            Text(String(localized: "\(username) on \(model.server?.serverName ?? "") is already in your account list.", bundle: AppState.currentBundle))
+        }
+    }
 
-    // Login
-    @State private var showLogin = false
-    @State private var username = ""
-    @State private var password = ""
-    @State private var showLoginForm = false
-    @State private var quickConnectEnabled = false
-    @State private var quickConnectCode: String?
-    @State private var quickConnectSecret: String?
-    @State private var quickConnectPolling = false
-    @State private var quickConnectTask: Task<Void, Never>?
-    @State private var showDuplicateAlert = false
+    private var savedServers: [SavedServer] {
+        var seen = Set<String>()
+        return appState.savedAccounts.compactMap { account in
+            seen.insert(account.serverURL).inserted ? SavedServer(name: account.serverName, url: account.serverURL) : nil
+        }
+    }
+}
 
-    // Shared
-    @State private var isLoading = false
-    @State private var errorMessage: String?
-    @State private var appeared = false
-    @FocusState private var focusedField: InputField?
+// MARK: - First launch
 
-    private enum InputField { case host, port, username, password }
+private struct EntryPage: View {
+    let model: SignInModel
+    let savedServers: [SavedServer]
 
-    private let accentColor = JGColor.brand
-    private let backdropImages = ["Backdrop1", "Backdrop2", "Backdrop3", "Backdrop4", "Backdrop5", "Backdrop6"]
-    @State private var currentBackdrop = 0
-    @State private var trendingItems: [TMDBService.TrendingItem] = []
+    @Environment(\.isSplashOver) private var isSplashOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focus: EntryField?
+    /// False while the page is still the splash screen's picture.
+    @State private var hasEntered = false
+    /// False until the page knows its measures. After signing out it is there without a splash screen
+    /// before it, and what moved then would come flying out of the corner.
+    @State private var isLaidOut = false
+    @State private var screen = Screen()
+    @State private var cardHeight: CGFloat = 130
+
+    private var moves: Bool { isLaidOut && !reduceMotion }
+
+    private struct Screen: Equatable {
+        var size = CGSize.zero
+        var insets = EdgeInsets()
+    }
+
+    private var step: EntryStep {
+        if !hasEntered { .splash }
+        else if model.server != nil { .signIn }
+        else if !savedServers.isEmpty || !model.scanner.servers.isEmpty { .servers }
+        else { .welcome }
+    }
 
     var body: some View {
-        if compact { compactShell } else { fullShell }
+        // The room above the keyboard is read here and handed down, so that the logo and the words move
+        // in the keyboard's own animation, together with the card.
+        GeometryReader { area in
+            page(heightAboveKeyboard: area.size.height)
+                .frame(width: area.size.width, height: area.size.height, alignment: .bottom)
+        }
+        .foregroundStyle(.white)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onChange(of: Screen(size: proxy.size, insets: proxy.safeAreaInsets), initial: true) { screen = $1 }
+            }
+            .ignoresSafeArea(.keyboard)
+        }
+        .onChange(of: isSplashOver, initial: true) { _, isOver in
+            if isOver { hasEntered = true }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(100))
+            isLaidOut = true
+        }
+        .onChange(of: model.server?.id) { _, id in
+            // With Quick Connect there are two ways to go on; the keyboard would hide the choice.
+            if id != nil, !model.offersQuickConnect { focus = .username }
+        }
     }
 
-    /// The first-run welcome screen (unchanged).
-    private var fullShell: some View {
-        GeometryReader { geo in
-            let screenH = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+    private func page(heightAboveKeyboard: CGFloat) -> some View {
+        let isKeyboardUp = screen.size.height - heightAboveKeyboard > 60
+        // The card stands on the home indicator's line; on a tall iPad it comes up to the words.
+        let spaceBelowCard = isKeyboardUp ? 12
+            : max(0, 16 - screen.insets.bottom) + max(0, (screen.size.height - 900) * 0.45)
+        let layout = EntryLayout(step: step, size: screen.size, topInset: screen.insets.top,
+                                 heightAboveCard: heightAboveKeyboard - spaceBelowCard - cardHeight)
 
-            ZStack(alignment: .bottom) {
-                // MARK: Katman 1 — Backdrop carousel
-                ZStack {
-                    if trendingItems.isEmpty {
-                        ForEach(Array(backdropImages.enumerated()), id: \.offset) { index, name in
-                            Image(name)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: geo.size.width, height: screenH)
-                                .clipped()
-                                .opacity(index == currentBackdrop ? 1 : 0)
-                                .animation(.easeInOut(duration: 1.5), value: currentBackdrop)
-                                .scaleEffect(index == currentBackdrop ? 1.05 : 1.0)
-                                .animation(.easeInOut(duration: 8), value: currentBackdrop)
-                        }
-                    } else {
-                        ForEach(Array(trendingItems.enumerated()), id: \.offset) { index, item in
-                            AsyncImage(url: URL(string: item.posterURL)) { phase in
-                                switch phase {
-                                case .success(let image):
-                                    image.resizable().scaledToFill()
-                                default:
-                                    Image(backdropImages[index % backdropImages.count])
-                                        .resizable().scaledToFill()
-                                }
-                            }
-                            .frame(width: geo.size.width, height: screenH)
-                            .clipped()
-                            .opacity(index == currentBackdrop ? 1 : 0)
-                            .animation(.easeInOut(duration: 1.5), value: currentBackdrop)
-                            .scaleEffect(index == currentBackdrop ? 1.05 : 1.0)
-                            .animation(.easeInOut(duration: 8), value: currentBackdrop)
-                        }
-                    }
-                }
-                .frame(width: geo.size.width, height: screenH)
-                .onTapGesture { focusedField = nil }
-                .onAppear {
-                    let total = trendingItems.isEmpty ? backdropImages.count : trendingItems.count
-                    Timer.scheduledTimer(withTimeInterval: 6, repeats: true) { _ in
-                        withAnimation { currentBackdrop = (currentBackdrop + 1) % total }
-                    }
-                }
-                .task {
-                    let items = await TMDBService.fetchTrending()
-                    if !items.isEmpty {
-                        currentBackdrop = 0
-                        trendingItems = items
-                    }
-                }
+        return ZStack(alignment: .bottom) {
+            JGColor.canvas
+                .ignoresSafeArea()
+                .onTapGesture { focus = nil }
+                .accessibilityHidden(true)
 
-                // MARK: Katman 2+3 — Blur + Form
-                VStack(spacing: 0) {
-                    if showLogin {
-                        Spacer()
-                        loginContent
-                            .frame(maxWidth: 480)
-                        Spacer()
-                    } else {
-                        Spacer().frame(height: geo.size.width >= 600 ? 120 : 200)
-                        serverContent
-                            .frame(maxWidth: 480)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, showLogin ? 0 : geo.safeAreaInsets.bottom)
-                .frame(height: showLogin ? screenH : nil)
-                .background(
-                    ZStack {
-                        if showLogin {
-                            Rectangle().fill(.ultraThinMaterial)
-                            Color.black.opacity(0.3)
-                        } else {
-                            Rectangle()
-                                .fill(.ultraThinMaterial)
-                                .mask(
-                                    LinearGradient(
-                                        stops: [
-                                            .init(color: .clear, location: 0.0),
-                                            .init(color: .white, location: 0.45),
-                                        ],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0.0),
-                                    .init(color: .black.opacity(0.15), location: 0.35),
-                                    .init(color: .black.opacity(0.4), location: 0.65),
-                                    .init(color: .black.opacity(0.55), location: 1.0),
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        }
-                    }
-                )
-                .animation(.easeInOut(duration: 0.4), value: showLogin)
+            GeometryReader { _ in
+                EntryScene(model: model, layout: layout)
+            }
+            .ignoresSafeArea(.keyboard)
+
+            if step == .servers {
+                ServersPage(model: model, savedServers: savedServers, columnWidth: layout.columnWidth,
+                            spaceForCard: cardHeight + spaceBelowCard)
+                    .transition(.arriving(offset: reduceMotion ? 0 : 20))
+            }
+
+            GeometryReader { _ in
+                EntryHeading(model: model, layout: layout, isScanning: model.isScanning)
+            }
+            .ignoresSafeArea(.keyboard)
+
+            EntryCard(model: model, focus: $focus)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                .frame(maxWidth: EntryLayout.widestCard)
+                .padding(.horizontal, 16)
+                .padding(.bottom, spaceBelowCard)
+                .opacity(hasEntered ? 1 : 0)
+                .offset(y: hasEntered || reduceMotion ? 0 : 190)
+                .animation(isLaidOut ? .easeOut(duration: 0.7).delay(0.25) : nil, value: hasEntered)
+
+            if step == .signIn {
+                BackButton { focus = nil; model.backToServers() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.leading, 16)
+                    .transition(.opacity)
             }
         }
-        .ignoresSafeArea(.container, edges: .all)
-        // Title overlay
-        .overlay(alignment: .top) {
-            HStack {
-                if showLogin {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            showLogin = false
-                            errorMessage = nil
-                            username = ""
-                            password = ""
-                            quickConnectTask?.cancel()
-                            quickConnectCode = nil
-                            quickConnectSecret = nil
-                            quickConnectPolling = false
-                        }
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.white)
-                    }
-                }
+        .animation(moves ? .smooth(duration: 0.55) : nil, value: step)
+        .animation(moves ? .smooth(duration: 0.3) : nil, value: cardHeight)
+        .animation(.smooth(duration: 0.3), value: model.notice)
+        .animation(.smooth(duration: 0.3), value: model.quickConnectCode)
+    }
+}
 
-                if !isAddingMode {
-                    Text("JellyGo")
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-                }
+private extension AnyTransition {
+    /// The old step is gone before the new one is there; the two never lie on top of each other.
+    static func arriving(offset: CGFloat) -> AnyTransition {
+        .asymmetric(insertion: .opacity.combined(with: .offset(y: offset)).animation(.smooth(duration: 0.4).delay(0.12)),
+                    removal: .opacity.animation(.easeOut(duration: 0.12)))
+    }
+}
 
-                Spacer()
+enum EntryStep { case splash, welcome, servers, signIn }
 
-                HStack(spacing: 4) {
-                    Image(systemName: "film")
-                        .font(.system(size: 8, weight: .bold))
-                    Text("TMDB")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                }
-                .foregroundStyle(.white.opacity(0.3))
+/// Where the logo, the words and the server's picture stand for a given amount of room.
+struct EntryLayout: Equatable {
+    let step: EntryStep
+    /// The screen without its safe areas, also when the keyboard is up.
+    let size: CGSize
+    let topInset: CGFloat
+    let heightAboveCard: CGFloat
+
+    static let widestCard: CGFloat = 480
+    /// The list keeps 20 points on each side, so on an iPad it ends where the card ends.
+    var columnWidth: CGFloat { min(size.width, Self.widestCard + 40) }
+
+    var isLogoInCorner: Bool { step == .servers || step == .signIn }
+
+    var logoSize: CGFloat {
+        switch step {
+        case .splash: LogoMark.splashSize
+        case .welcome: heightAboveCard < 420 ? 92 : 112
+        case .servers, .signIn: 44
+        }
+    }
+
+    /// The name and the sentence below the logo, for words of this height. They come and go in this one
+    /// place: following the logo to the corner, they would cross the list.
+    func wordsTop(height: CGFloat) -> CGFloat {
+        let welcome = EntryLayout(step: .welcome, size: size, topInset: topInset, heightAboveCard: heightAboveCard)
+        return welcome.logoCentre(wordsHeight: height).y + welcome.logoSize / 2 + welcome.wordsGap
+    }
+
+    private var wordsGap: CGFloat { logoSize > 100 ? 36 : 30 }
+
+    func showsWords(height: CGFloat) -> Bool {
+        step == .welcome && heightAboveCard >= logoSize + wordsGap + height + 24
+    }
+
+    /// Next to a keyboard on a small or turned phone there is no room for the logo at all.
+    var showsLogo: Bool {
+        switch step {
+        case .splash, .servers: true
+        case .welcome: heightAboveCard >= logoSize + 24
+        case .signIn: false
+        }
+    }
+
+    /// On the splash screen the middle of the screen. Then the card comes in below, and the logo and its
+    /// words move up to the middle of what is left. With servers on the page it stands in the corner,
+    /// where it also fades when one of them takes the middle.
+    func logoCentre(wordsHeight: CGFloat) -> CGPoint {
+        let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+        switch step {
+        case .splash:
+            return middle
+        case .servers, .signIn:
+            return CGPoint(x: middle.x + columnWidth / 2 - 20 - logoSize / 2, y: 4 + logoSize / 2)
+        case .welcome:
+            let below = showsWords(height: wordsHeight) ? wordsGap + wordsHeight : 0
+            return CGPoint(x: middle.x, y: (heightAboveCard - logoSize - below) / 2 + logoSize / 2)
+        }
+    }
+
+    /// The server's picture on the sign-in step; 0 when only its name fits.
+    func tileHeight(wordsHeight: CGFloat) -> CGFloat {
+        let room = heightAboveCard - wordsHeight - 18 - 64
+        return room < 72 ? 0 : min(198, room)
+    }
+}
+
+/// The light and the rings, behind everything.
+private struct EntryScene: View {
+    let model: SignInModel
+    let layout: EntryLayout
+
+    var body: some View {
+        let isSignIn = layout.step == .signIn
+        ZStack {
+            LogoGlow(scale: layout.isLogoInCorner ? 0.92 : layout.logoSize < 100 ? 0.82 : 1)
+                .opacity(isSignIn || !layout.showsLogo ? 0 : layout.step == .servers ? 0.66 : 1)
+                .position(glowCentre)
+            SoftLight(color: Color(red: 0.502, green: 0.243, blue: 0.384), strength: 0.30, radii: CGSize(width: 190, height: 200))
+                .opacity(isSignIn ? 1 : 0)
+                .position(x: layout.size.width / 2, y: max(60, layout.heightAboveCard * 0.4))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var glowCentre: CGPoint {
+        guard layout.isLogoInCorner else { return layout.logoCentre(wordsHeight: 80) }
+        let corner = layout.logoCentre(wordsHeight: 0)
+        return CGPoint(x: corner.x + 16, y: corner.y - 14)
+    }
+}
+
+/// The logo with its rings and words, or the server that was chosen.
+private struct EntryHeading: View {
+    let model: SignInModel
+    let layout: EntryLayout
+    let isScanning: Bool
+
+    @ScaledMetric(relativeTo: .subheadline) private var wordsWidth: CGFloat = 250
+    @State private var wordsHeight: CGFloat = 80
+
+    var body: some View {
+        let centre = layout.logoCentre(wordsHeight: wordsHeight)
+        let showsWords = layout.showsWords(height: wordsHeight)
+        ZStack(alignment: .top) {
+            LogoRings(radius: layout.logoSize * 0.7, isShown: layout.step == .welcome && layout.showsLogo, isScanning: isScanning,
+                      top: 8 - layout.topInset - centre.y, bottom: layout.heightAboveCard - 6 - centre.y,
+                      words: showsWords ? CGRect(x: -184, y: layout.logoSize / 2 + 8, width: 368, height: wordsHeight + 56) : .zero)
+                .position(centre)
+
+            VStack(spacing: 6) {
+                Text(verbatim: "JellyGo")
+                    .scaledFont(28, weight: .bold, upTo: 40)
+                    .accessibilityAddTraits(.isHeader)
+                Text(String(localized: "Scan your network or enter the address of your Jellyfin server.", bundle: AppState.currentBundle))
+                    .scaledFont(15, upTo: 26)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            .frame(width: max(0, min(wordsWidth, layout.size.width - 48)))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+            .frame(width: layout.size.width)
+            .opacity(showsWords ? 1 : 0)
+            .animation(showsWords ? .easeOut(duration: 0.5).delay(0.4) : .easeOut(duration: 0.12), value: showsWords)
+            // Only the fading has its own time; with the keyboard the words move as the logo does.
+            .geometryGroup()
+            .offset(y: layout.wordsTop(height: wordsHeight))
+            .accessibilityHidden(!showsWords)
+
+            LogoMark(size: layout.logoSize)
+                .opacity(layout.showsLogo ? 1 : 0)
+                .animation(.easeOut(duration: layout.showsLogo ? 0.3 : 0.12), value: layout.showsLogo)
+                .geometryGroup()
+                .position(centre)
+
+            if layout.step == .signIn, let server = model.server {
+                ChosenServer(server: server, url: model.address.url, layout: layout)
+                    .transition(.arriving(offset: 0))
+            }
+        }
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .top)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct ChosenServer: View {
+    let server: JellyfinServerInfo
+    let url: String
+    let layout: EntryLayout
+
+    @State private var wordsHeight: CGFloat = 60
+
+    var body: some View {
+        let tileHeight = layout.tileHeight(wordsHeight: wordsHeight)
+        let height = wordsHeight + (tileHeight > 0 ? tileHeight + 18 : 0)
+        VStack(spacing: 18) {
+            if tileHeight > 0 {
+                ServerTile(url: url, width: tileHeight / 1.5)
+                    .shadow(color: .black.opacity(0.35), radius: 18, y: 12)
+            }
+            VStack(spacing: 5) {
+                Text(server.serverName)
+                    .scaledFont(28, weight: .bold, upTo: 40)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                Text(url)
+                    .scaledFont(15, upTo: 24)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .truncationMode(.middle)
+            }
+            .multilineTextAlignment(.center)
+            // Clear of the back button.
+            .padding(.horizontal, 68)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+        }
+        .frame(width: layout.size.width)
+        .offset(y: max(0, (layout.heightAboveCard - height) / 2))
+    }
+}
+
+/// Saved and found servers. The logo stands at the end of the title's line.
+private struct ServersPage: View {
+    let model: SignInModel
+    let savedServers: [SavedServer]
+    let columnWidth: CGFloat
+    let spaceForCard: CGFloat
+
+    var body: some View {
+        ScrollView {
+            ServerSections(model: model, saved: savedServers)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+                .frame(maxWidth: columnWidth)
+                .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .safeAreaBar(edge: .top, spacing: 0) {
+            HStack(spacing: 10) {
+                Text(String(localized: "Servers", bundle: AppState.currentBundle))
+                    .scaledFont(34, weight: .bold, upTo: 44)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text(verbatim: "JellyGo")
+                    .scaledFont(15, weight: .semibold, upTo: 20)
+                    .accessibilityHidden(true)
+                Color.clear.frame(width: LogoPlace.size, height: LogoPlace.size)
             }
             .padding(.horizontal, 20)
-            .padding(.top, isAddingMode ? 16 : 4)
-            .opacity(appeared ? 1 : 0)
+            .padding(.vertical, 4)
+            .frame(maxWidth: columnWidth)
+            .frame(maxWidth: .infinity)
         }
-        .onAppear {
-            withAnimation(.easeOut(duration: 0.6)) { appeared = true }
-        }
-        .onChange(of: scanner.results) { results in
-            if let first = results.first {
-                parseURL(first.url)
-            }
-        }
-        .onChange(of: serverHost) { host in
-            let shouldBeHTTPS = hostLooksLikeDomain(host)
-            if useHTTPS != shouldBeHTTPS {
-                useHTTPS = shouldBeHTTPS
-                serverPort = shouldBeHTTPS ? "443" : "8096"
-            }
-        }
-        .alert(String(localized: "Account Already Added", bundle: AppState.currentBundle), isPresented: $showDuplicateAlert) {
-            Button(String(localized: "OK", bundle: AppState.currentBundle)) { appState.closeAddAccountSheet = true }
-        } message: {
-            if let info = serverInfo {
-                Text(String(localized: "\(username) on \(info.serverName) is already in your account list.", bundle: AppState.currentBundle))
-            }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: spaceForCard)
         }
     }
 
-    /// Add-account sheet: plain app background, same steps as the welcome screen.
-    private var compactShell: some View {
+    private enum LogoPlace { static let size: CGFloat = 44 }
+}
+
+/// The glass card at the bottom of the page; its form changes with the step.
+private struct EntryCard: View {
+    let model: SignInModel
+    var focus: FocusState<EntryField?>.Binding
+
+    var body: some View {
+        // The buttons of all forms are in the same place; only what is above them changes.
+        ZStack(alignment: .bottom) {
+            if let code = model.quickConnectCode {
+                QuickConnectForm(code: code, cancel: model.cancelQuickConnect)
+                    .transition(.arriving(offset: 0))
+            } else if model.server != nil {
+                SignInForm(model: model, focus: focus)
+                    .transition(.arriving(offset: 0))
+            } else {
+                AddressForm(model: model, focus: focus)
+                    .transition(.arriving(offset: 0))
+            }
+        }
+        .padding(11)
+        .glassEffect(.regular, in: .rect(cornerRadius: 34))
+    }
+}
+
+private struct BackButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Back", bundle: AppState.currentBundle))
+    }
+}
+
+// MARK: - Add Account sheet
+
+private struct AddAccountPage: View {
+    let model: SignInModel
+    let savedServers: [SavedServer]
+
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focus: EntryField?
+    @State private var wantsOtherUser = false
+
+    var body: some View {
+        let knownUsers = knownUsers
         VStack(spacing: 0) {
-            ZStack {
-                Text(String(localized: "Add Account", bundle: AppState.currentBundle))
-                    .font(.headline)
-                HStack {
-                    if showLogin {
-                        Button { backToServerStep() } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 15, weight: .semibold))
-                                .frame(width: 36, height: 36)
-                                .background(Color.white.opacity(0.08), in: Circle())
+            SheetHeader(showsBack: model.server != nil) {
+                wantsOtherUser = false
+                focus = nil
+                model.backToServers()
+            } close: { dismiss() }
+
+            VStack(spacing: 24) {
+                if let server = model.server {
+                    ServerCaption(name: server.serverName, url: model.address.url)
+                    if let code = model.quickConnectCode {
+                        QuickConnectForm(code: code, cancel: model.cancelQuickConnect)
+                    } else {
+                        if !knownUsers.isEmpty {
+                            KnownUsers(users: knownUsers) { model.add($0, appState: appState) }
+                                .disabled(model.isLoading)
+                        }
+                        if knownUsers.isEmpty || wantsOtherUser {
+                            SignInForm(model: model, focus: $focus)
+                        } else {
+                            Button(String(localized: "Sign in as a different user", bundle: AppState.currentBundle)) { wantsOtherUser = true }
+                                .scaledFont(17, weight: .semibold, upTo: 26)
+                                .frame(minHeight: 44)
+                                .buttonStyle(.plain)
                         }
                     }
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.08), in: Circle())
+                } else {
+                    if !savedServers.isEmpty || !model.scanner.servers.isEmpty {
+                        ServerSections(model: model, saved: savedServers, tileWidth: 40)
                     }
+                    AddressForm(model: model, focus: $focus)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+        }
+        .foregroundStyle(.white)
+        .animation(.smooth(duration: 0.3), value: model.server?.id)
+        .animation(.smooth(duration: 0.3), value: model.notice)
+        .animation(.smooth(duration: 0.3), value: model.quickConnectCode)
+        .animation(.smooth(duration: 0.3), value: wantsOtherUser)
+        .onChange(of: model.server?.id) { _, id in
+            if id != nil, self.knownUsers.isEmpty, !model.offersQuickConnect { focus = .username }
+        }
+    }
+
+    /// Users of this server who are signed in already, also under another address of it.
+    private var knownUsers: [SavedAccount] {
+        guard let server = model.server else { return [] }
+        let url = model.address.url
+        var seen = Set<String>()
+        return appState.savedAccounts.filter { account in
+            let isHere = (account.serverId.map { !$0.isEmpty && $0 == server.id } ?? false) || account.serverURL == url
+            return isHere && seen.insert(account.userId).inserted
+        }
+    }
+}
+
+private struct SheetHeader: View {
+    let showsBack: Bool
+    let back: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        ZStack {
+            Text(String(localized: "Add Account", bundle: AppState.currentBundle))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                if showsBack {
+                    RoundButton(systemImage: "chevron.backward", label: String(localized: "Back", bundle: AppState.currentBundle), action: back)
+                }
+                Spacer()
+                RoundButton(systemImage: "xmark", label: String(localized: "Cancel", bundle: AppState.currentBundle), action: close)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 18)
+        .padding(.bottom, 14)
+    }
+
+    private struct RoundButton: View {
+        let systemImage: String
+        let label: String
+        let action: () -> Void
+
+        var body: some View {
+            Button(action: action) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 36, height: 36)
+                    .background(.white.opacity(0.08), in: .circle)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+        }
+    }
+}
+
+private struct ServerCaption: View {
+    let name: String
+    let url: String
+
+    var body: some View {
+        HStack(spacing: 13) {
+            ServerTile(url: url, width: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .scaledFont(17, weight: .semibold, upTo: 28)
+                Text(url)
+                    .scaledFont(15, upTo: 24)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct KnownUsers: View {
+    let users: [SavedAccount]
+    let add: (SavedAccount) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(String(localized: "Add existing account", bundle: AppState.currentBundle))
+                .scaledFont(20, weight: .bold, upTo: 32)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(users) { user in
+                Button { add(user) } label: {
+                    HStack(spacing: 12) {
+                        Text(user.username.prefix(1).uppercased())
+                            .font(.headline)
+                            .frame(width: 40, height: 40)
+                            .background(JGColor.brand, in: .circle)
+                            .accessibilityHidden(true)
+                        Text(user.username)
+                            .scaledFont(17, weight: .semibold, upTo: 28)
+                        Spacer()
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    .frame(minHeight: 56)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 14)
-
-            Group {
-                if showLogin {
-                    loginContent
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                } else {
-                    serverContent
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                }
-            }
         }
-        .animation(.easeInOut(duration: 0.3), value: showLogin)
-        // The server step fades in on `appeared`; the welcome screen sets it in its own
-        // onAppear, which this sheet does not have.
-        .onAppear { appeared = true }
-        .onChange(of: scanner.results) { results in
-            if let first = results.first {
-                parseURL(first.url)
-            }
-        }
-        .onChange(of: serverHost) { host in
-            let shouldBeHTTPS = hostLooksLikeDomain(host)
-            if useHTTPS != shouldBeHTTPS {
-                useHTTPS = shouldBeHTTPS
-                serverPort = shouldBeHTTPS ? "443" : "8096"
-            }
-        }
-        .alert(String(localized: "Account Already Added", bundle: AppState.currentBundle), isPresented: $showDuplicateAlert) {
-            Button(String(localized: "OK", bundle: AppState.currentBundle)) { appState.closeAddAccountSheet = true }
-        } message: {
-            if let info = serverInfo {
-                Text(String(localized: "\(username) on \(info.serverName) is already in your account list.", bundle: AppState.currentBundle))
-            }
-        }
-    }
-
-    private func backToServerStep() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            showLogin = false
-            errorMessage = nil
-            username = ""
-            password = ""
-            quickConnectTask?.cancel()
-            quickConnectCode = nil
-            quickConnectSecret = nil
-            quickConnectPolling = false
-        }
-    }
-
-
-    // MARK: - Server Content
-
-    private var serverContent: some View {
-        VStack(spacing: 16) {
-            // Saved servers
-            if !uniqueServers.isEmpty {
-                sectionCard {
-                    VStack(spacing: 0) {
-                        ForEach(Array(uniqueServers.enumerated()), id: \.element.url) { index, server in
-                            if index > 0 {
-                                Divider().padding(.leading, 52)
-                            }
-                            Button {
-                                parseURL(server.url)
-                                Task { await connect() }
-                            } label: {
-                                serverRow(name: server.name, url: server.url, icon: "server.rack", iconColor: accentColor)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isLoading)
-                        }
-                    }
-                } header: {
-                    String(localized: "Saved Servers", bundle: AppState.currentBundle)
-                }
-            }
-
-            // Discovered servers
-            if !scanner.results.isEmpty {
-                sectionCard {
-                    VStack(spacing: 0) {
-                        ForEach(Array(scanner.results.enumerated()), id: \.element.id) { index, server in
-                            if index > 0 {
-                                Divider().padding(.leading, 52)
-                            }
-                            Button {
-                                parseURL(server.url)
-                                scanner.stopScan()
-                                Task { await connect() }
-                            } label: {
-                                serverRow(name: server.name, url: server.url, icon: "wifi", iconColor: accentColor)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isLoading)
-                        }
-                    }
-                } header: {
-                    String(localized: "Found on Network", bundle: AppState.currentBundle)
-                }
-            }
-
-            // Manual entry
-            sectionCard {
-                VStack(spacing: 14) {
-                    HStack(spacing: 0) {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                useHTTPS.toggle()
-                                serverPort = useHTTPS ? "443" : "8096"
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: useHTTPS ? "lock.fill" : "lock.open.fill")
-                                    .font(.system(size: 9, weight: .bold))
-                                Text(useHTTPS ? "https" : "http")
-                                    .font(.system(.caption2, design: .monospaced).weight(.semibold))
-                            }
-                            .foregroundStyle(useHTTPS ? JGColor.success : .white.opacity(0.5))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(useHTTPS ? JGColor.success.opacity(0.15) : .white.opacity(0.08)))
-                        }
-                        .padding(.leading, 10)
-                        .padding(.trailing, 6)
-
-                        TextField("", text: $serverHost, prompt: Text("192.168.1.1").foregroundStyle(.white.opacity(0.25)))
-                            .textFieldStyle(.plain)
-                            .keyboardType(.URL)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .focused($focusedField, equals: .host)
-                            .foregroundStyle(.white)
-                            .font(.subheadline)
-                            .tint(accentColor)
-
-                        Text(":")
-                            .font(.system(.subheadline, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.25))
-
-                        TextField("", text: $serverPort, prompt: Text(useHTTPS ? "443" : "8096").foregroundStyle(.white.opacity(0.25)))
-                            .textFieldStyle(.plain)
-                            .keyboardType(.numberPad)
-                            .focused($focusedField, equals: .port)
-                            .foregroundStyle(.white.opacity(0.7))
-                            .font(.system(.subheadline, design: .monospaced))
-                            .tint(accentColor)
-                            .frame(width: 48)
-                            .padding(.trailing, 14)
-                    }
-                    .padding(.vertical, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(.white.opacity(0.06))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(
-                                        errorMessage != nil ? JGColor.danger.opacity(0.5) :
-                                        (focusedField == .host || focusedField == .port) ? accentColor.opacity(0.4) : .white.opacity(0.08),
-                                        lineWidth: 1
-                                    )
-                            )
-                    )
-
-                    if let error = errorMessage {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .font(.caption2)
-                            Text(error)
-                                .font(.caption)
-                        }
-                        .foregroundStyle(JGColor.danger.opacity(0.9))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-
-                    HStack(spacing: 10) {
-                        Button {
-                            focusedField = nil
-                            if scanner.isScanning { scanner.stopScan() } else { scanner.scan() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if scanner.isScanning {
-                                    ProgressView().scaleEffect(0.7).tint(.white.opacity(0.7))
-                                    Text(String(localized: "Scanning\u{2026}", bundle: AppState.currentBundle))
-                                } else {
-                                    Image(systemName: "antenna.radiowaves.left.and.right")
-                                    Text(String(localized: "Scan", bundle: AppState.currentBundle))
-                                }
-                            }
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                            .padding(.horizontal, 20)
-                            .frame(height: 48)
-                            .background(.regularMaterial, in: Capsule())
-                        }
-                        .disabled(isLoading)
-
-                        Button {
-                            focusedField = nil
-                            Task { await connect() }
-                        } label: {
-                            HStack(spacing: 8) {
-                                if isLoading {
-                                    ProgressView().tint(.black)
-                                } else {
-                                    Image(systemName: "arrow.right")
-                                    Text(String(localized: "Connect", bundle: AppState.currentBundle))
-                                }
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(serverHost.isEmpty || isLoading ? .black.opacity(0.3) : .black)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .background { Capsule().fill(serverHost.isEmpty || isLoading ? .white.opacity(0.4) : .white) }
-                        }
-                        .disabled(serverHost.isEmpty || isLoading)
-                    }
-                }
-            } header: {
-                uniqueServers.isEmpty
-                    ? String(localized: "Server Address", bundle: AppState.currentBundle)
-                    : String(localized: "Add New Server", bundle: AppState.currentBundle)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 48)
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 20)
-    }
-
-    // MARK: - Login Content
-
-    private var loginContent: some View {
-        VStack(spacing: 16) {
-            // Server info header
-            if let info = serverInfo {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(accentColor.opacity(0.15))
-                            .frame(width: 36, height: 36)
-                        Image(systemName: "server.rack")
-                            .font(.subheadline)
-                            .foregroundStyle(accentColor)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(info.serverName)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white)
-                        Text(normalizedURL)
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.4))
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-            }
-
-            // Known users (adding account mode)
-            if isAddingMode && !knownUsers.isEmpty {
-                sectionCard {
-                    VStack(spacing: 0) {
-                        ForEach(Array(knownUsers.enumerated()), id: \.element.id) { index, account in
-                            if index > 0 {
-                                Divider().padding(.leading, 56)
-                            }
-                            Button { addExisting(account) } label: {
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(accentColor.opacity(0.2))
-                                            .frame(width: 36, height: 36)
-                                        Text(account.username.prefix(1).uppercased())
-                                            .font(.subheadline.bold())
-                                            .foregroundStyle(accentColor)
-                                    }
-                                    Text(account.username)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.white)
-                                    Spacer()
-                                    Image(systemName: "plus.circle.fill")
-                                        .foregroundStyle(accentColor)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isLoading)
-                        }
-                    }
-                } header: {
-                    String(localized: "Add existing account", bundle: AppState.currentBundle)
-                }
-
-                if !showLoginForm {
-                    Button {
-                        withAnimation(.spring(duration: 0.3)) { showLoginForm = true }
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack { Divider().overlay(Color.white.opacity(0.1)) }
-                            Text(String(localized: "Sign in as a different user", bundle: AppState.currentBundle))
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.4))
-                                .fixedSize()
-                            VStack { Divider().overlay(Color.white.opacity(0.1)) }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            // Login form
-            if !isAddingMode || knownUsers.isEmpty || showLoginForm {
-                VStack(spacing: 14) {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "person")
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.4))
-                                .frame(width: 20)
-                            TextField("", text: $username, prompt: Text(String(localized: "Username", bundle: AppState.currentBundle)).foregroundStyle(.white.opacity(0.25)))
-                                .textFieldStyle(.plain)
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                                .submitLabel(.next)
-                                .focused($focusedField, equals: .username)
-                                .foregroundStyle(.white)
-                                .tint(accentColor)
-                                .onSubmit { focusedField = .password }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 13)
-
-                        Divider().padding(.leading, 44)
-
-                        HStack(spacing: 10) {
-                            Image(systemName: "lock")
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.4))
-                                .frame(width: 20)
-                            SecureField("", text: $password, prompt: Text(String(localized: "Password", bundle: AppState.currentBundle)).foregroundStyle(.white.opacity(0.25)))
-                                .textFieldStyle(.plain)
-                                .submitLabel(.go)
-                                .focused($focusedField, equals: .password)
-                                .foregroundStyle(.white)
-                                .tint(accentColor)
-                                .onSubmit {
-                                    guard !username.isEmpty && !password.isEmpty else { return }
-                                    Task { await loginWithPassword() }
-                                }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 13)
-                    }
-                    .background(.ultraThinMaterial.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(
-                                errorMessage != nil ? JGColor.danger.opacity(0.5) : .white.opacity(0.08),
-                                lineWidth: 1
-                            )
-                    )
-
-                    if let error = errorMessage {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .font(.caption2)
-                            Text(error)
-                                .font(.caption)
-                        }
-                        .foregroundStyle(JGColor.danger.opacity(0.9))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-
-                    Button {
-                        Task { await loginWithPassword() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if isLoading {
-                                ProgressView().tint(.black)
-                            } else {
-                                Image(systemName: "arrow.right")
-                                Text(String(localized: "Sign In", bundle: AppState.currentBundle))
-                            }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(username.isEmpty || isLoading ? .black.opacity(0.3) : .black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background { Capsule().fill(username.isEmpty || isLoading ? .white.opacity(0.4) : .white) }
-                    }
-                    .disabled(username.isEmpty || isLoading)
-                }
-            }
-
-            // QuickConnect
-            if quickConnectEnabled {
-                quickConnectSection
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 48)
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
-    }
-
-    // MARK: - QuickConnect
-
-    private var quickConnectSection: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                VStack { Divider().overlay(Color.white.opacity(0.1)) }
-                Text(String(localized: "or", bundle: AppState.currentBundle))
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.35))
-                VStack { Divider().overlay(Color.white.opacity(0.1)) }
-            }
-
-            if let code = quickConnectCode {
-                VStack(spacing: 16) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bolt.fill")
-                            .font(.caption)
-                            .foregroundStyle(accentColor)
-                        Text(String(localized: "Quick Connect", bundle: AppState.currentBundle))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-
-                    HStack(spacing: 8) {
-                        ForEach(Array(code), id: \.self) { digit in
-                            Text(String(digit))
-                                .font(.system(size: 28, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .frame(width: 40, height: 48)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(.white.opacity(0.08))
-                                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(accentColor.opacity(0.3), lineWidth: 1))
-                                )
-                        }
-                    }
-
-                    Text(String(localized: "Enter this code in your Jellyfin dashboard to sign in.", bundle: AppState.currentBundle))
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.4))
-                        .multilineTextAlignment(.center)
-
-                    if quickConnectPolling {
-                        HStack(spacing: 6) {
-                            ProgressView().scaleEffect(0.65).tint(accentColor)
-                            Text(String(localized: "Waiting for approval\u{2026}", bundle: AppState.currentBundle))
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.4))
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(20)
-                .background(.ultraThinMaterial.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(accentColor.opacity(0.15), lineWidth: 1))
-            } else {
-                Button {
-                    focusedField = nil
-                    Task { await initiateQuickConnect() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "bolt.fill")
-                        Text(String(localized: "Quick Connect", bundle: AppState.currentBundle))
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(.regularMaterial, in: Capsule())
-                }
-                .disabled(isLoading)
-            }
-        }
-    }
-
-    // MARK: - Components
-
-    private func sectionCard<Content: View>(@ViewBuilder content: () -> Content, header: () -> String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(header())
-                .font(.caption)
-                .fontWeight(.medium)
-                .foregroundStyle(.white.opacity(0.4))
-                .textCase(.uppercase)
-                .padding(.horizontal, 4)
-
-            content()
-                .padding(12)
-                .background(.ultraThinMaterial.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
-                )
-        }
-    }
-
-    private func serverRow(name: String, url: String, icon: String, iconColor: Color) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(iconColor.opacity(0.15))
-                    .frame(width: 36, height: 36)
-                Image(systemName: icon)
-                    .font(.subheadline)
-                    .foregroundStyle(iconColor)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                Text(url)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.4))
-                    .lineLimit(1)
-            }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.2))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-    }
-
-    // MARK: - Data
-
-    private var isAddingMode: Bool { appState.isAddingAccount }
-
-    private var knownUsers: [SavedAccount] {
-        guard let info = serverInfo else { return [] }
-        var seen = Set<String>()
-        var result: [SavedAccount] = []
-        for account in appState.savedAccounts {
-            let matchesServer = (account.serverId.map { !$0.isEmpty && $0 == info.id } ?? false)
-                             || account.serverURL == normalizedURL
-            guard matchesServer, !seen.contains(account.userId) else { continue }
-            seen.insert(account.userId)
-            result.append(account)
-        }
-        return result
-    }
-
-    private var uniqueServers: [(url: String, name: String)] {
-        var seen = Set<String>()
-        var result: [(url: String, name: String)] = []
-        for account in appState.savedAccounts {
-            if !seen.contains(account.serverURL) {
-                seen.insert(account.serverURL)
-                result.append((url: account.serverURL, name: account.serverName))
-            }
-        }
-        return result
-    }
-
-    private var normalizedURL: String {
-        let scheme = useHTTPS ? "https" : "http"
-        let host = serverHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        let port = serverPort.trimmingCharacters(in: .whitespacesAndNewlines)
-        let skipPort = useHTTPS ? "443" : "80"
-        if port.isEmpty || port == skipPort {
-            return "\(scheme)://\(host)"
-        }
-        return "\(scheme)://\(host):\(port)"
-    }
-
-    private func parseURL(_ rawURL: String) {
-        var url = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if url.hasSuffix("/") { url = String(url.dropLast()) }
-
-        // Explicit scheme overrides auto-detection
-        var explicitScheme: Bool? = nil
-        if url.hasPrefix("https://") {
-            explicitScheme = true
-            url = String(url.dropFirst(8))
-        } else if url.hasPrefix("http://") {
-            explicitScheme = false
-            url = String(url.dropFirst(7))
-        }
-
-        if let colonIdx = url.lastIndex(of: ":") {
-            let portPart = String(url[url.index(after: colonIdx)...])
-            if portPart.allSatisfy(\.isNumber) && !portPart.isEmpty {
-                serverHost = String(url[..<colonIdx])
-                serverPort = portPart
-            } else {
-                serverHost = url
-            }
-        } else {
-            serverHost = url
-        }
-
-        if let scheme = explicitScheme {
-            useHTTPS = scheme
-        } else {
-            useHTTPS = hostLooksLikeDomain(serverHost)
-        }
-        // Only set default port if not explicitly parsed
-        if url.lastIndex(of: ":") == nil || !(url[url.index(after: url.lastIndex(of: ":")!)...]).allSatisfy(\.isNumber) {
-            serverPort = useHTTPS ? "443" : "8096"
-        }
-    }
-
-    /// Returns true if host looks like a public domain (→ HTTPS).
-    /// Returns false for IPs, simple hostnames (MagicDNS), localhost.
-    private func hostLooksLikeDomain(_ host: String) -> Bool {
-        let h = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if h.isEmpty { return false }
-
-        // IP address: all segments are numbers
-        let segments = h.split(separator: ".")
-        if segments.count == 4 && segments.allSatisfy({ $0.allSatisfy(\.isNumber) }) {
-            return false
-        }
-
-        // No dots = simple hostname (mac-mini, jellyfin, localhost)
-        if !h.contains(".") { return false }
-
-        // Has dots + not IP = domain name (stockholm.anilozturk.com)
-        return true
-    }
-
-    // MARK: - Server Actions
-
-    private func connect() async {
-        errorMessage = nil
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            let info = try await JellyfinAPI.shared.checkServer(url: normalizedURL)
-            serverInfo = info
-            withAnimation(.easeInOut(duration: 0.4)) { showLogin = true }
-            if !isAddingMode || knownUsers.isEmpty { focusedField = .username }
-            Task { await checkQuickConnect() }
-        } catch let error as JellyfinAPIError {
-            errorMessage = error.errorDescription
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: - Login Actions
-
-    private func loginWithPassword() async {
-        errorMessage = nil
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            let response = try await JellyfinAPI.shared.login(
-                serverURL: normalizedURL,
-                username: username,
-                password: password
-            )
-            if appState.isAddingAccount {
-                let isDuplicate = appState.addAccount(
-                    serverURL: normalizedURL,
-                    serverName: serverInfo?.serverName ?? "",
-                    userId: response.user.id,
-                    username: response.user.name,
-                    token: response.accessToken,
-                    serverId: response.serverId
-                )
-                if isDuplicate { showDuplicateAlert = true }
-            } else {
-                appState.login(
-                    serverURL: normalizedURL,
-                    serverName: serverInfo?.serverName ?? "",
-                    userId: response.user.id,
-                    username: response.user.name,
-                    token: response.accessToken,
-                    serverId: response.serverId
-                )
-            }
-        } catch let error as JellyfinAPIError {
-            errorMessage = error.errorDescription
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func addExisting(_ account: SavedAccount) {
-        let token = KeychainService.shared.getToken(forAccountId: account.tokenKey) ?? appState.token
-        let isDuplicate = appState.addAccount(
-            serverURL: normalizedURL,
-            serverName: serverInfo?.serverName ?? "",
-            userId: account.userId,
-            username: account.username,
-            token: token,
-            serverId: serverInfo?.id ?? ""
-        )
-        if isDuplicate { showDuplicateAlert = true }
-    }
-
-    // MARK: - QuickConnect Actions
-
-    private func checkQuickConnect() async {
-        quickConnectEnabled = (try? await JellyfinAPI.shared.quickConnectEnabled(serverURL: normalizedURL)) ?? false
-    }
-
-    private func initiateQuickConnect() async {
-        errorMessage = nil
-        do {
-            let result = try await JellyfinAPI.shared.quickConnectInitiate(serverURL: normalizedURL)
-            quickConnectCode = result.code
-            quickConnectSecret = result.secret
-            startPolling()
-        } catch let error as JellyfinAPIError {
-            errorMessage = error.errorDescription
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func startPolling() {
-        quickConnectPolling = true
-        quickConnectTask?.cancel()
-        quickConnectTask = Task {
-            guard let secret = quickConnectSecret else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
-                guard !Task.isCancelled else { return }
-                let authenticated = (try? await JellyfinAPI.shared.quickConnectCheck(serverURL: normalizedURL, secret: secret)) ?? false
-                if authenticated {
-                    await completeQuickConnect(secret: secret)
-                    return
-                }
-            }
-        }
-    }
-
-    private func completeQuickConnect(secret: String) async {
-        quickConnectPolling = false
-        isLoading = true
-        defer { isLoading = false }
-
-        do {
-            let response = try await JellyfinAPI.shared.quickConnectAuthenticate(serverURL: normalizedURL, secret: secret)
-            if appState.isAddingAccount {
-                let isDuplicate = appState.addAccount(
-                    serverURL: normalizedURL,
-                    serverName: serverInfo?.serverName ?? "",
-                    userId: response.user.id,
-                    username: response.user.name,
-                    token: response.accessToken,
-                    serverId: response.serverId
-                )
-                if isDuplicate { showDuplicateAlert = true }
-            } else {
-                appState.login(
-                    serverURL: normalizedURL,
-                    serverName: serverInfo?.serverName ?? "",
-                    userId: response.user.id,
-                    username: response.user.name,
-                    token: response.accessToken,
-                    serverId: response.serverId
-                )
-            }
-        } catch let error as JellyfinAPIError {
-            errorMessage = error.errorDescription
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-        quickConnectCode = nil
-        quickConnectSecret = nil
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

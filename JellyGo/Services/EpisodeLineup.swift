@@ -79,6 +79,24 @@ final class EpisodeLineup: ObservableObject {
         guard let url else { return }
         DownloadManager.saveItemDetails(episode)
         dm.startDownload(item: episode, qualityLabel: quality, downloadURL: url, appState: appState)
+        guard dm.isDownloading(episode.id) || dm.isQueued(episode.id) else { return }   // the paywall came up instead
+        // What the detail page saves with a download: all details, and the subtitles.
+        let server = appState.serverURL, user = appState.userId, token = appState.token
+        Task {
+            if let seriesId = episode.seriesId, DownloadManager.loadItemDetails(itemId: seriesId) == nil,
+               let series = try? await JellyfinAPI.shared.getItemDetails(
+                   serverURL: server, itemId: seriesId, userId: user, token: token) {
+                DownloadManager.saveItemDetails(series)
+            }
+            guard let full = try? await JellyfinAPI.shared.getItemDetails(
+                serverURL: server, itemId: episode.id, userId: user, token: token) else { return }
+            DownloadManager.saveItemDetails(full)
+            let subtitles = full.mediaStreams?.filter(\.canDownloadAsSRT) ?? []
+            if !subtitles.isEmpty {
+                dm.downloadSubtitles(itemId: full.id, mediaSourceId: full.mediaSources?.first?.id ?? full.id,
+                                     streams: subtitles, serverURL: server, token: token)
+            }
+        }
     }
 
     private static func bitrate(for label: String) -> Int? {

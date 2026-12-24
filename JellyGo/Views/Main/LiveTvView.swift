@@ -97,8 +97,10 @@ struct LiveTvView: View {
             }
         }) {
             if let ch = currentChannel {
-                JellyGoPlayerView(item: ch, vm: playerVM, externalVM: true)
-                    .environmentObject(appState)
+                PlayerStage { close in
+                    JellyGoPlayerView(item: ch, vm: playerVM, externalVM: true, onClose: close)
+                        .environmentObject(appState)
+                }
             }
         }
     }
@@ -162,12 +164,14 @@ struct LiveTvView: View {
     }
 
     private var favoritesStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let hasPrograms = favoriteChannels.contains { $0.currentProgram != nil }
+        return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 12) {
                 ForEach(favoriteChannels) { channel in
                     Button { selectChannel(channel) } label: {
                         LiveFavoriteCard(channel: channel, serverURL: vm.serverURL,
-                                         isPlaying: channel.id == currentChannel?.id)
+                                         isPlaying: channel.id == currentChannel?.id,
+                                         keepsProgramLine: hasPrograms)
                     }
                     .buttonStyle(.plain)
                     .hoverEffect(.lift)
@@ -213,22 +217,7 @@ struct LiveTvView: View {
         if playerVM.item?.id != channel.id {
             startPlaying(channel)
         }
-        goFullscreen()
-    }
-
-    private func goFullscreen() {
-        print("[LIVETV] goFullscreen called, setting isFullscreen=true")
-        if AppDelegate.allowsFreeRotation() {
-            isFullscreen = true
-            return
-        }
-        AppDelegate.orientationLock = .landscape
-        PlayerContainerView.rotate(to: .landscapeRight)
-        Task {
-            try? await Task.sleep(for: .milliseconds(300))
-            isFullscreen = true
-            print("[LIVETV] isFullscreen set to true")
-        }
+        openPlayer { isFullscreen = true }
     }
 
     private func startPlaying(_ channel: JellyfinItem) {
@@ -303,17 +292,17 @@ struct LiveTvView: View {
         } label: {
             HStack(spacing: 5) {
                 if let icon {
-                    Image(systemName: icon).font(.system(size: 11, weight: .bold))
+                    Image(systemName: icon).scaledFont(11, weight: .bold, upTo: 19)
                 }
                 Text(title)
                     .lineLimit(1)
                 if let count {
                     Text("\(count)")
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .scaledFont(11, weight: .semibold, upTo: 19).monospacedDigit()
                         .opacity(0.6)
                 }
             }
-                .font(.system(size: small ? 12 : 13, weight: .semibold))
+                .scaledFont(small ? 12 : 13, weight: .semibold, upTo: 22)
                 .foregroundStyle(selected ? Color.black : Color.primary)
                 .padding(.horizontal, small ? 10 : 12)
                 .padding(.vertical, small ? 5 : 7)
@@ -370,29 +359,14 @@ struct LiveChannelLogo: View {
     }
 }
 
-/// How far the programme on air has gone.
-struct ProgramProgress: View {
-    let progress: Double
-    var width: CGFloat? = nil
-
-    var body: some View {
-        Capsule()
-            .fill(.white.opacity(0.16))
-            .overlay(alignment: .leading) {
-                GeometryReader { g in
-                    Capsule().fill(JGColor.brandText).frame(width: g.size.width * min(max(progress, 0), 1))
-                }
-            }
-            .frame(width: width, height: 3)
-    }
-}
-
 // MARK: - Favourite Card
 
 private struct LiveFavoriteCard: View {
     let channel: JellyfinItem
     let serverURL: String
     let isPlaying: Bool
+    /// Keeps the cards of a row equally tall when only some channels have a programme's name.
+    let keepsProgramLine: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -400,7 +374,7 @@ private struct LiveFavoriteCard: View {
                 LiveChannelLogo(channel: channel, serverURL: serverURL, width: 48, height: 32)
                 Spacer(minLength: 0)
                 Text(String(localized: "LIVE", bundle: AppState.currentBundle))
-                    .font(.system(size: 11, weight: .bold))
+                    .scaledFont(11, weight: .bold, upTo: 15)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(JGColor.brand, in: RoundedRectangle(cornerRadius: 4))
@@ -408,13 +382,14 @@ private struct LiveFavoriteCard: View {
             .padding(.bottom, 2)
             Text(channel.name)
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            Text(channel.currentProgram?.name ?? String(localized: "No program info", bundle: AppState.currentBundle))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            ProgramProgress(progress: channel.currentProgram?.progress ?? 0)
-                .opacity(channel.currentProgram == nil ? 0 : 1)
+                .nameLines()
+            if keepsProgramLine {
+                Text(verbatim: channel.currentProgram?.name ?? " ")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityHidden(channel.currentProgram == nil)
+            }
         }
         .padding(12)
         .frame(width: 176, alignment: .leading)
@@ -452,20 +427,19 @@ private struct LiveChannelRow: View {
                         HStack(spacing: 6) {
                             Text(channel.name)
                                 .font(.body.weight(.medium))
-                                .lineLimit(1)
+                                .nameLines(reservesSpace: false)
                             if isPlaying {
                                 Image(systemName: "speaker.wave.2.fill")
                                     .font(.caption)
                                     .foregroundStyle(JGColor.brandText)
                             }
                         }
-                        Text(channel.currentProgram?.name ?? String(localized: "No program info", bundle: AppState.currentBundle))
-                            .font(.subheadline)
-                            .foregroundStyle(channel.currentProgram == nil ? .tertiary : .secondary)
-                            .lineLimit(1)
-                        if let progress = channel.currentProgram?.progress, progress > 0 {
-                            ProgramProgress(progress: progress, width: 64)
-                                .padding(.top, 2)
+                        // No times or progress: the guide's times are often wrong.
+                        if let program = channel.currentProgram {
+                            Text(program.name)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
                     Spacer(minLength: 0)

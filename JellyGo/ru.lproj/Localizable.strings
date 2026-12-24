@@ -89,7 +89,7 @@
 "Subtitles" = "Субтитры";
 "Enable by Default" = "Включить по умолчанию";
 "Home Screen" = "Главный экран";
-"Choose which sections appear on the home screen." = "Выберите, какие разделы отображать на главном экране.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "Выберите, какие разделы отображать на главном экране. Перетащите их, чтобы изменить порядок.";
 "Downloaded Content" = "Загруженный контент";
 "Image Cache" = "Кэш изображений";
 "Clear Cache" = "Очистить кэш";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "Удалить все загруженные эпизоды \"%@\"?";
 "Sign out of %@?" = "Выйти из %@?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Это приложение использует TMDB и API TMDB, но не одобрено, сертифицировано или иным образом утверждено TMDB.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "напр. Дом, Удалённый, VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "Новый адрес (оставьте пустым, чтобы не менять)";
 "No channels to show. Check the sources in Live TV Settings." = "Нет каналов для показа. Проверьте источники в настройках ТВ.";
 "No live channels found in this list." = "В этом списке нет каналов прямого эфира.";
-"No program info" = "Нет данных о передаче";
 "No tuners or guide providers on the server." = "На сервере нет тюнеров и источников телегида.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "Добавлять тюнеры и источники телегида на сервер может только администратор Jellyfin. Вы вошли как обычный пользователь.";
 "Only a server administrator can change Live TV sources on the server." = "Изменять источники ТВ на сервере может только администратор.";
@@ -523,3 +519,31 @@
 "Features" = "Функции";
 "None" = "Нет";
 "Shows Live TV as a tab at the bottom of the screen." = "Показывает ТВ отдельной вкладкой внизу экрана.";
+
+/* Library tab */
+"Sort" = "Сортировка";
+"Date Added" = "Дата добавления";
+"In Progress" = "В процессе";
+"Go Online" = "Вернуться в сеть";
+
+/* Playback and downloads */
+"Play from Beginning" = "Смотреть с начала";
+"Sleep Timer" = "Таймер сна";
+"End of Episode" = "Конец серии";
+"End of Movie" = "Конец фильма";
+"Ends at %@" = "Закончится в %@";
+"Download movies and episodes to watch them without a connection." = "Скачивайте фильмы и серии, чтобы смотреть без подключения.";
+
+/* Entry screen */
+"Servers" = "Серверы";
+"Port" = "Порт";
+"Connection type" = "Тип соединения";
+"Scan your network or enter the address of your Jellyfin server." = "Выполните поиск в сети или введите адрес вашего сервера Jellyfin.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "Сервер не найден. Это устройство в одной сети с сервером? Адрес можно ввести вручную.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo не разрешено искать устройства в вашей сети. Это можно изменить в Настройках.";
+"This address only works with https." = "Этот адрес работает только по https.";
+"No secure connection. Check the port and the server's certificate." = "Нет безопасного соединения. Проверьте порт и сертификат сервера.";
+"The server can't be reached. Check the address and the port." = "Сервер недоступен. Проверьте адрес и порт.";
+"All its saved addresses are removed from this device:" = "Все сохранённые адреса будут удалены с этого устройства:";
+"Remove Only This Address" = "Удалить только этот адрес";
+"You will continue as %@." = "Затем вы продолжите как %@.";

@@ -89,7 +89,7 @@
 "Subtitles" = "字幕";
 "Enable by Default" = "デフォルトで有効化";
 "Home Screen" = "ホーム画面";
-"Choose which sections appear on the home screen." = "ホーム画面に表示するセクションを選択します。";
+"Choose which sections appear on the home screen. Drag them to change their order." = "ホーム画面に表示するセクションを選択します。ドラッグして順番を変更できます。";
 "Downloaded Content" = "ダウンロード済みコンテンツ";
 "Image Cache" = "画像キャッシュ";
 "Clear Cache" = "キャッシュを消去";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "\"%@\"のダウンロード済みエピソードをすべて削除しますか？";
 "Sign out of %@?" = "%@からサインアウトしますか？";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "このアプリはTMDBおよびTMDB APIを使用していますが、TMDBによる承認、認定、その他の承認は受けていません。";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "例：自宅、リモート、VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "新しいアドレス（変更しない場合は空欄）";
 "No channels to show. Check the sources in Live TV Settings." = "表示できるチャンネルがありません。ライブ TV 設定でソースを確認してください。";
 "No live channels found in this list." = "このリストにライブチャンネルが見つかりません。";
-"No program info" = "番組情報なし";
 "No tuners or guide providers on the server." = "サーバーにチューナーや番組表プロバイダはありません。";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "サーバーにチューナーや番組表プロバイダを追加できるのは Jellyfin の管理者だけです。現在は一般ユーザーでサインインしています。";
 "Only a server administrator can change Live TV sources on the server." = "サーバーのライブ TV ソースを変更できるのはサーバー管理者だけです。";
@@ -523,3 +519,31 @@
 "Features" = "機能";
 "None" = "なし";
 "Shows Live TV as a tab at the bottom of the screen." = "ライブTVを画面下部のタブとして表示します。";
+
+/* Library tab */
+"Sort" = "並べ替え";
+"Date Added" = "追加日";
+"In Progress" = "視聴中";
+"Go Online" = "オンラインに戻る";
+
+/* Playback and downloads */
+"Play from Beginning" = "最初から再生";
+"Sleep Timer" = "スリープタイマー";
+"End of Episode" = "エピソードの終わり";
+"End of Movie" = "映画の終わり";
+"Ends at %@" = "%@に終了";
+"Download movies and episodes to watch them without a connection." = "映画やエピソードをダウンロードすると、オフラインで視聴できます。";
+
+/* Entry screen */
+"Servers" = "サーバー";
+"Port" = "ポート";
+"Connection type" = "接続の種類";
+"Scan your network or enter the address of your Jellyfin server." = "ネットワークをスキャンするか、Jellyfinサーバーのアドレスを入力してください。";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "サーバーが見つかりません。このデバイスはサーバーと同じネットワークにありますか？アドレスを入力することもできます。";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGoにはネットワーク上のデバイスを検索する許可がありません。設定で変更できます。";
+"This address only works with https." = "このアドレスはhttpsでのみ使用できます。";
+"No secure connection. Check the port and the server's certificate." = "安全な接続を確立できません。ポートとサーバーの証明書を確認してください。";
+"The server can't be reached. Check the address and the port." = "サーバーに接続できません。アドレスとポートを確認してください。";
+"All its saved addresses are removed from this device:" = "保存済みのアドレスがすべてこのデバイスから削除されます：";
+"Remove Only This Address" = "このアドレスだけを削除";
+"You will continue as %@." = "その後は%@として続行します。";

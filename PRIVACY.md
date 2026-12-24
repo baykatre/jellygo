@@ -10,10 +10,7 @@ JellyGo is a client for **your own** Jellyfin media server. It talks to that ser
 
 ## 1. What JellyGo connects to
 
-JellyGo is a native player for [Jellyfin](https://jellyfin.org/), an open-source media server that you — or someone you trust — host and control. Everything the app shows you comes from two places:
-
-- **Your Jellyfin server.** The address you enter, your login, and every request for a poster, a video stream, or a "mark as watched" action goes directly from your device to that server over the network you configure. We have no server in the middle and no copy of any of it.
-- **The Movie Database (TMDb).** The server-selection screen shows a handful of trending posters fetched anonymously from TMDb's public API, purely for visual decoration before you're signed in. These requests don't include your name, your server address, or any other identifying information.
+JellyGo is a native player for [Jellyfin](https://jellyfin.org/), an open-source media server that you — or someone you trust — host and control. Everything the app shows you comes from one place, your Jellyfin server. The address you enter, your login, and every request for a poster, a video stream, or a "mark as watched" action goes directly from your device to that server over the network you configure. We have no server in the middle and no copy of any of it.
 
 ## 2. What we don't collect
 

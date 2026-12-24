@@ -28,6 +28,21 @@ final class ImageCache {
         memoryCache.object(forKey: url.absoluteString as NSString)
     }
 
+    /// The poster of an item that was last shown, in whatever size, if it is still in memory.
+    func poster(ofItem id: String) -> UIImage? {
+        memoryCache.object(forKey: Self.posterKey(id))
+    }
+
+    private static func posterKey(_ id: String) -> NSString { "poster-\(id)" as NSString }
+
+    private func remember(_ image: UIImage, for url: URL, cost: Int = 0) {
+        memoryCache.setObject(image, forKey: url.absoluteString as NSString, cost: cost)
+        let path = url.pathComponents // …/Items/<id>/Images/Primary
+        if path.count >= 4, path.suffix(2) == ["Images", "Primary"] {
+            memoryCache.setObject(image, forKey: Self.posterKey(path[path.count - 3]))
+        }
+    }
+
     // MARK: - Fetch (memory → disk → network, disk/network always off the main thread)
 
     /// `networkPriority` is a URLSessionTask priority (0.0–1.0). Foreground/on-screen
@@ -37,7 +52,7 @@ final class ImageCache {
         if let img = memoryCachedImage(for: url) { return img }
 
         if let img = await readFromDisk(url: url) {
-            memoryCache.setObject(img, forKey: url.absoluteString as NSString)
+            remember(img, for: url)
             return img
         }
 
@@ -100,7 +115,7 @@ final class ImageCache {
     // MARK: - Private
 
     private func store(data: Data, image: UIImage, for url: URL) {
-        memoryCache.setObject(image, forKey: url.absoluteString as NSString, cost: data.count)
+        remember(image, for: url, cost: data.count)
         let file = cacheFile(for: url)
         queue.async(flags: .barrier) {
             try? data.write(to: file, options: .atomic)

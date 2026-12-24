@@ -5,12 +5,17 @@ struct PlayerContainerView: View {
     let item: JellyfinItem
     var localURL: URL? = nil
     var qualityOverride: VideoQuality? = nil
+    /// "Play from Beginning" instead of going on from the saved place.
+    var fromStart = false
     @EnvironmentObject private var appState: AppState
     @StateObject private var vm = PlayerViewModel()
 
     var body: some View {
-        JellyGoPlayerView(item: item, localURL: localURL, qualityOverride: qualityOverride, vm: vm)
-            .environmentObject(appState)
+        PlayerStage { close in
+            JellyGoPlayerView(item: item, localURL: localURL, qualityOverride: qualityOverride, fromStart: fromStart,
+                              vm: vm, onClose: close)
+                .environmentObject(appState)
+        }
     }
 
     /// Requests a device orientation change on compact phones (iPad and unfolded iPhone Duo

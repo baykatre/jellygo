@@ -89,7 +89,7 @@
 "Subtitles" = "Субтитри";
 "Enable by Default" = "Увімкнути за замовчуванням";
 "Home Screen" = "Головний екран";
-"Choose which sections appear on the home screen." = "Оберіть, які розділи відображати на головному екрані.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "Оберіть, які розділи відображати на головному екрані. Перетягніть їх, щоб змінити порядок.";
 "Downloaded Content" = "Завантажений контент";
 "Image Cache" = "Кеш зображень";
 "Clear Cache" = "Очистити кеш";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "Видалити всі завантажені епізоди \"%@\"?";
 "Sign out of %@?" = "Вийти з %@?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Цей додаток використовує TMDB та API TMDB, але не схвалений, сертифікований або іншим чином затверджений TMDB.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "напр. Дім, Віддалений, VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "Нова адреса (залиште порожньою, щоб не змінювати)";
 "No channels to show. Check the sources in Live TV Settings." = "Немає каналів для показу. Перевірте джерела в налаштуваннях ТБ.";
 "No live channels found in this list." = "У цьому списку немає каналів прямого ефіру.";
-"No program info" = "Немає даних про передачу";
 "No tuners or guide providers on the server." = "На сервері немає тюнерів і джерел телегіда.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "Додавати тюнери й джерела телегіда на сервер може лише адміністратор Jellyfin. Ви ввійшли як звичайний користувач.";
 "Only a server administrator can change Live TV sources on the server." = "Змінювати джерела ТБ на сервері може лише адміністратор.";
@@ -523,3 +519,31 @@
 "Features" = "Функції";
 "None" = "Немає";
 "Shows Live TV as a tab at the bottom of the screen." = "Показує ТБ окремою вкладкою внизу екрана.";
+
+/* Library tab */
+"Sort" = "Сортування";
+"Date Added" = "Дата додавання";
+"In Progress" = "У процесі";
+"Go Online" = "Повернутися в мережу";
+
+/* Playback and downloads */
+"Play from Beginning" = "Дивитися спочатку";
+"Sleep Timer" = "Таймер сну";
+"End of Episode" = "Кінець серії";
+"End of Movie" = "Кінець фільму";
+"Ends at %@" = "Закінчиться о %@";
+"Download movies and episodes to watch them without a connection." = "Завантажуйте фільми та серії, щоб дивитися без з’єднання.";
+
+/* Entry screen */
+"Servers" = "Сервери";
+"Port" = "Порт";
+"Connection type" = "Тип з'єднання";
+"Scan your network or enter the address of your Jellyfin server." = "Виконайте пошук у мережі або введіть адресу вашого сервера Jellyfin.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "Сервер не знайдено. Цей пристрій в одній мережі із сервером? Адресу можна ввести вручну.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo не дозволено шукати пристрої у вашій мережі. Це можна змінити в Параметрах.";
+"This address only works with https." = "Ця адреса працює лише через https.";
+"No secure connection. Check the port and the server's certificate." = "Немає безпечного з'єднання. Перевірте порт і сертифікат сервера.";
+"The server can't be reached. Check the address and the port." = "Сервер недоступний. Перевірте адресу та порт.";
+"All its saved addresses are removed from this device:" = "Усі збережені адреси буде видалено з цього пристрою:";
+"Remove Only This Address" = "Видалити лише цю адресу";
+"You will continue as %@." = "Потім ви продовжите як %@.";

@@ -89,7 +89,7 @@
 "Subtitles" = "字幕";
 "Enable by Default" = "默认启用";
 "Home Screen" = "主屏幕";
-"Choose which sections appear on the home screen." = "选择主屏幕上显示的版块。";
+"Choose which sections appear on the home screen. Drag them to change their order." = "选择主屏幕上显示的版块。拖动可更改顺序。";
 "Downloaded Content" = "已下载内容";
 "Image Cache" = "图片缓存";
 "Clear Cache" = "清除缓存";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "删除\"%@\"的所有已下载剧集？";
 "Sign out of %@?" = "退出 %@？";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "本应用使用 TMDB 和 TMDB API，但未经 TMDB 认可、认证或以其他方式批准。";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "例如：家庭、远程、VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "新地址（留空则保持不变）";
 "No channels to show. Check the sources in Live TV Settings." = "没有可显示的频道。请在直播电视设置中检查来源。";
 "No live channels found in this list." = "此列表中未找到直播频道。";
-"No program info" = "暂无节目信息";
 "No tuners or guide providers on the server." = "服务器上没有调谐器或节目单提供方。";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "只有 Jellyfin 管理员可以向服务器添加调谐器和节目单提供方。你当前以普通用户身份登录。";
 "Only a server administrator can change Live TV sources on the server." = "只有服务器管理员可以更改服务器上的直播电视来源。";
@@ -523,3 +519,31 @@
 "Features" = "功能";
 "None" = "无";
 "Shows Live TV as a tab at the bottom of the screen." = "在屏幕底部以标签显示直播电视。";
+
+/* Library tab */
+"Sort" = "排序";
+"Date Added" = "添加日期";
+"In Progress" = "观看中";
+"Go Online" = "恢复在线";
+
+/* Playback and downloads */
+"Play from Beginning" = "从头播放";
+"Sleep Timer" = "睡眠定时器";
+"End of Episode" = "本集结束时";
+"End of Movie" = "影片结束时";
+"Ends at %@" = "%@ 结束";
+"Download movies and episodes to watch them without a connection." = "下载电影和剧集，无需网络即可观看。";
+
+/* Entry screen */
+"Servers" = "服务器";
+"Port" = "端口";
+"Connection type" = "连接类型";
+"Scan your network or enter the address of your Jellyfin server." = "扫描网络，或输入您的 Jellyfin 服务器地址。";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "未找到服务器。此设备与服务器在同一网络中吗？您也可以输入地址。";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo 未获准查找您网络中的设备。您可以在“设置”中更改。";
+"This address only works with https." = "此地址仅支持 https。";
+"No secure connection. Check the port and the server's certificate." = "无法建立安全连接。请检查端口和服务器证书。";
+"The server can't be reached. Check the address and the port." = "无法连接服务器。请检查地址和端口。";
+"All its saved addresses are removed from this device:" = "所有已保存的地址都将从此设备删除：";
+"Remove Only This Address" = "仅删除此地址";
+"You will continue as %@." = "之后将以 %@ 的身份继续。";

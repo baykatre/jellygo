@@ -89,7 +89,7 @@
 "Subtitles" = "Subtitles";
 "Enable by Default" = "Enable by Default";
 "Home Screen" = "Home Screen";
-"Choose which sections appear on the home screen." = "Choose which sections appear on the home screen.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "Choose which sections appear on the home screen. Drag them to change their order.";
 "Downloaded Content" = "Downloaded Content";
 "Image Cache" = "Image Cache";
 "Clear Cache" = "Clear Cache";
@@ -295,9 +295,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "Remove all downloaded episodes of \"%@\"?";
 "Sign out of %@?" = "Sign out of %@?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "e.g. Home, Remote, VPN…";
 
@@ -394,7 +391,6 @@
 "New address (leave empty to keep)" = "New address (leave empty to keep)";
 "No channels to show. Check the sources in Live TV Settings." = "No channels to show. Check the sources in Live TV Settings.";
 "No live channels found in this list." = "No live channels found in this list.";
-"No program info" = "No program info";
 "No tuners or guide providers on the server." = "No tuners or guide providers on the server.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user.";
 "Only a server administrator can change Live TV sources on the server." = "Only a server administrator can change Live TV sources on the server.";
@@ -523,3 +519,31 @@
 "Features" = "Features";
 "None" = "None";
 "Shows Live TV as a tab at the bottom of the screen." = "Shows Live TV as a tab at the bottom of the screen.";
+
+/* Library tab */
+"Sort" = "Sort";
+"Date Added" = "Date Added";
+"In Progress" = "In Progress";
+"Go Online" = "Go Online";
+
+/* Playback and downloads */
+"Play from Beginning" = "Play from Beginning";
+"Sleep Timer" = "Sleep Timer";
+"End of Episode" = "End of Episode";
+"End of Movie" = "End of Movie";
+"Ends at %@" = "Ends at %@";
+"Download movies and episodes to watch them without a connection." = "Download movies and episodes to watch them without a connection.";
+
+/* Entry screen */
+"Servers" = "Servers";
+"Port" = "Port";
+"Connection type" = "Connection type";
+"Scan your network or enter the address of your Jellyfin server." = "Scan your network or enter the address of your Jellyfin server.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "No server found. Is this device on the same network as the server? You can also enter the address.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo isn't allowed to look for devices on your network. You can change this in Settings.";
+"This address only works with https." = "This address only works with https.";
+"No secure connection. Check the port and the server's certificate." = "No secure connection. Check the port and the server's certificate.";
+"The server can't be reached. Check the address and the port." = "The server can't be reached. Check the address and the port.";
+"All its saved addresses are removed from this device:" = "All its saved addresses are removed from this device:";
+"Remove Only This Address" = "Remove Only This Address";
+"You will continue as %@." = "You will continue as %@.";

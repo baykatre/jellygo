@@ -1,0 +1,148 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.10980,0.04706,0.07843,1.00000",
+          "srgb:0.03922,0.02353,0.03529,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.07059,0.04706,0.05882,1.00000",
+          "srgb:0.02745,0.01961,0.02353,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "tinted",
+      "value": "system-dark"
+    }
+  ],
+  "groups": [
+    {
+      "name": "On yuzey",
+      "layers": [
+        {
+          "name": "2-on-yuzey",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "extended-gray:1.00000,1.00000",
+                  "extended-gray:0.90000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.45,
+                    "y": 0.18
+                  },
+                  "stop": {
+                    "x": 0.45,
+                    "y": 0.84
+                  }
+                }
+              }
+            }
+          ],
+          "image-name-specializations": [
+            {
+              "value": "2-on-yuzey.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "2-on-yuzey-koyu.svg"
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Arka yuzey",
+      "layers": [
+        {
+          "name": "1-arka-yuzey",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "extended-gray:0.70000,1.00000",
+                  "extended-gray:0.62000,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.62,
+                    "y": 0.28
+                  },
+                  "stop": {
+                    "x": 0.78,
+                    "y": 0.64
+                  }
+                }
+              }
+            }
+          ],
+          "image-name-specializations": [
+            {
+              "value": "1-arka-yuzey.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "1-arka-yuzey-koyu.svg"
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.2
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

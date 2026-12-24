@@ -89,7 +89,7 @@
 "Subtitles" = "زیرنویس";
 "Enable by Default" = "فعال‌سازی پیش‌فرض";
 "Home Screen" = "صفحه اصلی";
-"Choose which sections appear on the home screen." = "انتخاب کنید کدام بخش‌ها در صفحه اصلی نمایش داده شوند.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "انتخاب کنید کدام بخش‌ها در صفحه اصلی نمایش داده شوند. برای تغییر ترتیب، آن‌ها را بکشید.";
 "Downloaded Content" = "محتوای دانلود شده";
 "Image Cache" = "حافظه تصاویر";
 "Clear Cache" = "پاک کردن حافظه";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "همه قسمت‌های دانلود شده \"%@\" حذف شوند؟";
 "Sign out of %@?" = "از %@ خارج شوید؟";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "این برنامه از TMDB و API‌های TMDB استفاده می‌کند اما توسط TMDB تأیید، گواهی یا تصویب نشده است.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "مثلاً خانه، ریموت، VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "نشانی جدید (برای حفظ، خالی بگذارید)";
 "No channels to show. Check the sources in Live TV Settings." = "کانالی برای نمایش نیست. منابع را در تنظیمات تلویزیون زنده بررسی کنید.";
 "No live channels found in this list." = "در این فهرست کانال زنده‌ای پیدا نشد.";
-"No program info" = "اطلاعات برنامه موجود نیست";
 "No tuners or guide providers on the server." = "روی سرور تیونر یا ارائه‌دهندهٔ راهنما وجود ندارد.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "فقط مدیر Jellyfin می‌تواند تیونر و ارائه‌دهندهٔ راهنما را به سرور بیفزاید. شما با کاربر عادی وارد شده‌اید.";
 "Only a server administrator can change Live TV sources on the server." = "فقط مدیر سرور می‌تواند منابع تلویزیون زنده را روی سرور تغییر دهد.";
@@ -523,3 +519,31 @@
 "Features" = "ویژگی‌ها";
 "None" = "هیچ";
 "Shows Live TV as a tab at the bottom of the screen." = "تلویزیون زنده را به‌صورت زبانه‌ای در پایین صفحه نشان می‌دهد.";
+
+/* Library tab */
+"Sort" = "مرتب‌سازی";
+"Date Added" = "تاریخ افزودن";
+"In Progress" = "در حال تماشا";
+"Go Online" = "آنلاین شدن";
+
+/* Playback and downloads */
+"Play from Beginning" = "پخش از ابتدا";
+"Sleep Timer" = "تایمر خواب";
+"End of Episode" = "پایان قسمت";
+"End of Movie" = "پایان فیلم";
+"Ends at %@" = "پایان: %@";
+"Download movies and episodes to watch them without a connection." = "فیلم‌ها و قسمت‌ها را دانلود کنید تا بدون اتصال تماشا کنید.";
+
+/* Entry screen */
+"Servers" = "سرورها";
+"Port" = "درگاه";
+"Connection type" = "نوع اتصال";
+"Scan your network or enter the address of your Jellyfin server." = "شبکهٔ خود را جستجو کنید یا نشانی سرور Jellyfin خود را وارد کنید.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "سروری پیدا نشد. آیا این دستگاه در همان شبکهٔ سرور است؟ می‌توانید نشانی را هم وارد کنید.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo اجازهٔ جستجوی دستگاه‌های شبکهٔ شما را ندارد. می‌توانید این را در تنظیمات تغییر دهید.";
+"This address only works with https." = "این نشانی فقط با https کار می‌کند.";
+"No secure connection. Check the port and the server's certificate." = "اتصال امن برقرار نشد. درگاه و گواهی سرور را بررسی کنید.";
+"The server can't be reached. Check the address and the port." = "سرور در دسترس نیست. نشانی و درگاه را بررسی کنید.";
+"All its saved addresses are removed from this device:" = "همهٔ آدرس‌های ذخیره‌شدهٔ آن از این دستگاه حذف می‌شود:";
+"Remove Only This Address" = "فقط این آدرس حذف شود";
+"You will continue as %@." = "پس از آن با %@ ادامه می‌دهید.";

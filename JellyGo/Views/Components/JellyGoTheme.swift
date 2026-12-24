@@ -36,3 +36,59 @@ nonisolated enum JGColor {
     /// Image placeholders and empty surfaces.
     static let placeholder = Color(red: 0.102, green: 0.094, blue: 0.114) // #1A181D
 }
+
+// MARK: - Fonts
+
+/// An exact size that follows the text size set on the phone, up to `limit` where there is no more room.
+private struct ScaledFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+    private let limit: CGFloat
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design, limit: CGFloat) {
+        // Grows like the text style nearest to it.
+        let style: Font.TextStyle = switch size {
+        case ..<12: .caption2
+        case ..<13: .caption
+        case ..<14: .footnote
+        case ..<16: .subheadline
+        case ..<19: .body
+        case ..<28: .title2
+        default: .title
+        }
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+        self.weight = weight
+        self.design = design
+        self.limit = limit
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: min(size, limit), weight: weight, design: design))
+    }
+}
+
+extension View {
+    /// For words; symbols in round buttons of a fixed size keep `.font(.system(size:))`.
+    func scaledFont(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default,
+                    upTo limit: CGFloat) -> some View {
+        modifier(ScaledFont(size: size, weight: weight, design: design, limit: limit))
+    }
+}
+
+/// A name on a card or in a row: one line, two with very large text, where one holds only a few letters.
+private struct NameLines: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let reservesSpace: Bool
+
+    func body(content: Content) -> some View {
+        content.lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: reservesSpace)
+    }
+}
+
+extension View {
+    /// `reservesSpace` for cards side by side: what is below the names stays on one line.
+    func nameLines(reservesSpace: Bool = true) -> some View {
+        modifier(NameLines(reservesSpace: reservesSpace))
+    }
+}

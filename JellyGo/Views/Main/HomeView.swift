@@ -7,8 +7,21 @@ enum SettingsRoute: Hashable {
     case settings, downloadSettings, downloads
 }
 
+extension View {
+    /// The pages of `SettingsRoute`, on the root of a stack that opens them.
+    func settingsPages() -> some View {
+        navigationDestination(for: SettingsRoute.self) { route in
+            switch route {
+            case .settings: SettingsView(pathBased: true)
+            case .downloadSettings: StorageSettingsView(pathBased: true)
+            case .downloads: DownloadsView(embedded: true)
+            }
+        }
+    }
+}
+
 private enum MainTab: Hashable {
-    case home, explore, liveTv, downloads, search
+    case home, explore, libraries, liveTv, downloads, search
     case library(String)
 }
 
@@ -22,15 +35,17 @@ struct HomeView: View {
     @StateObject private var liveTvVM = LiveTvViewModel()
     @StateObject private var liveTvPlayerVM = PlayerViewModel()
     @State private var heroPlayItem: JellyfinItem?
-    @State private var autoPlayItem: JellyfinItem?
     @State private var downloadBanner: PausedDownload?
     @State private var bannerTask: Task<Void, Never>?
     @State private var selectedTab: MainTab = .home
-    @State private var homePath = NavigationPath()
+    @StateObject private var navigator = StackNavigator()
     @State private var heroPullDown: CGFloat = 0
     @State private var heroScrollOffset: CGFloat = 0
     @State private var homeViewportSize: CGSize = .zero
+    /// The row of "Home" and the profile, which floats over the page on iPhone.
+    @ScaledMetric(relativeTo: .largeTitle) private var titleRowHeight: CGFloat = 48
     @State private var showOverlay = true
+    @State private var scrolledPastHero = false
     @State private var showIPadSettings = false
 
     var body: some View {
@@ -39,8 +54,16 @@ struct HomeView: View {
                 mainTab
             }
 
-            Tab(String(localized: "Explore", bundle: AppState.currentBundle), systemImage: "safari.fill", value: MainTab.explore) {
-                ExploreView(vm: exploreVM)
+            // iPad reaches its libraries from the sidebar and keeps Explore. On iPhone the Library
+            // tab stands in its place: Explore's top rated, favourites and genres are in there.
+            if AppDelegate.isPad {
+                Tab(String(localized: "Explore", bundle: AppState.currentBundle), systemImage: "safari.fill", value: MainTab.explore) {
+                    ExploreView(vm: exploreVM)
+                }
+            } else {
+                Tab(String(localized: "Library", bundle: AppState.currentBundle), systemImage: "rectangle.stack.fill", value: MainTab.libraries) {
+                    LibraryBrowseView()
+                }
             }
 
             if appState.experimentalLiveTv {
@@ -70,7 +93,7 @@ struct HomeView: View {
                 TabSection(String(localized: "Libraries", bundle: AppState.currentBundle)) {
                     ForEach(sidebarLibraries) { library in
                         Tab(library.name, systemImage: libraryIcon(for: library), value: MainTab.library(library.id)) {
-                            NavigationStack {
+                            ItemStack {
                                 LibraryView(library: library)
                             }
                         }
@@ -136,24 +159,20 @@ struct HomeView: View {
                 liveTvPlayerVM.togglePip()
             }
         }
-        .task(id: appState.serverValidated) {
+        // One task for both: signing in changes them together, and two would load everything twice.
+        .task(id: appState.serverValidated ? appState.sessionId : nil) {
             guard appState.serverValidated else { return }
             await vm.load(appState: appState)
-            Task { await exploreVM.load(appState: appState) }
-            Task { await liveTvVM.load(appState: appState) }
-        }
-        .task(id: appState.sessionId) {
-            // Session changed (account switch) → reload if already validated
-            guard appState.serverValidated else { return }
-            await vm.load(appState: appState)
-            Task { await exploreVM.load(appState: appState) }
+            if AppDelegate.isPad { Task { await exploreVM.load(appState: appState) } }
             Task { await liveTvVM.load(appState: appState) }
         }
         .onReceive(dm.downloadStarted) { started in
             bannerTask?.cancel()
+            // The Downloads page shows it itself.
+            guard selectedTab != .downloads else { return }
             withAnimation { downloadBanner = started }
             bannerTask = Task {
-                try? await Task.sleep(for: .seconds(6))
+                try? await Task.sleep(for: .seconds(3))
                 guard !Task.isCancelled else { return }
                 withAnimation { downloadBanner = nil }
             }
@@ -164,7 +183,7 @@ struct HomeView: View {
         Button {
             withAnimation { downloadBanner = nil }
             bannerTask?.cancel()
-            if appState.showDownloadsTab { selectedTab = .downloads } else { selectedTab = .home; homePath.append(SettingsRoute.downloads) }
+            if appState.showDownloadsTab { selectedTab = .downloads } else { selectedTab = .home; navigator.open(SettingsRoute.downloads) }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle.fill")
@@ -197,12 +216,17 @@ struct HomeView: View {
 
     // MARK: - Main Tab
 
+    /// Nothing wide at the top (the server has no backdrops): the page starts under its title
+    /// instead of at the edge of the screen.
+    private var hasNoHero: Bool { !vm.isLoading && vm.featuredItems.isEmpty }
+
     private var mainTab: some View {
-        NavigationStack(path: $homePath) {
+        NavigationStack(path: $navigator.path) {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
 
-                    // Hero Banner
+                    // Hero Banner. In one place, to fade from the one to the other.
+                    ZStack(alignment: .top) {
                     if vm.isLoading {
                         HeroBannerPlaceholder(viewportSize: homeViewportSize)
                     } else if !vm.featuredItems.isEmpty {
@@ -212,37 +236,32 @@ struct HomeView: View {
                             pullDown: heroPullDown,
                             scrollOffset: heroScrollOffset,
                             viewportSize: homeViewportSize,
-                            onPlay: { item in
-                                homePath.append(item)
-                            },
+                            // Like the cards below: the page opens and playback starts, for a
+                            // series with the episode it is at.
+                            onPlay: { navigator.open(AutoPlay(item: $0)) },
+                            onTap: { navigator.open($0) }
                         )
+                        .id(vm.featuredItems.map(\.id)) // it counts places in the list
+                    }
                     }
 
                     // Content
                     VStack(alignment: .leading, spacing: 32) {
-                        if appState.showContinueWatching && !vm.continueWatching.isEmpty {
-                            continueWatchingSection
-                        }
-                        if appState.showNextUp && !vm.nextUp.isEmpty {
-                            nextUpSection
-                        }
-                        if appState.showLatestMovies && !vm.latestMovies.isEmpty {
-                            latestMoviesSection
-                        }
-                        if appState.showLatestShows && !vm.latestShows.isEmpty {
-                            latestShowsSection
-                        }
+                        ForEach(appState.homeSectionOrder) { homeSection($0) }
+                        if vm.isLoading && vm.continueWatching.isEmpty && vm.latestMovies.isEmpty { CardRowPlaceholder() }
                         if !vm.isLoading && vm.continueWatching.isEmpty && vm.nextUp.isEmpty &&
                            vm.latestMovies.isEmpty && vm.latestShows.isEmpty {
                             emptyView
                         }
                     }
-                    .padding(.top, 28)
+                    .padding(.top, !hasNoHero ? 28 : horizontalSizeClass == .regular ? 14 : titleRowHeight + 14)
                     .padding(.bottom, 40)
                 }
             }
-            .ignoresSafeArea(edges: .top)
-            .scrollEdgeEffectHidden(true, for: .top)
+            .scrollClipDisabled(!hasNoHero) // see `PastScreen`
+            .ignoresSafeArea(edges: hasNoHero ? [] : .top)
+            .heroTopFade(isPast: $scrolledPastHero, viewportHeight: homeViewportSize.height,
+                         cover: horizontalSizeClass == .regular ? .bar : .clock)
             // With the bottom inset, so the hero keeps its height when a pushed page hides the tab bar.
             .onGeometryChange(for: CGSize.self) {
                 CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.bottom)
@@ -280,23 +299,13 @@ struct HomeView: View {
                     .sharedBackgroundVisibility(.hidden)
                 }
             }
+            .settlesTabBar()
             .overlay(alignment: .top) {
                 if horizontalSizeClass != .regular {
-                    HStack {
-                        Text(String(localized: "Home", bundle: AppState.currentBundle))
-                            .font(.largeTitle.bold())
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-
-                        Spacer()
-
-                        ProfileMenu { homePath.append(SettingsRoute.settings) }
+                    HeroPageTitle(title: String(localized: "Home", bundle: AppState.currentBundle),
+                                  isPastHero: scrolledPastHero, isShown: showOverlay) {
+                        ProfileMenu { navigator.open(SettingsRoute.settings) }
                     }
-                    .padding(.horizontal, 20)
-                    .pageTitleTopPadding()
-                    .frame(minHeight: 44)
-                    .opacity(showOverlay ? 1 : 0)
-                    .offset(y: showOverlay ? 0 : -20)
                 }
             }
             .sheet(isPresented: $showIPadSettings) {
@@ -304,22 +313,12 @@ struct HomeView: View {
                     .environmentObject(appState)
                     .environmentObject(dm)
             }
-            .navigationDestination(for: SettingsRoute.self) { route in
-                switch route {
-                case .settings:
-                    SettingsView(pathBased: true)
-                case .downloadSettings:
-                    StorageSettingsView(pathBased: true)
-                        .environmentObject(appState)
-                case .downloads:
-                    DownloadsView(embedded: true)
-                }
-            }
+            .settingsPages()
             .navigationDestination(for: JellyfinItem.self) { item in
                 ItemDetailView(item: item)
             }
-            .navigationDestination(item: $autoPlayItem) { item in
-                ItemDetailView(item: item, autoPlay: true)
+            .navigationDestination(for: AutoPlay.self) { request in
+                ItemDetailView(item: request.item, autoPlay: true, fromStart: request.fromStart)
             }
             .navigationDestination(for: JellyfinLibrary.self) { library in
                 LibraryView(library: library)
@@ -344,12 +343,8 @@ struct HomeView: View {
                     await vm.load(appState: appState)
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .personFilmographySelected)) { notification in
-                if let item = notification.object as? JellyfinItem {
-                    homePath.append(item)
-                }
-            }
         }
+        .environment(\.navigator, navigator)
     }
 
     private var sidebarLibraries: [JellyfinLibrary] {
@@ -369,45 +364,46 @@ struct HomeView: View {
 
     // MARK: - Sections
 
-    private var continueWatchingSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeaderView(title: "\(String(localized: "Continue Watching", bundle: AppState.currentBundle))")
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: horizontalSizeClass == .regular ? 18 : 14) {
-                    ForEach(vm.continueWatching) { item in
-                        Button {
-                            autoPlayItem = item
-                        } label: {
-                            BackdropCardView(item: item, serverURL: vm.serverURL, showPlayOverlay: true, overlayMenu: { cardContextMenu(item: item) })
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            cardContextMenu(item: item)
-                        } preview: {
-                            BackdropCardView(item: item, serverURL: vm.serverURL, showPlayOverlay: true)
-                                .padding()
-                        }
-                    }
-                }
-                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
-            }
+    @ViewBuilder
+    private func homeSection(_ section: HomeSection) -> some View {
+        switch section {
+        case .continueWatching:
+            if appState.showContinueWatching && !vm.continueWatching.isEmpty { continueWatchingSection }
+        case .nextUp:
+            if appState.showNextUp && !vm.nextUp.isEmpty { nextUpSection }
+        case .latestMovies:
+            if appState.showLatestMovies && !vm.latestMovies.isEmpty { latestMoviesSection }
+        case .latestShows:
+            if appState.showLatestShows && !vm.latestShows.isEmpty { latestShowsSection }
         }
     }
 
+    private var continueWatchingSection: some View {
+        playCardRow(title: "Continue Watching", items: vm.continueWatching, zoomPrefix: "resume-")
+    }
+
     private var nextUpSection: some View {
+        playCardRow(title: "Next Up", items: vm.nextUp, zoomPrefix: "next-")
+    }
+
+    /// Wide cards that start playing. The page behind the player grows out of the card, as it does
+    /// from a poster, and shrinks back into it.
+    private func playCardRow(title: String.LocalizationValue, items: [JellyfinItem], zoomPrefix: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeaderView(title: "\(String(localized: "Next Up", bundle: AppState.currentBundle))")
+            SectionHeaderView(title: "\(String(localized: title, bundle: AppState.currentBundle))")
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: horizontalSizeClass == .regular ? 18 : 14) {
-                    ForEach(vm.nextUp) { item in
+                    ForEach(items) { item in
+                        let zoomId = zoomPrefix + item.id
                         Button {
-                            autoPlayItem = item
+                            navigator.open(AutoPlay(item: item), itemId: item.id, from: zoomId)
                         } label: {
-                            BackdropCardView(item: item, serverURL: vm.serverURL, showPlayOverlay: true, overlayMenu: { cardContextMenu(item: item) })
+                            BackdropCardView(item: item, serverURL: vm.serverURL, showPlayOverlay: true, zoomId: zoomId,
+                                             overlayMenu: { cardContextMenu(item: item, zoomId: zoomId) })
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            cardContextMenu(item: item)
+                            cardContextMenu(item: item, zoomId: zoomId)
                         } preview: {
                             BackdropCardView(item: item, serverURL: vm.serverURL, showPlayOverlay: true)
                                 .padding()
@@ -416,19 +412,28 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
+            .scrollClipDisabled()
         }
     }
 
     @ViewBuilder
-    private func cardContextMenu(item: JellyfinItem) -> some View {
+    private func cardContextMenu(item: JellyfinItem, zoomId: String) -> some View {
         let isPlayed = item.userData?.played ?? false
         let isPartial = !isPlayed && (item.userData?.playbackPositionTicks ?? 0) > 0
 
         // Navigate to detail page — episode goes to its series with correct season
         Button {
-            homePath.append(item)
+            navigator.open(item, itemId: item.id, from: zoomId)
         } label: {
             Label(String(localized: "Go to Detail", bundle: AppState.currentBundle), systemImage: "arrow.right.circle")
+        }
+
+        if isPartial {
+            Button {
+                navigator.open(AutoPlay(item: item, fromStart: true), itemId: item.id, from: zoomId)
+            } label: {
+                Label(String(localized: "Play from Beginning", bundle: AppState.currentBundle), systemImage: "arrow.counterclockwise")
+            }
         }
 
         if !isPlayed {
@@ -471,8 +476,7 @@ struct HomeView: View {
                     ForEach(vm.latestMovies) { item in
                         // The detail page grows out of the poster and, pulled down, shrinks back into it.
                         Button {
-                            ZoomContext.announce(itemId: item.id, sourceId: "latest-movie-" + item.id)
-                            homePath.append(item)
+                            navigator.open(item, itemId: item.id, from: "latest-movie-" + item.id)
                         } label: {
                             PosterCardView(item: item, serverURL: vm.serverURL, zoomId: "latest-movie-" + item.id)
                         }
@@ -481,6 +485,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
+            .scrollClipDisabled()
         }
     }
 
@@ -492,8 +497,7 @@ struct HomeView: View {
                     ForEach(vm.latestShows) { item in
                         // The detail page grows out of the poster and, pulled down, shrinks back into it.
                         Button {
-                            ZoomContext.announce(itemId: item.id, sourceId: "latest-show-" + item.id)
-                            homePath.append(item)
+                            navigator.open(item, itemId: item.id, from: "latest-show-" + item.id)
                         } label: {
                             PosterCardView(item: item, serverURL: vm.serverURL, zoomId: "latest-show-" + item.id)
                         }
@@ -502,6 +506,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
             }
+            .scrollClipDisabled()
         }
     }
 
@@ -586,6 +591,8 @@ struct IPadSettingsSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedPane: IPadSettingsPane? = .playback
+    /// Where the switch was just put, until it takes effect.
+    @State private var offlineSwitch: Bool?
     @State private var showAddAccountSheet = false
     @State private var showLocalPaywall = false
     @State private var showQuickConnect = false
@@ -597,6 +604,19 @@ struct IPadSettingsSheetView: View {
 
     private func loc(_ key: String.LocalizationValue) -> String {
         String(localized: key, bundle: AppState.currentBundle)
+    }
+
+    /// The switch finishes moving, this page closes, and then Home changes to the one with or without a server:
+    /// changed first, it took the page over it away in one frame.
+    private func setOffline(_ isOffline: Bool) {
+        let appState = appState
+        offlineSwitch = isOffline
+        Task {
+            try? await Task.sleep(for: .seconds(0.3))
+            dismiss()
+            try? await Task.sleep(for: .seconds(0.4))
+            appState.manualOffline = isOffline
+        }
     }
 
     private func measureCache() { cacheSize = Int64(URLCache.shared.currentDiskUsage).sizeText }
@@ -623,7 +643,7 @@ struct IPadSettingsSheetView: View {
                                     .lineLimit(1)
                                 if appState.isPro {
                                     Text("PRO")
-                                        .font(.system(size: 9, weight: .heavy))
+                                        .scaledFont(11, weight: .heavy, upTo: 16)
                                         .foregroundStyle(.black)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
@@ -713,7 +733,7 @@ struct IPadSettingsSheetView: View {
                 }
 
                 Section(loc("General")) {
-                    Toggle(isOn: $appState.manualOffline) {
+                    Toggle(isOn: Binding(get: { offlineSwitch ?? appState.manualOffline }, set: { setOffline($0) })) {
                         Label {
                             Text(loc("Offline"))
                         } icon: {
@@ -821,14 +841,13 @@ struct IPadSettingsSheetView: View {
         } message: {
             Text(loc("Quick Connect is turned off on this server."))
         }
-        .alert(String(localized: "Sign Out", bundle: AppState.currentBundle), isPresented: $showLogoutAlert) {
-            Button(String(localized: "Sign Out", bundle: AppState.currentBundle), role: .destructive) {
-                dismiss()
-                appState.logout()
+        .signOutAlert(isPresented: $showLogoutAlert) { onlyThisAddress in
+            let appState = appState
+            dismiss()
+            Task {
+                try? await Task.sleep(for: .seconds(0.4)) // once it is closed, see `setOffline`
+                appState.logout(onlyThisAddress: onlyThisAddress)
             }
-            Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
-        } message: {
-            Text(String(format: String(localized: "Sign out of %@?", bundle: AppState.currentBundle), appState.username))
         }
     }
 
@@ -858,10 +877,13 @@ struct IPadSettingsSheetView: View {
 struct SettingsView: View {
     /// true on the Home stack, where settings pages are path values (see `SettingsRoute`).
     var pathBased = false
+    @Environment(\.navigator) private var navigator
     @EnvironmentObject private var appState: AppState
     @State private var showAddAccountSheet = false
     @State private var showLogoutAlert = false
     @State private var accountToRemove: SavedAccount?
+    /// Where the switch was just put, until it takes effect.
+    @State private var offlineSwitch: Bool?
     @State private var editAliasAccount: SavedAccount?
 
     @State private var quickConnectAvailable = false
@@ -1002,6 +1024,19 @@ struct SettingsView: View {
         return total > 0 ? total.sizeText : loc("None")
     }
 
+    /// The switch finishes moving, then Home takes the place of this page, with or without a server. Once it is
+    /// there, this page is closed too, or it would be what comes up on the way back.
+    private func setOffline(_ isOffline: Bool) {
+        let appState = appState, navigator = navigator
+        offlineSwitch = isOffline
+        Task {
+            try? await Task.sleep(for: .seconds(0.3))
+            appState.manualOffline = isOffline
+            try? await Task.sleep(for: .seconds(0.5))
+            navigator?.closeAll()
+        }
+    }
+
     var body: some View {
         List {
             // Who is signed in, where, and the other accounts on this phone.
@@ -1081,7 +1116,7 @@ struct SettingsView: View {
             }
 
             Section(loc("General")) {
-                Toggle(isOn: $appState.manualOffline) {
+                Toggle(isOn: Binding(get: { offlineSwitch ?? appState.manualOffline }, set: { setOffline($0) })) {
                     Label { Text(loc("Offline")) } icon: { icon("wifi.slash", Color(.systemGray)) }
                 }
                 Button { showClearCacheAlert = true } label: {
@@ -1131,11 +1166,10 @@ struct SettingsView: View {
             AliasEditSheet(account: account)
                 .environmentObject(appState)
         }
-        .alert(String(localized: "Sign Out", bundle: AppState.currentBundle), isPresented: $showLogoutAlert) {
-            Button(String(localized: "Sign Out", bundle: AppState.currentBundle), role: .destructive) { appState.logout() }
-            Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
-        } message: {
-            Text(String(format: String(localized: "Sign out of %@?", bundle: AppState.currentBundle), appState.username))
+        .signOutAlert(isPresented: $showLogoutAlert) { onlyThisAddress in
+            appState.logout(onlyThisAddress: onlyThisAddress)
+            // Still signed in, at another address or as someone else: Home says which.
+            if appState.isAuthenticated { navigator?.closeAll(animated: true) }
         }
         .alert(String(localized: "Remove Account", bundle: AppState.currentBundle), isPresented: Binding(
             get: { accountToRemove != nil },
@@ -1146,7 +1180,7 @@ struct SettingsView: View {
             }
             Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) { accountToRemove = nil }
         } message: {
-            Text(String(format: String(localized: "Remove %@ from this device?", bundle: AppState.currentBundle), accountToRemove?.username ?? ""))
+            Text(String(format: String(localized: "Remove %@ from this device?", bundle: AppState.currentBundle), accountToRemove.map(nameToRemove) ?? ""))
         }
     }
 
@@ -1157,6 +1191,11 @@ struct SettingsView: View {
     /// nothing else to switch to.
     private var switchableGroups: [UserGroup] {
         userGroups.filter { $0.userId != appState.userId || $0.accounts.count > 1 }
+    }
+
+    /// One of several addresses is called by its own name: the person stays.
+    private func nameToRemove(_ account: SavedAccount) -> String {
+        appState.savedAccounts.filter { $0.userId == account.userId }.count > 1 ? account.displayLabel : account.username
     }
 
     private struct UserGroup: Identifiable {
@@ -1336,6 +1375,7 @@ struct QuickConnectView: View {
                     } else if quickConnectSuccess {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(JGColor.success)
+                            .accessibilityLabel(Text(String(localized: "Done", bundle: AppState.currentBundle)))
                     } else {
                         Button {
                             Task { await authorizeQuickConnect() }
@@ -1600,18 +1640,6 @@ struct AboutSettingsView: View {
                     Label(String(localized: "Jellyfin Project", bundle: AppState.currentBundle), systemImage: "link")
                 }
             }
-            Section {
-                HStack(spacing: 10) {
-                    Image("TMDbLogo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 16)
-                    Text(String(localized: "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.", bundle: AppState.currentBundle))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
-            }
         }
         }
         .settingsList()
@@ -1626,19 +1654,28 @@ struct AboutSettingsView: View {
 struct HomeSectionsSettingsView: View {
     @EnvironmentObject private var appState: AppState
 
+    private func isShown(_ section: HomeSection) -> Binding<Bool> {
+        switch section {
+        case .continueWatching: $appState.showContinueWatching
+        case .nextUp: $appState.showNextUp
+        case .latestMovies: $appState.showLatestMovies
+        case .latestShows: $appState.showLatestShows
+        }
+    }
+
     var body: some View {
         List {
-        Group {
             Section {
-                Toggle(String(localized: "Continue Watching", bundle: AppState.currentBundle), isOn: $appState.showContinueWatching)
-                Toggle(String(localized: "Next Up", bundle: AppState.currentBundle), isOn: $appState.showNextUp)
-                Toggle(String(localized: "Latest Movies", bundle: AppState.currentBundle), isOn: $appState.showLatestMovies)
-                Toggle(String(localized: "Latest TV Shows", bundle: AppState.currentBundle), isOn: $appState.showLatestShows)
+                ForEach(appState.homeSectionOrder) { section in
+                    Toggle(section.title, isOn: isShown(section))
+                }
+                .onMove { appState.homeSectionOrder.move(fromOffsets: $0, toOffset: $1) }
             } footer: {
-                Text(String(localized: "Choose which sections appear on the home screen.", bundle: AppState.currentBundle))
+                Text(String(localized: "Choose which sections appear on the home screen. Drag them to change their order.", bundle: AppState.currentBundle))
             }
         }
-        }
+        // Shows the handles; the switches keep working.
+        .environment(\.editMode, .constant(.active))
         .settingsList()
         .navigationTitle(String(localized: "Home Screen", bundle: AppState.currentBundle))
         .navigationBarTitleDisplayMode(.inline)

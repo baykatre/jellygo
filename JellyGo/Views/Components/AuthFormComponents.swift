@@ -39,7 +39,7 @@ struct AuthInputField: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 9, weight: .bold))
+                Image(systemName: icon).scaledFont(11, weight: .bold, upTo: 18)
                 Text(chip).font(.system(.caption2, design: .monospaced).weight(.semibold))
             }
             .foregroundStyle(.white.opacity(0.5))

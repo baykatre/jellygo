@@ -12,10 +12,15 @@ struct SkipPromptLayer: View {
     let controlsShown: Bool
     let next: JellyfinItem?
     let nextDismissed: Bool
+    /// Off when the sleep timer ends with this episode, or when one in between may be missing on the
+    /// device: the card then waits for a tap.
+    let startsNext: Bool
     let serverURL: String
     let onSkip: (Double) -> Void
     let onPlayNext: () -> Void
     let onWatchCredits: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Without marked credits the card comes this long before the end.
     private static let unmarkedCreditsLead: Double = 30
@@ -51,10 +56,11 @@ struct SkipPromptLayer: View {
             case .next:
                 if let next {
                     NextEpisodeCard(episode: next, serverURL: serverURL,
-                                    running: isPlaying || seconds() >= total - 1.5,
+                                    startsAlone: startsNext,
+                                    running: startsNext && (isPlaying || seconds() >= total - 1.5),
                                     onPlay: onPlayNext, onWatchCredits: onWatchCredits)
                         .id(next.id)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             case nil:
                 EmptyView()
@@ -74,8 +80,8 @@ private struct SkipButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: "forward.fill").font(.system(size: 15, weight: .semibold))
-                Text(title).font(.system(size: 15, weight: .bold))
+                Image(systemName: "forward.fill").scaledFont(15, weight: .semibold, upTo: 21)
+                Text(title).scaledFont(15, weight: .bold, upTo: 21)
             }
             .foregroundStyle(Color(red: 0.03, green: 0.03, blue: 0.04))
             .padding(.horizontal, 20)
@@ -94,6 +100,8 @@ private struct SkipButton: View {
 private struct NextEpisodeCard: View {
     let episode: JellyfinItem
     let serverURL: String
+    /// Else it waits for a tap, without a countdown.
+    let startsAlone: Bool
     /// Counts down only while the film plays (or has ended).
     let running: Bool
     let onPlay: () -> Void
@@ -115,17 +123,17 @@ private struct NextEpisodeCard: View {
                 thumbnail
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(localized: "Next Episode", bundle: AppState.currentBundle))
-                        .font(.system(size: 12, weight: .bold))
+                        .scaledFont(12, weight: .bold, upTo: 16)
                         .tracking(0.6)
                         .textCase(.uppercase)
                         .foregroundStyle(JGColor.brandText)
                     Text(title)
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(16, weight: .bold, upTo: 23)
                         .foregroundStyle(.white)
                         .lineLimit(2)
                     if let mins = episode.runtimeMinutes, mins > 0 {
                         Text(String(format: AppState.currentBundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(mins)))
-                            .font(.system(size: 13))
+                            .scaledFont(13, upTo: 18)
                             .foregroundStyle(.white.opacity(0.68))
                     }
                 }
@@ -137,11 +145,15 @@ private struct NextEpisodeCard: View {
                     TimelineView(.animation(paused: runStart == nil)) { context in
                         let done = elapsed(at: context.date)
                         HStack(spacing: 8) {
-                            Image(systemName: "play.fill").font(.system(size: 14))
-                            Text(String(format: AppState.currentBundle.localizedString(forKey: "Play · %lld s", value: nil, table: nil),
-                                        Int64(max(1, (Self.countdown - done).rounded(.up)))))
-                                .font(.system(size: 15, weight: .bold))
+                            Image(systemName: "play.fill").scaledFont(14, upTo: 19)
+                            Text(startsAlone
+                                 ? String(format: AppState.currentBundle.localizedString(forKey: "Play · %lld s", value: nil, table: nil),
+                                          Int64(max(1, (Self.countdown - done).rounded(.up))))
+                                 : String(localized: "Play", bundle: AppState.currentBundle))
+                                .scaledFont(15, weight: .bold, upTo: 20)
                                 .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                         .foregroundStyle(Color(red: 0.03, green: 0.03, blue: 0.04))
                         .frame(maxWidth: .infinity)
@@ -161,9 +173,10 @@ private struct NextEpisodeCard: View {
 
                 Button(action: onWatchCredits) {
                     Text(String(localized: "Watch Credits", bundle: AppState.currentBundle))
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(15, weight: .semibold, upTo: 20)
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .padding(.horizontal, 16)
                         .frame(height: 44)
                         .contentShape(Capsule())
@@ -197,8 +210,12 @@ private struct NextEpisodeCard: View {
 
     private var thumbnail: some View {
         FallbackAsyncImage(
-            primaryURL: JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: episode.id, maxWidth: 400),
-            fallbackURL: episode.seriesId.flatMap { JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: $0, maxWidth: 400) },
+            primaryURL: DownloadManager.localPosterURL(itemId: episode.id)
+                ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: episode.id, maxWidth: 400),
+            fallbackURL: episode.seriesId.flatMap {
+                DownloadManager.localBackdropURL(itemId: $0)
+                    ?? JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: $0, maxWidth: 400)
+            },
             placeholder: Color(red: 0.10, green: 0.09, blue: 0.11)
         )
         .aspectRatio(contentMode: .fill)

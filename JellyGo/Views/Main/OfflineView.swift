@@ -1,21 +1,32 @@
+import Combine
 import SwiftUI
 
 struct OfflineView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var dm: DownloadManager
+    @EnvironmentObject private var networkMonitor: NetworkMonitor
     @State private var heroPlayItem: JellyfinItem?
-    @State private var autoPlayItem: JellyfinItem?
-    @State private var showSettings = false
     @State private var heroPullDown: CGFloat = 0
-    @State private var offlinePath = NavigationPath()
+    @StateObject private var navigator = StackNavigator()
     @State private var showOverlay = true
+    @State private var scrolledPastHero = false
+    @ObservedObject private var reconnection = Reconnection.shared
 
-    // MARK: - Computed Data
+    // MARK: - Page Data
 
-    private var allItems: [JellyfinItem] {
-        dm.downloads.map { dl in
-            DownloadManager.loadItemDetails(itemId: dl.id) ?? dl.toJellyfinItem()
-        }
+    /// What the page shows. Every title's details are read from a file, so this is worked out when
+    /// the downloads or a watched position change, not on every redraw (each step of a pull was one).
+    private struct PageData {
+        var featured: [JellyfinItem] = []
+        var continueWatching: [JellyfinItem] = []
+        var nextUp: [JellyfinItem] = []
+        var sections: [(type: String, title: String, items: [JellyfinItem])] = []
+    }
+    @State private var page = PageData()
+
+    private func updatePage() {
+        page = PageData(featured: featuredItems, continueWatching: continueWatching,
+                        nextUp: nextUp, sections: contentSections)
     }
 
     /// Featured items for the hero banner: movies + one per series (with backdrop)
@@ -29,7 +40,7 @@ struct OfflineView: View {
 
         for dl in sorted {
             if dl.isMovie {
-                let item = DownloadManager.loadItemDetails(itemId: dl.id) ?? dl.toJellyfinItem()
+                let item = dl.offlineItem()
                 items.append(item)
             } else if dl.isEpisode {
                 // Dedup by seriesId first, then by seriesName as fallback
@@ -68,18 +79,17 @@ struct OfflineView: View {
 
     /// Items with a saved playback position (partially watched)
     private var continueWatching: [JellyfinItem] {
-        dm.downloads.compactMap { dl -> JellyfinItem? in
+        let watched = LocalPlaybackStore.watchedDates()
+        return dm.downloads.compactMap { dl -> JellyfinItem? in
             let pos = LocalPlaybackStore.position(for: dl.id)
             guard pos > 2 else { return nil }
-            let item = DownloadManager.loadItemDetails(itemId: dl.id) ?? dl.toJellyfinItem()
+            let item = dl.offlineItem()
             // Skip if fully watched
             if item.userData?.played == true { return nil }
             return item
         }
-        .sorted { a, b in
-            // Most recently watched first (higher position = more recent activity, rough heuristic)
-            (a.userData?.playbackPositionTicks ?? 0) > (b.userData?.playbackPositionTicks ?? 0)
-        }
+        // Most recently watched first; those from before the dates were kept come last.
+        .sorted { (watched[$0.id] ?? 0) > (watched[$1.id] ?? 0) }
     }
 
     /// Next unwatched episode per downloaded series
@@ -94,7 +104,7 @@ struct OfflineView: View {
             }
             // Find first episode that isn't fully watched and has no saved position
             for ep in sorted {
-                let item = DownloadManager.loadItemDetails(itemId: ep.id) ?? ep.toJellyfinItem()
+                let item = ep.offlineItem()
                 let pos = LocalPlaybackStore.position(for: ep.id)
                 if item.userData?.played != true && pos <= 2 {
                     results.append(item)
@@ -144,7 +154,7 @@ struct OfflineView: View {
                 }
                 itemsByType["Series", default: []].append(item)
             } else {
-                let item = DownloadManager.loadItemDetails(itemId: dl.id) ?? dl.toJellyfinItem()
+                let item = dl.offlineItem()
                 itemsByType[dl.type, default: []].append(item)
             }
         }
@@ -197,40 +207,37 @@ struct OfflineView: View {
     }
 
     private var offlineHomeTab: some View {
-        NavigationStack(path: $offlinePath) {
+        NavigationStack(path: $navigator.path) {
             Group {
                 if dm.downloads.isEmpty {
-                    ContentUnavailableView {
-                        Label(String(localized: "No Downloads", bundle: AppState.currentBundle), systemImage: "wifi.slash")
-                    } description: {
-                        Text(String(localized: "You're offline. Download content while connected to browse here.", bundle: AppState.currentBundle))
-                    }
+                    OfflineEmptyState()
                 } else {
                     ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: 0) {
 
                             // Hero Banner
-                            if !featuredItems.isEmpty {
+                            if !page.featured.isEmpty {
                                 HeroBannerView(
-                                    items: featuredItems,
+                                    items: page.featured,
                                     serverURL: appState.serverURL,
                                     pullDown: heroPullDown,
                                     viewportSize: viewportSize,
-                                    onPlay: { item in
-                                        offlinePath.append(item)
-                                    },
+                                    onPlay: { navigator.open(AutoPlay(item: $0)) },
+                                    onTap: { navigator.open($0) }
                                 )
+                                // Starts over when a download is gone: its slide may no longer exist.
+                                .id(page.featured.map(\.id))
                             }
 
                             // Content sections
                             VStack(alignment: .leading, spacing: 32) {
-                                if !continueWatching.isEmpty {
+                                if !page.continueWatching.isEmpty {
                                     continueWatchingSection
                                 }
-                                if !nextUp.isEmpty {
+                                if !page.nextUp.isEmpty {
                                     nextUpSection
                                 }
-                                ForEach(contentSections, id: \.type) { section in
+                                ForEach(page.sections, id: \.type) { section in
                                     contentSection(title: section.title, items: section.items)
                                 }
                             }
@@ -238,8 +245,10 @@ struct OfflineView: View {
                             .padding(.bottom, 40)
                         }
                     }
+                    .scrollClipDisabled() // see `PastScreen`
                     .ignoresSafeArea(edges: .top)
-                    .scrollEdgeEffectHidden(true, for: .top)
+                    .heroTopFade(isPast: $scrolledPastHero, viewportHeight: viewportSize.height,
+                                 cover: horizontalSizeClass == .regular ? .bar : .clock)
                     // With the bottom inset, so the hero keeps its height when a pushed page hides the tab bar.
                     .onGeometryChange(for: CGSize.self) {
                         CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.bottom)
@@ -264,42 +273,52 @@ struct OfflineView: View {
                 }
             }
             .ambientPage()
-            .navigationBarHidden(true)
-            .overlay(alignment: .top) {
-                HStack {
-                    if horizontalSizeClass != .regular {
-                        Text(String(localized: "Home", bundle: AppState.currentBundle))
-                            .font(.largeTitle.bold())
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
+            .navigationBarHidden(horizontalSizeClass != .regular)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .navigationTitle("")
+            .largeScreenPageTitle(String(localized: "Home", bundle: AppState.currentBundle))
+            // On iPad next to the tab bar, as on the online Home.
+            .toolbar {
+                if horizontalSizeClass == .regular {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        HStack(spacing: 10) {
+                            offlineMark
+                            ProfileMenu(isInToolbar: true) { showIPadSettings = true }
+                        }
                     }
-
-                    Spacer()
-
-                    offlineMark
-                    ProfileMenu {
-                        if horizontalSizeClass == .regular { showIPadSettings = true } else { showSettings = true }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+            .settlesTabBar()
+            .overlay(alignment: .top) {
+                if horizontalSizeClass != .regular {
+                    HeroPageTitle(title: String(localized: "Home", bundle: AppState.currentBundle),
+                                  isPastHero: scrolledPastHero, isShown: showOverlay) {
+                        offlineMark
+                        ProfileMenu(showsName: false) { navigator.open(SettingsRoute.settings) }
                     }
                 }
-                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 20)
-                .padding(.top, horizontalSizeClass == .regular ? 8 : 4)
-                .frame(minHeight: 44)
-                .opacity(showOverlay ? 1 : 0)
-                .offset(y: showOverlay ? 0 : -20)
+            }
+            .onAppear { updatePage() }
+            .onChange(of: dm.downloads.map(\.id)) { updatePage() }
+            .onReceive(NotificationCenter.default.publisher(for: .playbackStopped)) { _ in
+                // The player saves the position right after.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    updatePage()
+                }
             }
             .sheet(isPresented: $showIPadSettings) {
                 IPadSettingsSheetView()
                     .environmentObject(appState)
                     .environmentObject(dm)
             }
-            .navigationDestination(isPresented: $showSettings) {
-                SettingsView()
-            }
+            .settingsPages()
             .navigationDestination(for: JellyfinItem.self) { item in
                 ItemDetailView(item: item, isFromDownloads: true)
             }
-            .navigationDestination(item: $autoPlayItem) { item in
-                ItemDetailView(item: item, isFromDownloads: true, autoPlay: true)
+            .navigationDestination(for: AutoPlay.self) { request in
+                ItemDetailView(item: request.item, isFromDownloads: true, autoPlay: true, fromStart: request.fromStart)
             }
             .fullScreenCover(item: $heroPlayItem, onDismiss: {
                 appState.isPlayerActive = false
@@ -316,18 +335,34 @@ struct OfflineView: View {
                     .onAppear { appState.isPlayerActive = true }
             }
         }
+        .environment(\.navigator, navigator)
     }
 
+    /// Says why the page is a small one, and is the way back: tapped, it goes online again
+    /// (offline by hand) or asks the server once more.
     private var offlineMark: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "wifi.slash")
-                .font(.system(size: 9, weight: .bold))
-            Text(String(localized: "Offline", bundle: AppState.currentBundle))
-                .font(.caption.weight(.medium))
+        Button { reconnection.start(appState) } label: {
+            HStack(spacing: 5) {
+                if reconnection.isRunning {
+                    ProgressView().controlSize(.mini).tint(JGColor.warning)
+                } else {
+                    Image(systemName: "wifi.slash").font(.caption2.weight(.bold))
+                }
+                Text(String(localized: "Offline", bundle: AppState.currentBundle))
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(JGColor.warning)
+            .padding(.horizontal, 11)
+            .frame(minHeight: 30)
+            .background(.black.opacity(0.45), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(JGColor.warning)
-        .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
-        .padding(.trailing, 6)
+        .buttonStyle(.plain)
+        .disabled(reconnection.isRunning || !networkMonitor.isConnected)
+        .accessibilityHint(networkMonitor.isConnected ? Text(reconnection.title(appState)) : Text(verbatim: ""))
     }
 
     // MARK: - Sections
@@ -337,17 +372,18 @@ struct OfflineView: View {
             SectionHeaderView(title: "\(String(localized: "Continue Watching", bundle: AppState.currentBundle))")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(continueWatching) { item in
+                    ForEach(page.continueWatching) { item in
                         Button {
-                            autoPlayItem = item
+                            navigator.open(AutoPlay(item: item), itemId: item.id, from: "resume-" + item.id)
                         } label: {
-                            BackdropCardView(item: item, serverURL: appState.serverURL, showPlayOverlay: true)
+                            BackdropCardView(item: item, serverURL: appState.serverURL, showPlayOverlay: true, zoomId: "resume-" + item.id)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, PosterGrid.inset(isRegular: horizontalSizeClass == .regular))
             }
+            .scrollClipDisabled()
         }
     }
 
@@ -356,17 +392,18 @@ struct OfflineView: View {
             SectionHeaderView(title: "\(String(localized: "Next Up", bundle: AppState.currentBundle))")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    ForEach(nextUp) { item in
+                    ForEach(page.nextUp) { item in
                         Button {
-                            autoPlayItem = item
+                            navigator.open(AutoPlay(item: item), itemId: item.id, from: "next-" + item.id)
                         } label: {
-                            BackdropCardView(item: item, serverURL: appState.serverURL, showPlayOverlay: true)
+                            BackdropCardView(item: item, serverURL: appState.serverURL, showPlayOverlay: true, zoomId: "next-" + item.id)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, PosterGrid.inset(isRegular: horizontalSizeClass == .regular))
             }
+            .scrollClipDisabled()
         }
     }
 
@@ -383,8 +420,86 @@ struct OfflineView: View {
                         .zoomLink(itemId: item.id, sourceId: "offline-\(title)-" + item.id)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, PosterGrid.inset(isRegular: horizontalSizeClass == .regular))
             }
+            .scrollClipDisabled()
+        }
+    }
+}
+
+// MARK: - No Downloads
+
+/// Nothing downloaded and no server: why the page is empty, and the way back. The same on Home
+/// and in Downloads.
+struct OfflineEmptyState: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var networkMonitor = NetworkMonitor.shared
+    @ObservedObject private var reconnection = Reconnection.shared
+
+    var body: some View {
+        ContentUnavailableView {
+            Label {
+                Text(String(localized: "No Downloads", bundle: AppState.currentBundle))
+            } icon: {
+                WindowSeat(isOffline: true)
+            }
+        } description: {
+            Text(String(localized: "You're offline. Download content while connected to browse here.", bundle: AppState.currentBundle))
+        } actions: {
+            // Without any network there is nothing to try; the page leaves by itself when it is back.
+            if networkMonitor.isConnected { button }
+        }
+        // Larger, a small phone breaks the words in the middle.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private var button: some View {
+        Button { reconnection.start(appState) } label: {
+            Group {
+                if reconnection.isRunning { ProgressView().tint(.black) } else { Text(reconnection.title(appState)) }
+            }
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.black)
+            .padding(.horizontal, 24)
+            .frame(minHeight: 48)
+            .background(.white, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+        .disabled(reconnection.isRunning)
+    }
+}
+
+/// The way out of the offline pages: they all show the same try.
+@MainActor
+final class Reconnection: ObservableObject {
+    static let shared = Reconnection()
+    @Published private(set) var isRunning = false
+
+    /// The button keeps its words while its page fades away.
+    private var isGoingOnline = false
+
+    func title(_ appState: AppState) -> String {
+        appState.manualOffline || isGoingOnline ? String(localized: "Go Online", bundle: AppState.currentBundle)
+            : String(localized: "Retry", bundle: AppState.currentBundle)
+    }
+
+    func start(_ appState: AppState) {
+        guard NetworkMonitor.shared.isConnected, !isRunning else { return }
+        if appState.manualOffline {
+            isGoingOnline = true
+            appState.manualOffline = false   // ContentView checks the server and leaves this page
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                isGoingOnline = false
+            }
+            return
+        }
+        isRunning = true
+        Task {
+            await appState.validateAndFallback()
+            isRunning = false
         }
     }
 }

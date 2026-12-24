@@ -36,14 +36,10 @@ struct SearchView: View {
             : String(localized: "Movies, series, channels...", bundle: AppState.currentBundle)
     }
 
-    private var columns: [GridItem] {
-        horizontalSizeClass == .regular
-            ? [GridItem(.adaptive(minimum: 156, maximum: 190), spacing: 18, alignment: .top)]
-            : [GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14, alignment: .top)]
-    }
+    private var columns: [GridItem] { PosterGrid.columns(isRegular: horizontalSizeClass == .regular) }
 
     var body: some View {
-        NavigationStack {
+        ItemStack {
         VStack(spacing: 0) {
         // The iPhone tab's own title and field stay put above whatever the results show,
         // so the field keeps focus while the content below changes.
@@ -53,19 +49,24 @@ struct SearchView: View {
                 if !genreTiles.tiles.isEmpty {
                     browseView
                 } else if vm.recentItems.isEmpty {
-                    emptyPrompt
+                    // Not before it is known that there are no genres to show instead.
+                    if genreTiles.hasAnswer { emptyPrompt } else { Color.clear }
                 } else {
                     recentGrid
                 }
-            } else if vm.isSearching && channelResults.isEmpty {
-                ProgressView()
+            } else if vm.isSearching && vm.filteredResults.isEmpty && channelResults.isEmpty {
+                LateSpinner()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if vm.filteredResults.isEmpty && channelResults.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else {
+                // The titles found so far stay, dimmed, while the next letters are looked up.
                 resultsGrid
+                    .opacity(vm.isSearching ? 0.4 : 1)
+                    .animation(.easeInOut(duration: 0.2), value: vm.isSearching)
             }
         }
+        .animation(.easeOut(duration: 0.2), value: genreTiles.tiles.isEmpty)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // The kept (empty, transparent) bar of iOS 27 would push the title below where Home's
@@ -266,14 +267,16 @@ struct SearchView: View {
                         LiveChannelLogo(channel: channel, serverURL: liveTv?.serverURL ?? appState.serverURL)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(channel.name).font(.body.weight(.medium)).lineLimit(1)
-                            Text(channel.currentProgram?.name ?? String(localized: "No program info", bundle: AppState.currentBundle))
-                                .font(.subheadline)
-                                .foregroundStyle(channel.currentProgram == nil ? .tertiary : .secondary)
-                                .lineLimit(1)
+                            if let program = channel.currentProgram {
+                                Text(program.name)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 0)
                         Text(String(localized: "LIVE", bundle: AppState.currentBundle))
-                            .font(.system(size: 11, weight: .bold))
+                            .scaledFont(11, weight: .bold, upTo: 17)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(JGColor.brand, in: RoundedRectangle(cornerRadius: 4))
@@ -463,20 +466,20 @@ struct SearchResultCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            FallbackAsyncImage(
-                primaryURL: posterURL,
-                fallbackURL: nil,
-                placeholder: fallbackPoster
-            )
-            .frame(width: 120, height: 180)
+            Color.clear.aspectRatio(2 / 3, contentMode: .fit).overlay {
+                FallbackAsyncImage(
+                    primaryURL: posterURL,
+                    fallbackURL: nil,
+                    placeholder: fallbackPoster
+                )
+            }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .zoomSource(zoomId)
             .overlay(alignment: .topTrailing) { typeTag }
 
             Text(hint.name)
                 .font(.caption.weight(.medium))
-                .lineLimit(2)
-                .frame(width: 120, alignment: .leading)
+                .nameLines()
 
             if let year = hint.productionYear {
                 Text(String(year))
@@ -489,12 +492,13 @@ struct SearchResultCard: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: 120)
+        // As wide as its grid column (see `PosterGrid`).
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var posterURL: URL? {
         JellyfinMediaRequestBuilder.url(serverURL: serverURL, path: "Items/\(hint.itemId)/Images/Primary",
-                                        queryItems: [URLQueryItem(name: "maxWidth", value: "240")])
+                                        queryItems: [URLQueryItem(name: "maxWidth", value: "380")])
     }
 
     private var fallbackPoster: some View {
@@ -516,7 +520,7 @@ struct SearchResultCard: View {
 
     private var typeTag: some View {
         Text(typeLabel)
-            .font(.system(size: 9, weight: .semibold))
+            .scaledFont(11, weight: .semibold, upTo: 15)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
             .background(.ultraThinMaterial, in: Capsule())
@@ -572,7 +576,7 @@ private struct SearchTabWideTitle: ViewModifier {
 
 /// Places a header from the top of the screen, just under the status bar, ignoring a navigation
 /// bar that is kept but shows nothing. Reads the window after layout (see `PageTitleInset`).
-private struct BelowStatusBar: ViewModifier {
+struct BelowStatusBar: ViewModifier {
     let enabled: Bool
     @State private var statusBar: CGFloat = 0
 

@@ -101,7 +101,7 @@ struct PaywallView: View {
 
             VStack(spacing: 6) {
                 Text(String(localized: "JellyGo Pro", bundle: bundle))
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .scaledFont(34, weight: .bold, design: .rounded, upTo: 48)
 
                 Text(String(localized: "Unlock everything. One payment. Forever.", bundle: bundle))
                     .font(.subheadline)

@@ -5,6 +5,8 @@ struct ProfileMenu: View {
     @EnvironmentObject private var appState: AppState
     /// A bar clips what grows out of its buttons, so the system presents the menu there.
     var isInToolbar = false
+    /// Off where the row is full without it: the menu says who it is.
+    var showsName = true
     let openSettings: () -> Void
 
     @State private var isOpen = false
@@ -30,11 +32,11 @@ struct ProfileMenu: View {
                 HStack(spacing: 10) { caption; button }.popover(isPresented: $isOpen) {
                     menu
                         .presentationCompactAdaptation(.popover)
-                        .onDisappear { next?(); next = nil }
+                        .onDisappear { runNext() }
                 }
             } else {
                 HStack(spacing: 10) {
-                    caption.opacity(isOpen ? 0 : 1)
+                    if showsName { caption.opacity(isOpen ? 0 : 1) }
                     Color.clear
                         .frame(width: 44, height: 44)
                         .overlay(alignment: .topTrailing) { growingMenu }
@@ -59,10 +61,13 @@ struct ProfileMenu: View {
     private var caption: some View {
         VStack(alignment: .trailing, spacing: 1) {
             Text(appState.username).font(.subheadline.weight(.semibold))
-            Text(appState.savedAccounts.first { $0.id == currentId }?.displayLabel ?? URL(string: appState.serverURL)?.host ?? appState.serverURL)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.75))
-                .truncationMode(.middle)
+            // Offline the page is not the server's, and the "Offline" mark needs the room.
+            if !appState.manualOffline, !appState.serverUnreachable {
+                Text(appState.savedAccounts.first { $0.id == currentId }?.displayLabel ?? URL(string: appState.serverURL)?.host ?? appState.serverURL)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .truncationMode(.middle)
+            }
         }
         .lineLimit(1)
         .foregroundStyle(.white)
@@ -113,8 +118,17 @@ struct ProfileMenu: View {
     }
 
     private func close() {
-        withAnimation(.smooth(duration: 0.3)) { isOpen = false }
-        if !isInToolbar { next?(); next = nil }
+        var transaction = Transaction(animation: .smooth(duration: 0.3))
+        // The system's menu counts as closing for more than a second after it is out of sight, and holds back
+        // what it opens: that takes its place at once.
+        transaction.disablesAnimations = isInToolbar && next != nil
+        withTransaction(transaction) { isOpen = false }
+        if !isInToolbar { runNext() }
+    }
+
+    private func runNext() {
+        next?()
+        next = nil
     }
 
     private var menu: some View {

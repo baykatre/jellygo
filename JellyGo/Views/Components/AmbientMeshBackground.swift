@@ -268,6 +268,53 @@ extension View {
     func zoomDestination(_ id: String?) -> some View { modifier(ZoomDestination(id: id)) }
 }
 
+/// While a page that grew out of a card is dragged down, the system draws the page behind it a little
+/// smaller, on the same background. What stopped at the screen's edge then shows where it stopped, so
+/// pictures and rows go on past it.
+enum PastScreen {
+    /// A little more than the page shrinks on either side.
+    static var length: CGFloat { AppDelegate.isPad ? 32 : 48 }
+
+    /// The place `x`, `y` (0 to 1) of an area `size` big, once that reaches `past` further at the top
+    /// and on both sides: for gradients that are to stay where they were.
+    static func point(x: CGFloat = 0.5, y: CGFloat = 0.5, of size: CGSize, past: CGFloat) -> UnitPoint {
+        UnitPoint(x: (past + x * size.width) / max(size.width + 2 * past, 1),
+                  y: (past + y * size.height) / max(size.height + past, 1))
+    }
+}
+
+/// A hero's picture that goes on `past` the top of the screen, there upside down. `width` is the whole
+/// width, `height` the picture's own.
+struct PastScreenPicture<Picture: View>: View {
+    let width: CGFloat
+    let height: CGFloat
+    let past: CGFloat
+    /// How far down the picture sits in its frame (the lag while scrolling).
+    var drop: CGFloat = 0
+    @ViewBuilder let picture: Picture
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if past > 0 {
+                // Reaches a little under the picture: side by side, a line shows between them as soon as
+                // the page is drawn smaller. (The system's `backgroundExtensionEffect` has that line.)
+                picture
+                    .frame(width: width, height: height)
+                    .clipped()
+                    .scaleEffect(y: -1)
+                    .offset(y: past - height + 2 + drop)
+                    .accessibilityHidden(true)
+            }
+            picture
+                .offset(y: drop)
+                .frame(width: width, height: height)
+                .clipped()
+                .offset(y: past)
+        }
+        .frame(width: width, height: height + past, alignment: .top)
+    }
+}
+
 /// The ambient gradient as part of a page's scroll content: a fixed-height block at the top
 /// that scrolls away with the artwork and ends in black, instead of a layer that stays put.
 struct AmbientScrollingBackdrop: View {

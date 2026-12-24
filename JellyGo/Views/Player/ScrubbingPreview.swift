@@ -199,7 +199,7 @@ struct ScrubbingTimeLabel: View {
                 Text(chapter).lineLimit(1)
             }
         }
-        .font(.system(size: 13, weight: .semibold))
+        .scaledFont(13, weight: .semibold, upTo: 20)
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.6), radius: 3)
     }

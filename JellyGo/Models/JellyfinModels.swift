@@ -232,18 +232,6 @@ struct JellyfinProgram: Codable, Identifiable, Hashable {
         tf.locale = AppState.textLocale
         return "\(tf.string(from: s)) - \(tf.string(from: e))"
     }
-
-    var progress: Double? {
-        guard let start = startDate, let end = endDate else { return nil }
-        let fmt = ISO8601DateFormatter()
-        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let s = fmt.date(from: start), let e = fmt.date(from: end) else { return nil }
-        let now = Date()
-        let total = e.timeIntervalSince(s)
-        guard total > 0 else { return nil }
-        let elapsed = now.timeIntervalSince(s)
-        return max(0, min(1, elapsed / total))
-    }
 }
 
 struct JellyfinPerson: Codable, Identifiable, Hashable {

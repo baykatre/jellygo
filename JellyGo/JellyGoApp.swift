@@ -11,7 +11,6 @@ import SwiftUI
 struct JellyGoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var appState = AppState()
-    @State private var showSplash = true
 
     init() {
         // Default URLCache is a few MB — video streaming traffic shares this cache
@@ -31,54 +30,32 @@ struct JellyGoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                ContentView()
-                    .environmentObject(appState)
-                    .environmentObject(DownloadManager.shared)
-                    .environmentObject(NetworkMonitor.shared)
-                    .environment(\.locale, appState.currentLocale)
-
-                if showSplash {
-                    SplashScreen()
-                        .transition(.opacity)
-                        .zIndex(1)
-                }
-            }
-            // The app is dark-only: every page sits on the black ambient background.
-            .preferredColorScheme(.dark)
-            .task {
-                try? await Task.sleep(for: .seconds(1.2))
-                withAnimation(.easeOut(duration: 0.4)) { showSplash = false }
-            }
+            RootView()
+                .environmentObject(appState)
+                .environmentObject(DownloadManager.shared)
+                .environmentObject(NetworkMonitor.shared)
+                .environment(\.locale, appState.currentLocale)
+                // The app is dark-only: every page sits on the black ambient background.
+                .preferredColorScheme(.dark)
         }
     }
 }
 
 struct SplashScreen: View {
-    @State private var scale: CGFloat = 0.8
-    @State private var opacity: Double = 0
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShown = false
 
     var body: some View {
         ZStack {
-            (colorScheme == .dark ? Color.black : Color.white).ignoresSafeArea()
-            VStack(spacing: 20) {
-                Image("SplashIcon")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 140, height: 140)
-                    .mask(RoundedRectangle(cornerRadius: 32, style: .continuous).padding(3))
-                    .shadow(color: colorScheme == .dark ? .white.opacity(0.06) : .black.opacity(0.1), radius: 20)
-                    .shadow(color: .accentColor.opacity(0.2), radius: 40)
-                    .scaleEffect(scale)
-            }
-            .opacity(opacity)
+            JGColor.canvas.ignoresSafeArea()
+            LogoGlow()
+                .opacity(isShown ? 1 : 0)
+            LogoMark(size: LogoMark.splashSize)
+                .scaleEffect(isShown || reduceMotion ? 1 : 0.8)
+                .opacity(isShown ? 1 : 0)
         }
         .onAppear {
-            withAnimation(.easeOut(duration: 0.5)) {
-                scale = 1.0
-                opacity = 1.0
-            }
+            withAnimation(.easeOut(duration: 0.5)) { isShown = true }
         }
     }
 }

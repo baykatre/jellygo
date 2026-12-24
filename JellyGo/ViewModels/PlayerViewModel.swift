@@ -94,7 +94,6 @@ private final class NowPlayingManager {
 
 extension Notification.Name {
     static let playbackStopped = Notification.Name("playbackStopped")
-    static let personFilmographySelected = Notification.Name("personFilmographySelected")
 }
 
 // MARK: - ViewModel
@@ -357,6 +356,9 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                 // FFmpeg does not find its place in a server's stream.
                 && (!hybrid.alwaysUsesFFmpeg || isTranscoding || hybrid.needsAVPlayer(videoRange: range))
             options["usesAppleScreen"] = usesAppleScreen
+            options["startsWithSubtitles"] = appState?.subtitlesEnabledByDefault
+            options["subtitleLanguages"] = appState?.subtitleLanguages
+            options["itemId"] = item?.id
             use(opensInAVPlayer ? appleEngine : ffmpegEngine)
         }
 #endif
@@ -723,7 +725,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
     /// The server's resume point for a downloaded item, in seconds: fresh from the server when
     /// it can be reached, otherwise what was saved with the download.
-    private func serverResumePoint(for item: JellyfinItem, appState: AppState) async -> (seconds: Double, played: Bool) {
+    private func serverResumePoint(for item: JellyfinItem, appState: AppState) async -> (seconds: Double, played: Bool, lastPlayed: Date?) {
         var userData = item.userData
         if NetworkMonitor.shared.isConnected, !appState.manualOffline,
            let fresh = try? await JellyfinAPI.shared.getItemDetails(
@@ -731,18 +733,23 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
                userId: appState.userId, token: appState.token) {
             userData = fresh.userData
         }
-        return (Double(userData?.playbackPositionTicks ?? 0) / 10_000_000, userData?.played == true)
+        return (Double(userData?.playbackPositionTicks ?? 0) / 10_000_000, userData?.played == true, userData?.lastPlayed)
     }
 
-    func loadLocal(url: URL, item: JellyfinItem, appState: AppState) async {
+    /// "Play from Beginning": the saved place is left alone until the new playback passes it on.
+    private var startsOver = false
+
+    func loadLocal(url: URL, item: JellyfinItem, appState: AppState, fromStart: Bool = false) async {
         let start = UUID()
         currentStart = start
         closeLocalRemux()
-        if self.item?.id != item.id {
+        let isOpening = self.item?.id != item.id
+        if isOpening {
             position = 0
             resumeMs = 0
         }
         localFile = url
+        startsOver = fromStart
         self.item = item
         keepsOwnScreen = false
         self.appState = appState
@@ -759,6 +766,8 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         streamsForAirPlay = canUseAirPlay && (isOnTelevision || Self.isAirPlayRoute)
         convertsForTelevision = false
         if streamsForAirPlay {
+            // Watched to the end: start over, as below. Not when the same playback only moves to the television.
+            if isOpening, item.userData?.played == true { startsOver = true }
             await playDownloadForAirPlay(url, item: item, appState: appState)
             return
         }
@@ -827,8 +836,11 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
         let savedSecs = LocalPlaybackStore.position(for: item.id)
         let server = await serverResumePoint(for: item, appState: appState)
         guard currentStart == start else { return }
+        // Played on this device since: its place counts even if it is an earlier one.
+        let watchedHere = LocalPlaybackStore.watchedDates()[item.id].map(Date.init(timeIntervalSince1970:))
+        let isNewerHere = savedSecs > 0 && watchedHere.map { $0 > server.lastPlayed ?? .distantFuture } == true
         // Watched to the end (here or anywhere): start over.
-        let resumeSecs = server.played ? 0 : max(savedSecs, server.seconds)
+        let resumeSecs = startsOver || server.played ? 0 : isNewerHere ? savedSecs : max(savedSecs, server.seconds)
         if resumeSecs > 2 {
             resumeMs = Int32(resumeSecs * 1000)
             engine.seekTime(ms: resumeMs)
@@ -845,7 +857,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
     /// A television cannot read a file on this device: it gets it as HLS, or what the server has of the film.
     private func playDownloadForAirPlay(_ file: URL, item: JellyfinItem, appState: AppState) async {
         let start = currentStart
-        let seekMs = Int32(LocalPlaybackStore.position(for: item.id) * 1000)
+        let seekMs = startsOver ? 0 : Int32(LocalPlaybackStore.position(for: item.id) * 1000)
         let details = DownloadManager.loadItemDetails(itemId: item.id) ?? item
         let source = details.mediaSources?.first
         let streams = (source?.mediaStreams ?? details.mediaStreams ?? []).sorted { $0.index < $1.index }
@@ -905,7 +917,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
 
     // MARK: - Load Streaming
 
-    func load(item: JellyfinItem, appState: AppState, qualityOverride: VideoQuality? = nil) async {
+    func load(item: JellyfinItem, appState: AppState, qualityOverride: VideoQuality? = nil, fromStart: Bool = false) async {
 #if DEBUG
         if item.isChannel {
             print("[ZAP] load channel=\(item.name) external=\(ExternalLiveTvID.isExternal(item.id))")
@@ -939,7 +951,7 @@ final class PlayerViewModel: ObservableObject, PlayerEngineDelegate {
             return
         }
 
-        let resumeTicks = item.isChannel ? 0 : (item.userData?.playbackPositionTicks ?? 0)
+        let resumeTicks = item.isChannel || fromStart ? 0 : (item.userData?.playbackPositionTicks ?? 0)
         let seekMs = Int32(resumeTicks / 10_000)
         await startPlayback(jellyfinStartTicks: resumeTicks, seekMs: seekMs)
     }

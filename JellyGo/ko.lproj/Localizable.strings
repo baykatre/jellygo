@@ -89,7 +89,7 @@
 "Subtitles" = "자막";
 "Enable by Default" = "기본으로 활성화";
 "Home Screen" = "홈 화면";
-"Choose which sections appear on the home screen." = "홈 화면에 표시할 섹션을 선택하세요.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "홈 화면에 표시할 섹션을 선택하세요. 드래그하여 순서를 변경하세요.";
 "Downloaded Content" = "다운로드된 콘텐츠";
 "Image Cache" = "이미지 캐시";
 "Clear Cache" = "캐시 지우기";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "\"%@\"의 다운로드된 에피소드를 모두 삭제하시겠습니까?";
 "Sign out of %@?" = "%@에서 로그아웃하시겠습니까?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "이 앱은 TMDB와 TMDB API를 사용하지만 TMDB의 보증, 인증 또는 승인을 받지 않았습니다.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "예: 집, 원격, VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "새 주소(유지하려면 비워 두기)";
 "No channels to show. Check the sources in Live TV Settings." = "표시할 채널이 없습니다. 라이브 TV 설정에서 소스를 확인하세요.";
 "No live channels found in this list." = "이 목록에서 라이브 채널을 찾지 못했습니다.";
-"No program info" = "프로그램 정보 없음";
 "No tuners or guide providers on the server." = "서버에 튜너나 편성표 제공자가 없습니다.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "서버에 튜너와 편성표 제공자를 추가할 수 있는 것은 Jellyfin 관리자뿐입니다. 현재 일반 사용자로 로그인되어 있습니다.";
 "Only a server administrator can change Live TV sources on the server." = "서버의 라이브 TV 소스는 서버 관리자만 변경할 수 있습니다.";
@@ -523,3 +519,31 @@
 "Features" = "기능";
 "None" = "없음";
 "Shows Live TV as a tab at the bottom of the screen." = "라이브 TV를 화면 하단의 탭으로 표시합니다.";
+
+/* Library tab */
+"Sort" = "정렬";
+"Date Added" = "추가된 날짜";
+"In Progress" = "시청 중";
+"Go Online" = "온라인으로 전환";
+
+/* Playback and downloads */
+"Play from Beginning" = "처음부터 재생";
+"Sleep Timer" = "취침 타이머";
+"End of Episode" = "에피소드가 끝날 때";
+"End of Movie" = "영화가 끝날 때";
+"Ends at %@" = "%@에 종료";
+"Download movies and episodes to watch them without a connection." = "영화와 에피소드를 다운로드하여 연결 없이 시청하세요.";
+
+/* Entry screen */
+"Servers" = "서버";
+"Port" = "포트";
+"Connection type" = "연결 유형";
+"Scan your network or enter the address of your Jellyfin server." = "네트워크를 검색하거나 Jellyfin 서버 주소를 입력하세요.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "서버를 찾을 수 없습니다. 이 기기가 서버와 같은 네트워크에 있나요? 주소를 직접 입력할 수도 있습니다.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "JellyGo가 네트워크의 기기를 찾을 수 있도록 허용되지 않았습니다. 설정에서 변경할 수 있습니다.";
+"This address only works with https." = "이 주소는 https로만 사용할 수 있습니다.";
+"No secure connection. Check the port and the server's certificate." = "보안 연결을 설정할 수 없습니다. 포트와 서버 인증서를 확인하세요.";
+"The server can't be reached. Check the address and the port." = "서버에 연결할 수 없습니다. 주소와 포트를 확인하세요.";
+"All its saved addresses are removed from this device:" = "저장된 주소가 이 기기에서 모두 제거됩니다:";
+"Remove Only This Address" = "이 주소만 제거";
+"You will continue as %@." = "이후 %@(으)로 계속합니다.";

@@ -89,7 +89,7 @@
 "Subtitles" = "Legendas";
 "Enable by Default" = "Ativar por padrão";
 "Home Screen" = "Tela inicial";
-"Choose which sections appear on the home screen." = "Escolha quais seções aparecem na tela inicial.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "Escolha quais seções aparecem na tela inicial. Arraste-as para mudar a ordem.";
 "Downloaded Content" = "Conteúdo baixado";
 "Image Cache" = "Cache de imagens";
 "Clear Cache" = "Limpar cache";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "Remover todos os episódios baixados de \"%@\"?";
 "Sign out of %@?" = "Sair de %@?";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "Este aplicativo usa o TMDB e as APIs do TMDB, mas não é endossado, certificado ou aprovado pelo TMDB.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "ex. Casa, Remoto, VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "Novo endereço (deixe vazio para manter)";
 "No channels to show. Check the sources in Live TV Settings." = "Nenhum canal para mostrar. Verifique as fontes nos Ajustes de TV ao vivo.";
 "No live channels found in this list." = "Nenhum canal ao vivo encontrado nesta lista.";
-"No program info" = "Sem informações do programa";
 "No tuners or guide providers on the server." = "Nenhum sintonizador ou provedor de guia no servidor.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "Somente um administrador do Jellyfin pode adicionar sintonizadores e provedores de guia ao servidor. Você entrou como usuário comum.";
 "Only a server administrator can change Live TV sources on the server." = "Somente um administrador do servidor pode alterar as fontes de TV ao vivo no servidor.";
@@ -523,3 +519,31 @@
 "Features" = "Recursos";
 "None" = "Nenhum";
 "Shows Live TV as a tab at the bottom of the screen." = "Mostra a TV ao vivo como uma aba na parte inferior da tela.";
+
+/* Library tab */
+"Sort" = "Ordenar";
+"Date Added" = "Data de adição";
+"In Progress" = "Em andamento";
+"Go Online" = "Ficar online";
+
+/* Playback and downloads */
+"Play from Beginning" = "Reproduzir do início";
+"Sleep Timer" = "Temporizador";
+"End of Episode" = "Fim do episódio";
+"End of Movie" = "Fim do filme";
+"Ends at %@" = "Termina às %@";
+"Download movies and episodes to watch them without a connection." = "Baixe filmes e episódios para assistir sem conexão.";
+
+/* Entry screen */
+"Servers" = "Servidores";
+"Port" = "Porta";
+"Connection type" = "Tipo de conexão";
+"Scan your network or enter the address of your Jellyfin server." = "Procure na sua rede ou digite o endereço do seu servidor Jellyfin.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "Nenhum servidor encontrado. Este dispositivo está na mesma rede que o servidor? Você também pode digitar o endereço.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "O JellyGo não tem permissão para procurar dispositivos na sua rede. Você pode mudar isso em Ajustes.";
+"This address only works with https." = "Este endereço só funciona com https.";
+"No secure connection. Check the port and the server's certificate." = "Sem conexão segura. Verifique a porta e o certificado do servidor.";
+"The server can't be reached. Check the address and the port." = "Não foi possível acessar o servidor. Verifique o endereço e a porta.";
+"All its saved addresses are removed from this device:" = "Todos os endereços salvos serão removidos deste dispositivo:";
+"Remove Only This Address" = "Remover só este endereço";
+"You will continue as %@." = "Depois, você continuará como %@.";

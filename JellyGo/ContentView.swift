@@ -10,6 +10,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var networkMonitor: NetworkMonitor
+    @Environment(\.isSplashOver) private var isSplashOver
     @State private var retryTask: Task<Void, Never>?
     @State private var initialCheckDone = false
 
@@ -24,7 +25,8 @@ struct ContentView: View {
     }
 
     var body: some View {
-        Group {
+        // A stack, not a `Group`: the pages have to be there together to fade into each other.
+        ZStack {
             if appState.isAuthenticated {
                 if showOffline {
                     OfflineView()
@@ -35,8 +37,8 @@ struct ContentView: View {
                 ServerView()
             }
         }
-        .animation(.easeInOut(duration: 0.4), value: appState.isAuthenticated)
-        .animation(.easeInOut(duration: 0.4), value: showOffline)
+        .animation(isSplashOver ? .easeInOut(duration: 0.4) : nil, value: appState.isAuthenticated)
+        .animation(isSplashOver ? .easeInOut(duration: 0.4) : nil, value: showOffline)
         .onChange(of: networkMonitor.isConnected) { _, connected in
             guard !shouldSkipChecks else { return }
             if connected && appState.isAuthenticated {

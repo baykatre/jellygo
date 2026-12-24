@@ -10,6 +10,8 @@ struct ItemDetailView: View {
     let item: JellyfinItem
     @State var isFromDownloads: Bool = false
     var autoPlay: Bool = false
+    /// With `autoPlay`: from the beginning instead of the saved place.
+    var fromStart: Bool = false
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var dm: DownloadManager
@@ -21,6 +23,7 @@ struct ItemDetailView: View {
     private struct PlayRequest: Identifiable {
         let item: JellyfinItem
         let quality: VideoQuality?
+        var fromStart = false
         var id: String { item.id }
     }
     @State private var playRequest: PlayRequest?
@@ -34,9 +37,11 @@ struct ItemDetailView: View {
     @State private var downloadsOnly = false
     @Environment(\.dismiss) private var dismiss
     @State private var overviewExpanded = false
+    @State private var lastSeasonId: String?
     @State private var episodeDeleteTarget: JellyfinItem? = nil
     @State private var pendingQuality: (label: String, bitrate: Int?)? = nil
     @State private var selectedAudioStreamIndex: Int? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var viewportSize: CGSize = .zero
     private var isWide: Bool { horizontalSizeClass == .regular }
@@ -55,6 +60,9 @@ struct ItemDetailView: View {
     private var imageHeight: CGFloat {
         isWide ? backdropHeight : (backdropHeight * (520.0 / 680.0)).rounded()
     }
+    /// How far the picture goes on past the screen (see `PastScreen`). Not on a page that slides in: it
+    /// would reach over the one it slides across.
+    private var heroPastScreen: CGFloat { zoomSourceId != nil ? PastScreen.length : 0 }
     @State private var backdropDominantColor: Color = JGColor.placeholder
     @State private var ambientPalette: AmbientPalette?
     @State private var ambientOwner = UUID()
@@ -64,6 +72,7 @@ struct ItemDetailView: View {
     /// The current press on the play button turned into a long press (menu).
     @State private var playLongPressed = false
     @State private var isStartingPlayback = false
+    @State private var didAutoPlay = false
     private let qualities: [(label: String, bitrate: Int?)] = [
         ("Direct",  nil),
         ("1080p",   8_000_000),
@@ -71,11 +80,12 @@ struct ItemDetailView: View {
         ("480p",    2_000_000),
     ]
 
-    init(item: JellyfinItem, isFromDownloads: Bool = false, autoPlay: Bool = false) {
+    init(item: JellyfinItem, isFromDownloads: Bool = false, autoPlay: Bool = false, fromStart: Bool = false) {
         self.item = item
         self.isFromDownloads = isFromDownloads
         _downloadsOnly = State(initialValue: isFromDownloads)
         self.autoPlay = autoPlay
+        self.fromStart = fromStart
         _activeItem = State(initialValue: item)
         _zoomSourceId = State(initialValue: ZoomContext.sourceId(for: item.id))
     }
@@ -93,7 +103,6 @@ struct ItemDetailView: View {
         return "\(activeItem.id)|" + (dl.map { "\($0.quality)|\($0.fileSize ?? 0)" } ?? "-")
     }
 
-    @State private var detailScrollProxy: ScrollViewProxy?
     /// The hero has scrolled away: from here the bar area softens what passes under it.
     @State private var scrolledPastHero = false
     /// Season chosen while prefetching (see `DetailPrefetchStore`).
@@ -101,7 +110,6 @@ struct ItemDetailView: View {
     @State private var backdropUIImage: UIImage?
 
     var body: some View {
-        ScrollViewReader { scrollProxy in
         detailScrollView
         .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
             if newSize.width > 0, newSize.height > 0,
@@ -109,11 +117,8 @@ struct ItemDetailView: View {
                 viewportSize = newSize
             }
         }
-        .overlay {
-            if overviewExpanded, let overview = activeItem.overview ?? displayItem.overview {
-                overviewPopup(overview)
-                    .transition(.opacity)
-            }
+        .sheet(isPresented: $overviewExpanded) {
+            OverviewSheet(title: activeItem.name, text: activeItem.overview ?? displayItem.overview ?? "")
         }
         .fullScreenCover(item: $playRequest, onDismiss: {
             appState.isPlayerActive = false
@@ -127,9 +132,19 @@ struct ItemDetailView: View {
                     guard let url = item.localURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
                     return url
                 }
-            PlayerContainerView(item: ep, localURL: localURL, qualityOverride: request.quality)
+            PlayerContainerView(item: ep, localURL: localURL, qualityOverride: request.quality, fromStart: request.fromStart)
                 .environmentObject(appState)
                 .onAppear { appState.isPlayerActive = true }
+        }
+        .onAppear {
+            // Before the first frame: what was fetched ahead, or else the outlines of what is coming.
+            guard vm.fullItem == nil, !vm.isLoading, NetworkMonitor.shared.isConnected,
+                  !appState.manualOffline, !appState.serverUnreachable else { return }
+            if let snap = DetailPrefetchStore.shared.snapshot(for: item.id, appState: appState) {
+                vm.apply(snap, item: item)
+            } else {
+                vm.isLoading = true
+            }
         }
         .task {
             // From Downloads with a connection: the normal page, the chip keeps it to what's downloaded.
@@ -154,10 +169,15 @@ struct ItemDetailView: View {
             } else if let snap = DetailPrefetchStore.shared.snapshot(for: item.id, appState: appState) {
                 // Fetched ahead on Home: show it now, refresh quietly in the background.
                 vm.apply(snap, item: item)
+                takeServerState()
                 prefetchedSeasonId = snap.bestSeasonId
-                Task { await vm.load(item: item, appState: appState) }
+                Task {
+                    await vm.load(item: item, appState: appState)
+                    takeServerState()
+                }
             } else {
                 await vm.load(item: item, appState: appState)
+                takeServerState()
                 if item.isSeries && vm.seasons.isEmpty {
                     vm.buildOfflineData(from: dm.downloads, seriesId: item.id)
                 }
@@ -200,6 +220,11 @@ struct ItemDetailView: View {
                 if let dl = latestDownload, let targetSeason {
                     downloadedEpisodeTarget = dl.id
                     selectedSeason = targetSeason
+                    if autoPlay {
+                        // Playback starts right below: with this episode, not the series' first.
+                        await vm.loadEpisodes(seasonId: targetSeason.id, appState: appState)
+                        if let ep = vm.episodes[targetSeason.id]?.first(where: { $0.id == dl.id }) { activeItem = ep }
+                    }
                 } else if !isOffline {
                     // Show first season immediately so the page isn't blank while bestSeasonToOpen searches
                     // (or the season prefetching already picked).
@@ -222,8 +247,13 @@ struct ItemDetailView: View {
                 }
             }
 
-            if autoPlay {
-                await startPlayback()
+            // Once: this task runs again when a page opened from here is closed.
+            if autoPlay, !didAutoPlay {
+                didAutoPlay = true
+                // The page finishes growing out of its card first.
+                try? await Task.sleep(for: .milliseconds(AppDelegate.allowsFreeRotation() ? 450 : 0))
+                guard !Task.isCancelled else { return }
+                await startPlayback(fromStart: fromStart)
             }
         }
         .onChange(of: selectedSeason) { _, newSeason in
@@ -236,6 +266,7 @@ struct ItemDetailView: View {
                     downloadedEpisodeTarget = nil
                 } else if item.isEpisode && newSeason?.indexNumber == item.parentIndexNumber {
                     activeItem = item
+                    takeServerState()
                 } else if let ep = vm.resumeEpisode(seasonId: sid) {
                     activeItem = ep
                 }
@@ -243,9 +274,16 @@ struct ItemDetailView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackStopped)) { _ in
             Task {
-                guard NetworkMonitor.shared.isConnected else { return }
+                guard NetworkMonitor.shared.isConnected, !appState.manualOffline, !appState.serverUnreachable else {
+                    // The player saves the position right after; the play button and the strip show it.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if let dl = dm.downloads.first(where: { $0.id == activeItem.id }) { activeItem = dl.offlineItem() }
+                    await vm.load(item: item, appState: appState)
+                    return
+                }
 
                 // Invalidate cache so we get fresh data
+                DetailPrefetchStore.shared.drop(item.id)
                 APICache.shared.invalidate(itemId: activeItem.id)
                 if item.isSeries { APICache.shared.invalidate(itemId: item.id) }
 
@@ -279,11 +317,16 @@ struct ItemDetailView: View {
             }
             downloadedMedia = await DownloadedMediaProbe.info(for: dl)
         }
-        .onAppear { detailScrollProxy = scrollProxy }
-        }
     }
 
     // MARK: - Toolbar Content
+
+    /// VoiceOver names the bare symbols "Show" and "Love".
+    private var watchedLabel: Text { Text(String(localized: "Watched", bundle: AppState.currentBundle)) }
+    private var favoriteLabel: Text {
+        Text(vm.isFavorite ? String(localized: "Remove from Favorites", bundle: AppState.currentBundle)
+             : String(localized: "Add to Favorites", bundle: AppState.currentBundle))
+    }
 
     @ToolbarContentBuilder
     private var detailToolbarContent: some ToolbarContent {
@@ -302,20 +345,67 @@ struct ItemDetailView: View {
             }
         } else {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    Task { await vm.toggleWatched(item: activeItem, appState: appState) }
-                } label: {
-                    Image(systemName: vm.isWatched ? "eye.fill" : "eye")
-                        .foregroundStyle(.white)
+                Button(action: toggleWatched) {
+                    ToggleSymbol(isOn: isWatched, on: "eye.fill", off: "eye")
                 }
-                Button {
-                    Task { await vm.toggleFavorite(item: activeItem, appState: appState) }
-                } label: {
-                    Image(systemName: vm.isFavorite ? "heart.fill" : "heart")
-                        .foregroundStyle(vm.isFavorite ? JGColor.brand : .white)
+                .accessibilityLabel(watchedLabel)
+                .accessibilityAddTraits(isWatched ? .isSelected : [])
+                Button(action: toggleFavorite) {
+                    ToggleSymbol(isOn: vm.isFavorite, on: "heart.fill", off: "heart", color: JGColor.brand)
                 }
+                .accessibilityLabel(favoriteLabel)
             }
         }
+    }
+
+    /// The chosen episode's own state (or the film's). The one in the strip is kept up to date.
+    private var isWatched: Bool {
+        let item = vm.episode(activeItem.id) ?? (displayItem.id == activeItem.id ? displayItem : activeItem)
+        return item.userData?.played ?? false
+    }
+
+    private func toggleWatched() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        setWatched(!isWatched, item: activeItem)
+    }
+
+    /// Shown at once on the button, in the strip and on the play button, and taken back if the server refuses.
+    private func setWatched(_ watched: Bool, item: JellyfinItem) {
+        let before = (vm.episode(item.id) ?? (displayItem.id == item.id ? displayItem : item)).userData
+        var data = before ?? JellyfinUserData(playbackPositionTicks: 0, played: nil, isFavorite: nil, playCount: nil)
+        data.played = watched
+        data.playbackPositionTicks = 0 // the server forgets it too, either way
+        show(data, of: item.id)
+        // What was fetched ahead for this page still has the old state.
+        DetailPrefetchStore.shared.drop(self.item.id)
+        Task {
+            do {
+                try await JellyfinAPI.shared.setPlayed(
+                    serverURL: appState.serverURL, itemId: item.id,
+                    userId: appState.userId, token: appState.token, played: watched)
+            } catch { show(before, of: item.id) }
+        }
+    }
+
+    /// The card this page was opened from can be older than what was just loaded: without this the
+    /// play button went on from a place the server had already forgotten.
+    private func takeServerState() {
+        guard NetworkMonitor.shared.isConnected, !appState.manualOffline, !appState.serverUnreachable,
+              let fresh = vm.fullItem, fresh.id == activeItem.id,
+              LocalPlaybackStore.pendingSyncItems()[fresh.id] == nil // watched offline, not sent yet
+        else { return }
+        activeItem.userData = fresh.userData
+    }
+
+    private func show(_ data: JellyfinUserData?, of itemId: String) {
+        vm.setUserData(data, of: itemId)
+        if activeItem.id == itemId { activeItem.userData = data }
+    }
+
+    private func toggleFavorite() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        DetailPrefetchStore.shared.drop(item.id) // it still has the old state
+        Task { await vm.toggleFavorite(item: item, appState: appState) }
     }
 
     /// Back, watched and favourite for a page opened from a Home card, drawn like the
@@ -353,22 +443,19 @@ struct ItemDetailView: View {
                     }
                 } else {
                     HStack(spacing: 0) {
-                        Button {
-                            Task { await vm.toggleWatched(item: activeItem, appState: appState) }
-                        } label: {
-                            Image(systemName: vm.isWatched ? "eye.fill" : "eye")
-                                .foregroundStyle(.white)
+                        Button(action: toggleWatched) {
+                            ToggleSymbol(isOn: isWatched, on: "eye.fill", off: "eye")
                                 .frame(width: 52, height: 44)
                                 .contentShape(.rect)
                         }
-                        Button {
-                            Task { await vm.toggleFavorite(item: activeItem, appState: appState) }
-                        } label: {
-                            Image(systemName: vm.isFavorite ? "heart.fill" : "heart")
-                                .foregroundStyle(vm.isFavorite ? JGColor.brand : .white)
+                        .accessibilityLabel(watchedLabel)
+                        .accessibilityAddTraits(isWatched ? .isSelected : [])
+                        Button(action: toggleFavorite) {
+                            ToggleSymbol(isOn: vm.isFavorite, on: "heart.fill", off: "heart", color: JGColor.brand)
                                 .frame(width: 52, height: 44)
                                 .contentShape(.rect)
                         }
+                        .accessibilityLabel(favoriteLabel)
                     }
                     .font(.system(size: 19, weight: .medium))
                     .buttonStyle(.plain)
@@ -386,23 +473,10 @@ struct ItemDetailView: View {
         ScrollView(showsIndicators: false) {
             scrollContent
         }
+        .scrollClipDisabled(zoomSourceId != nil) // see `PastScreen`
         .coordinateSpace(name: "detailScroll")
         .ignoresSafeArea(edges: .top)
-        // Over the hero the picture stays clean; once text and buttons reach the top, a soft
-        // fade keeps them from running under the clock and the buttons. Our own, not the bar's
-        // edge effect: with the bar's background hidden iOS 26 draws none.
-        .scrollEdgeEffectHidden(true, for: .top)
-        .overlay(alignment: .top) {
-            if scrolledPastHero {
-                DetailTopFade().transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: scrolledPastHero)
-        .onScrollGeometryChange(for: Bool.self) { geo in
-            geo.contentOffset.y > max(220, viewportSize.height * 0.38)
-        } action: { _, past in
-            scrolledPastHero = past
-        }
+        .heroTopFade(isPast: $scrolledPastHero, viewportHeight: viewportSize.height)
         .ambientPage()
         // On a page that grew out of a Home card the buttons sit on the page itself, not in
         // the navigation bar: dragged down, the card carries them along, while the bar would
@@ -445,18 +519,14 @@ struct ItemDetailView: View {
 
     private var scrollContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 0).id("detailTop")
             ZStack(alignment: .bottom) {
                 ZStack(alignment: .bottom) {
                 ZStack(alignment: .bottom) {
                 if isWide {
                     // Full-bleed widescreen backdrop on iPad (no mirrored reflection strip)
                     GeometryReader { geo in
-                        backdropImage
-                            .frame(width: geo.size.width, height: backdropHeight)
-                            .clipped()
+                        PastScreenPicture(width: geo.size.width, height: backdropHeight, past: heroPastScreen) { backdropImage }
                     }
-                    .frame(height: backdropHeight)
                 } else {
                     // Reflection (behind original, bottom area)
                     GeometryReader { geo in
@@ -464,41 +534,39 @@ struct ItemDetailView: View {
                             .frame(width: geo.size.width, height: imageHeight)
                             .clipped()
                             .scaleEffect(y: -1)
-                            .offset(y: imageHeight)
+                            .offset(y: heroPastScreen + imageHeight)
                     }
-                    .frame(height: backdropHeight)
                     .clipped()
 
                     // Original
                     GeometryReader { geo in
-                        backdropImage
-                            .frame(width: geo.size.width, height: imageHeight)
-                            .clipped()
+                        PastScreenPicture(width: geo.size.width, height: imageHeight, past: heroPastScreen) { backdropImage }
                     }
-                    .frame(height: imageHeight)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 }
-                .frame(height: backdropHeight)
-                // The picture lags behind as the page scrolls up. The pull-down stretch (below) is only
-                // for pages pushed without a zoom: on one that grew out of a card, pulling down closes it.
-                .modifier(HeroScrollEffect(kind: .parallax, enabled: true))
+                .frame(height: backdropHeight + heroPastScreen)
+                // The picture lags behind as the page scrolls up.
+                .modifier(HeroScrollEffect(kind: .parallax))
 
                 backdropScrim
                 }
-                .frame(height: backdropHeight)
+                .frame(height: backdropHeight + heroPastScreen)
                 .mask {
                     // Same recipe as the Home hero: picture, mirrored strip, blur and dark
                     // fade dissolve into the page background together (title/buttons stay solid).
                     LinearGradient(
                         stops: [.init(color: .white, location: 0), .init(color: .white, location: isWide ? 0.72 : 0.66),
                                 .init(color: .clear, location: 1)],
-                        startPoint: .top, endPoint: .bottom
+                        startPoint: PastScreen.point(y: 0, of: CGSize(width: viewportSize.width, height: backdropHeight), past: heroPastScreen),
+                        endPoint: .bottom
                     )
                 }
                 .backgroundExtensionEffect()
-                // Outside the mask, so the stretched picture is not cut at the hero's top edge.
-                .modifier(HeroScrollEffect(kind: .stretch, enabled: zoomSourceId == nil))
+                .padding([.top, .horizontal], -heroPastScreen)
+                // Outside the mask, so the stretched picture is not cut at the hero's top edge. Also on a
+                // page that grew out of a card: pulled straight down it closes, but a pull that began as
+                // a scroll goes on past the top and would leave a gap there.
+                .modifier(HeroScrollEffect(kind: .stretch))
 
                 // Title + buttons overlay
                 backdropOverlayContent
@@ -508,6 +576,18 @@ struct ItemDetailView: View {
             mainContent
             Color.clear.frame(height: 100)
         }
+        // What the server sends later comes up in its place, instead of jumping in.
+        .animation(.smooth(duration: 0.25), value: loadedParts)
+    }
+
+    private struct LoadedParts: Equatable {
+        let details, seasons, people, similar: Bool
+        let season: String?
+    }
+
+    private var loadedParts: LoadedParts {
+        LoadedParts(details: vm.fullItem != nil, seasons: !vm.seasons.isEmpty,
+                    people: displayItem.people?.isEmpty == false, similar: !vm.similarItems.isEmpty, season: shownSeasonId)
     }
 
     // MARK: - Backdrop Image
@@ -517,11 +597,20 @@ struct ItemDetailView: View {
         let maxW = isWide ? 1920 : 1280
         let url = DownloadManager.localBackdropURL(itemId: backdropId)
             ?? JellyfinAPI.shared.backdropURL(serverURL: appState.serverURL, itemId: backdropId, maxWidth: maxW)
-        return Group {
+        // Until it is there, the poster the page was opened from, out of focus.
+        let poster = backdropUIImage == nil ? ImageCache.shared.poster(ofItem: backdropId) : nil
+        return ZStack {
             if let backdropUIImage {
                 Image(uiImage: backdropUIImage).resizable().aspectRatio(contentMode: .fill)
+                    .transition(.opacity)
             } else {
                 JGColor.placeholder
+                    .overlay {
+                        if let poster {
+                            Image(uiImage: poster).resizable().aspectRatio(contentMode: .fill).blur(radius: 24, opaque: true)
+                        }
+                    }
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.1).delay(0.25))))
             }
         }
         .frame(maxWidth: .infinity)
@@ -533,8 +622,10 @@ struct ItemDetailView: View {
     private func loadBackdrop(_ url: URL?) async {
         guard let url else { backdropUIImage = nil; return }
         let image: UIImage?
+        var isInMemory = false
         if let cached = ImageCache.shared.memoryCachedImage(for: url) {
             image = cached
+            isInMemory = true
         } else if url.isFileURL {
             image = await Task.detached(priority: .userInitiated) {
                 (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))
@@ -543,7 +634,7 @@ struct ItemDetailView: View {
             image = await ImageCache.shared.fetch(url: url)
         }
         guard let image else { return }
-        backdropUIImage = image
+        withAnimation(isInMemory ? nil : .easeOut(duration: 0.25)) { backdropUIImage = image }
         extractDominantColor(from: image)
     }
 
@@ -569,7 +660,10 @@ struct ItemDetailView: View {
 
     /// Progressive blur + dark fade over the lower part of the artwork (Home hero values).
     private var backdropScrim: some View {
-        ZStack(alignment: .bottom) {
+        let past = heroPastScreen
+        let area = CGSize(width: viewportSize.width, height: backdropHeight)
+        let top = PastScreen.point(y: 0, of: area, past: past)
+        return ZStack(alignment: .bottom) {
             if isWide {
                 LinearGradient(
                     stops: [
@@ -577,8 +671,8 @@ struct ItemDetailView: View {
                         .init(color: .black.opacity(0.22), location: 0.45),
                         .init(color: .black.opacity(0.48), location: 1.0),
                     ],
-                    startPoint: .leading,
-                    endPoint: .trailing
+                    startPoint: PastScreen.point(x: 0, of: area, past: past),
+                    endPoint: PastScreen.point(x: 1, of: area, past: past)
                 )
 
                 LinearGradient(
@@ -588,7 +682,7 @@ struct ItemDetailView: View {
                         .init(color: .black.opacity(0.68), location: 0.72),
                         .init(color: .black.opacity(0.92), location: 1.0),
                     ],
-                    startPoint: .top,
+                    startPoint: top,
                     endPoint: .bottom
                 )
             } else {
@@ -601,7 +695,7 @@ struct ItemDetailView: View {
                                 .init(color: .clear, location: 0.48),
                                 .init(color: .white, location: 0.75),
                             ],
-                            startPoint: .top,
+                            startPoint: top,
                             endPoint: .bottom
                         )
                     )
@@ -612,12 +706,12 @@ struct ItemDetailView: View {
                         .init(color: .black.opacity(0.4), location: 0.82),
                         .init(color: .black.opacity(0.6), location: 1.0),
                     ],
-                    startPoint: .top,
+                    startPoint: top,
                     endPoint: .bottom
                 )
             }
         }
-        .frame(height: backdropHeight)
+        .frame(height: backdropHeight + past)
         .allowsHitTesting(false)
     }
 
@@ -679,9 +773,7 @@ struct ItemDetailView: View {
                             }
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                withAnimation(.easeInOut(duration: 0.25)) {
-                                    overviewExpanded = true
-                                }
+                                overviewExpanded = true
                             }
                         }
 
@@ -826,9 +918,7 @@ struct ItemDetailView: View {
                 }
                 .onTapGesture {
                     guard needsExpand else { return }
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        overviewExpanded = true
-                    }
+                    overviewExpanded = true
                 }
         }
     }
@@ -940,11 +1030,17 @@ struct ItemDetailView: View {
 
     private var mainContent: some View {
         LazyVStack(alignment: .leading, spacing: 20) {
-            if item.isSeries || item.isEpisode, !vm.seasons.isEmpty {
-                episodeSection
+            if item.isSeries || item.isEpisode {
+                if !vm.seasons.isEmpty {
+                    episodeSection
+                } else if vm.isLoading {
+                    EpisodeStripPlaceholder(hasHeader: true, inset: sectionInset)
+                }
             }
             if let people = displayItem.people, !people.isEmpty {
                 castSection(people: people)
+            } else if vm.isLoading, vm.fullItem == nil {
+                CastPlaceholder(inset: sectionInset)
             }
             if !isFromDownloads, item.isMovie, !vm.similarItems.isEmpty {
                 similarSection
@@ -988,6 +1084,29 @@ struct ItemDetailView: View {
             }
             .popover(isPresented: $showPlayQualityDialog, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
+                    if resumePoint != nil {
+                        Button {
+                            showPlayQualityDialog = false
+                            playLongPressed = false
+                            Task { await startPlayback(fromStart: true) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .scaledFont(15, upTo: 22)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 24)
+                                Text(String(localized: "Play from Beginning", bundle: AppState.currentBundle))
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                            }
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                            .padding(.bottom, 6)
+                    }
+
                     Label(String(localized: "Playback Quality", bundle: AppState.currentBundle),
                           systemImage: "play.circle.fill")
                         .font(.caption.weight(.bold))
@@ -1005,7 +1124,7 @@ struct ItemDetailView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: isAuto ? "wand.and.stars" : (isDirect ? "bolt.fill" : "play.rectangle.fill"))
-                                    .font(.system(size: 15))
+                                    .scaledFont(15, upTo: 22)
                                     .foregroundStyle(isAuto ? Color.accentColor : (isDirect ? JGColor.success : .secondary))
                                     .frame(width: 24)
                                 Text(isDirect ? String(localized: "Direct Stream", bundle: AppState.currentBundle) : q.displayName)
@@ -1024,8 +1143,19 @@ struct ItemDetailView: View {
                 .presentationCompactAdaptation(.popover)
             }
 
-            downloadTriggerButton
+            // In one place, so that the arrow, the ring and the check fade into each other.
+            ZStack { downloadTriggerButton }
+                .animation(.smooth(duration: 0.25), value: downloadStage)
         }
+    }
+
+    private enum DownloadStage { case none, waiting, paused, preparing, running, done }
+
+    private var downloadStage: DownloadStage {
+        let id = activeItem.id
+        if dm.isDownloaded(id) { return .done }
+        if let task = dm.activeTasks[id] { return task.isPaused ? .paused : task.progress > 0 ? .running : .preparing }
+        return dm.isQueued(id) ? .waiting : dm.isPaused(id) ? .paused : .none
     }
 
     @ViewBuilder
@@ -1074,6 +1204,7 @@ struct ItemDetailView: View {
                 .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: String(format: String(localized: "Downloaded %@", bundle: AppState.currentBundle), dl.name)))
             .alert(String(localized: "Delete Download", bundle: AppState.currentBundle), isPresented: $showDeleteConfirm) {
                 Button(String(localized: "Delete", bundle: AppState.currentBundle), role: .destructive) { dm.deleteDownload(dl.id) }
                 Button(String(localized: "Cancel", bundle: AppState.currentBundle), role: .cancel) {}
@@ -1086,7 +1217,6 @@ struct ItemDetailView: View {
                     downloadPopoverStep = .progress
                     return
                 }
-                if anySeriesDownloaded { return }
                 let hasSeasonContext = !activeItem.isMovie && selectedSeason != nil
                 if hasSeasonContext {
                     downloadPopoverStep = .scope
@@ -1135,6 +1265,7 @@ struct ItemDetailView: View {
                 .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(String(localized: "Download", bundle: AppState.currentBundle)))
             .popover(item: $downloadPopoverStep, arrowEdge: .bottom) { step in
                 Group {
                     if step == .progress {
@@ -1283,7 +1414,7 @@ struct ItemDetailView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "film")
-                            .font(.system(size: 15))
+                            .scaledFont(15, upTo: 22)
                             .frame(width: 24)
                         Text(String(localized: "Download This Episode", bundle: AppState.currentBundle))
                             .font(.subheadline.weight(.medium))
@@ -1302,7 +1433,7 @@ struct ItemDetailView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "rectangle.stack.fill")
-                                .font(.system(size: 15))
+                                .scaledFont(15, upTo: 22)
                                 .frame(width: 24)
                             Text(String(localized: "Download Entire Season", bundle: AppState.currentBundle))
                                 .font(.subheadline.weight(.medium))
@@ -1350,7 +1481,7 @@ struct ItemDetailView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: isDirect ? "bolt.fill" : "arrow.down.circle")
-                                .font(.system(size: 15))
+                                .scaledFont(15, upTo: 22)
                                 .foregroundStyle(isDirect ? JGColor.success : .secondary)
                                 .frame(width: 24)
                             Text(isDirect ? String(localized: "Original (Direct)", bundle: AppState.currentBundle) : VideoQuality.displayName(for: quality.label))
@@ -1386,7 +1517,7 @@ struct ItemDetailView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "speaker.wave.2.fill")
-                                .font(.system(size: 15))
+                                .scaledFont(15, upTo: 22)
                                 .foregroundStyle(.secondary)
                                 .frame(width: 24)
                             Text(stream.audioLabel)
@@ -1423,6 +1554,15 @@ struct ItemDetailView: View {
         let isPlayed = episode.userData?.played ?? false
         let isPartial = !isPlayed && (episode.userData?.playbackPositionTicks ?? 0) > 0
 
+        if isPartial {
+            Button {
+                activeItem = episode
+                Task { await startPlayback(fromStart: true) }
+            } label: {
+                Label(String(localized: "Play from Beginning", bundle: AppState.currentBundle), systemImage: "arrow.counterclockwise")
+            }
+        }
+
         if isFromDownloads {
             // A tap plays here, so the episode's own text is one step away.
             Button {
@@ -1433,31 +1573,13 @@ struct ItemDetailView: View {
         }
 
         if !isPlayed {
-            Button {
-                Task {
-                    try? await JellyfinAPI.shared.setPlayed(
-                        serverURL: appState.serverURL, itemId: episode.id,
-                        userId: appState.userId, token: appState.token, played: true)
-                    if let sid = selectedSeason?.id {
-                        updateEpisodeUserData(seasonId: sid, episodeId: episode.id, played: true)
-                    }
-                }
-            } label: {
+            Button { setWatched(true, item: episode) } label: {
                 Label(String(localized: "Watched", bundle: AppState.currentBundle), systemImage: "eye.fill")
             }
         }
 
         if isPlayed || isPartial {
-            Button {
-                Task {
-                    try? await JellyfinAPI.shared.setPlayed(
-                        serverURL: appState.serverURL, itemId: episode.id,
-                        userId: appState.userId, token: appState.token, played: false)
-                    if let sid = selectedSeason?.id {
-                        updateEpisodeUserData(seasonId: sid, episodeId: episode.id, played: false)
-                    }
-                }
-            } label: {
+            Button { setWatched(false, item: episode) } label: {
                 Label(String(localized: "Unwatched", bundle: AppState.currentBundle), systemImage: "eye.slash.fill")
             }
         }
@@ -1498,19 +1620,6 @@ struct ItemDetailView: View {
             } label: {
                 Label(String(localized: "Download", bundle: AppState.currentBundle), systemImage: "arrow.down.circle")
             }
-        }
-    }
-
-    private func updateEpisodeUserData(seasonId: String, episodeId: String, played: Bool) {
-        if var eps = vm.episodes[seasonId],
-           let idx = eps.firstIndex(where: { $0.id == episodeId }) {
-            var ep = eps[idx]
-            var ud = ep.userData ?? JellyfinUserData(playbackPositionTicks: 0, played: played, isFavorite: nil, playCount: nil)
-            ud.played = played
-            if played { ud.playbackPositionTicks = 0 }
-            ep.userData = ud
-            eps[idx] = ep
-            vm.episodes[seasonId] = eps
         }
     }
 
@@ -1589,34 +1698,6 @@ struct ItemDetailView: View {
         }
     }
 
-    // MARK: - Overview Popup
-
-    private func overviewPopup(_ text: String) -> some View {
-        GeometryReader { geo in
-            Color.black.opacity(0.6)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        overviewExpanded = false
-                    }
-                }
-                .overlay {
-                    ScrollView {
-                        Text(text)
-                            .font(.subheadline)
-                            .foregroundStyle(Color(.label))
-                            .lineSpacing(5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .padding(18)
-                    .background(JGColor.canvas.opacity(0.95), in: RoundedRectangle(cornerRadius: 16))
-                    .frame(maxWidth: 620, maxHeight: geo.size.height * 0.45)
-                    .padding(.horizontal, 24)
-                }
-        }
-    }
-
     /// Ids of this series' episodes that are on the device.
     private var seriesDownloadIds: Set<String> {
         guard let sid = item.isSeries ? item.id : item.seriesId else { return [] }
@@ -1631,7 +1712,7 @@ struct ItemDetailView: View {
             .sorted { ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) < ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0) }
         let inSeason = all.filter { $0.seasonNumber == season }
         return (inSeason.isEmpty ? all : inSeason).map {
-            DownloadManager.loadItemDetails(itemId: $0.id) ?? $0.toJellyfinItem()
+            $0.offlineItem()
         }
     }
 
@@ -1650,74 +1731,147 @@ struct ItemDetailView: View {
                 }
         }
         .buttonStyle(.plain)
-        .padding(.trailing, sectionInset)
     }
 
     // MARK: - Episodes
 
-    private var episodeSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-          HStack(spacing: 8) {
-            // Season selector: horizontal pill strip on iPad (up to 8 seasons), dropdown Menu on iPhone / many seasons
-            if vm.seasons.count > 1 && horizontalSizeClass == .regular && vm.seasons.count <= 8 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(vm.seasons) { season in
-                            let selected = selectedSeason?.id == season.id
-                            Button {
-                                withAnimation(.spring(duration: 0.25)) { selectedSeason = season }
-                            } label: {
-                                Text(season.name)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(selected ? .white : .secondary)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
-                                    .background(selected ? JGColor.brand : Color.white.opacity(0.08), in: Capsule())
-                                    .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.12), lineWidth: 0.5))
-                            }
-                            .buttonStyle(.plain)
-                            .hoverEffect(.highlight)
-                        }
-                    }
-                    .padding(.horizontal, sectionInset)
-                }
-            } else if vm.seasons.count > 1 {
-                Menu {
-                    ForEach(vm.seasons) { season in
-                        Button { selectedSeason = season } label: {
-                            if selectedSeason?.id == season.id {
-                                Label(season.name, systemImage: "checkmark")
-                            } else {
-                                Text(season.name)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(selectedSeason?.name ?? String(localized: "Season", bundle: AppState.currentBundle))
-                            .font(.subheadline.weight(.semibold))
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                }
-                .padding(.horizontal, sectionInset)
-            } else if let name = selectedSeason?.name {
-                Text(name)
-                    .font(.title3.bold())
-                    .padding(.horizontal, sectionInset)
-            }
-            if !isFromDownloads && !seriesDownloadIds.isEmpty {
-                Spacer(minLength: 0)
-                downloadsChip
-            }
-          }
+    private var episodesTitle: some View {
+        Text(String(localized: "Episodes", bundle: AppState.currentBundle))
+            .font(.title3.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
 
-            // Episode horizontal scroll
-            if let seasonId = selectedSeason?.id, let seasonEps = vm.episodes[seasonId] {
+    /// Few seasons on a wide screen: every season is one tap away.
+    private var showsSeasonPills: Bool {
+        isWide && vm.seasons.count > 1 && vm.seasons.count <= 8
+    }
+
+    private var seasonPills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(vm.seasons) { season in
+                    let selected = selectedSeason?.id == season.id
+                    Button {
+                        withAnimation(.spring(duration: 0.25)) { selectedSeason = season }
+                    } label: {
+                        Text(season.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(selected ? .white : .secondary)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(selected ? JGColor.brand : Color.white.opacity(0.08), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.12), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    /// The season's name; a menu when there is another season to pick.
+    @ViewBuilder
+    private var seasonPicker: some View {
+        if vm.seasons.count > 1 {
+            Menu {
+                ForEach(vm.seasons) { season in
+                    Button { selectedSeason = season } label: {
+                        if selectedSeason?.id == season.id {
+                            Label(season.name, systemImage: "checkmark")
+                        } else {
+                            Text(season.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(selectedSeason?.name ?? String(localized: "Season", bundle: AppState.currentBundle))
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.semibold))
+                }
+                // Not `.primary`: inside a menu's label that is the red tint, too dark to read here.
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+        } else if let name = selectedSeason?.name {
+            Text(name)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var episodeHeader: some View {
+        let showsDownloadsChip = !isFromDownloads && !seriesDownloadIds.isEmpty
+        return Group {
+            if showsSeasonPills {
+                HStack(spacing: 16) {
+                    episodesTitle
+                    seasonPills
+                    if showsDownloadsChip { downloadsChip }
+                }
+            } else {
+                // Long season names and large text don't fit on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        episodesTitle
+                        Spacer(minLength: 8)
+                        if showsDownloadsChip { downloadsChip }
+                        seasonPicker
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        episodesTitle
+                        HStack(spacing: 8) {
+                            seasonPicker
+                            if showsDownloadsChip { downloadsChip }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        episodesTitle
+                        seasonPicker
+                        if showsDownloadsChip { downloadsChip }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.horizontal, sectionInset)
+    }
+
+    /// The first tap picks the episode (the header above shows it), a tap on the picked one plays.
+    /// From Downloads the episode is on the device, so the first tap already plays.
+    private func tapEpisode(_ episode: JellyfinItem, isCurrent: Bool) {
+        withAnimation(.easeInOut(duration: 0.2)) { activeItem = episode }
+        if isFromDownloads || isCurrent { Task { await startPlayback() } }
+    }
+
+    /// What can make a card taller: its title on iPhone, its description on iPad.
+    private func episodeTextLength(_ episode: JellyfinItem) -> Int {
+        isWide ? (episode.overview ?? "").count : EpisodeThumbnailView.title(of: episode).count
+    }
+
+    /// The season in the strip: the chosen one, or the one before it while that is loading.
+    private var shownSeasonId: String? {
+        guard let chosen = selectedSeason?.id else { return nil }
+        if vm.episodes[chosen] != nil { return chosen }
+        return lastSeasonId.flatMap { vm.episodes[$0] == nil ? nil : $0 }
+    }
+
+    private var episodeSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            episodeHeader
+
+            // Episode horizontal scroll. The strip of the last season stays, dimmed, until the next one is there.
+            ZStack(alignment: .topLeading) {
+            if let seasonId = shownSeasonId, let seasonEps = vm.episodes[seasonId] {
+                VStack(alignment: .leading, spacing: 4) {
                 let downloaded = seriesDownloadIds
                 let eps: [JellyfinItem] = {
                     guard downloadsOnly && !isFromDownloads else { return seasonEps }
@@ -1729,34 +1883,27 @@ struct ItemDetailView: View {
                 let highlightId = currentHighlightId(seasonId: seasonId)
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 18 : 12) {
-                            ForEach(eps) { episode in
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        activeItem = episode
-                                    }
-                                    // Downloads: the episode is on the device, so a tap plays it.
-                                    if isFromDownloads { Task { await startPlayback() } }
-                                } label: {
-                                    EpisodeThumbnailView(
+                        ZStack(alignment: .topLeading) {
+                            // A lazy row is only as tall as its first card. The one with the most text,
+                            // unseen, makes room for the others.
+                            if let tallest = eps.max(by: { episodeTextLength($0) < episodeTextLength($1) }) {
+                                EpisodeThumbnailView(episode: tallest, serverURL: appState.serverURL, isCurrent: false)
+                                    .hidden()
+                            }
+                            LazyHStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 18 : 12) {
+                                ForEach(eps) { episode in
+                                    let isCurrent = episode.id == highlightId
+                                    EpisodeCard(
                                         episode: episode,
                                         serverURL: appState.serverURL,
-                                        isCurrent: episode.id == highlightId,
-                                        isDownloaded: !isFromDownloads && downloaded.contains(episode.id)
+                                        isCurrent: isCurrent,
+                                        isDownloaded: !isFromDownloads && downloaded.contains(episode.id),
+                                        showsPlay: isCurrent || isFromDownloads,
+                                        onTap: { tapEpisode(episode, isCurrent: isCurrent) },
+                                        actions: { episodeContextMenu(episode: episode) }
                                     )
+                                    .id(episode.id)
                                 }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    episodeContextMenu(episode: episode)
-                                } preview: {
-                                    EpisodeThumbnailView(
-                                        episode: episode,
-                                        serverURL: appState.serverURL,
-                                        isCurrent: false
-                                    )
-                                    .padding()
-                                }
-                                .id(episode.id)
                             }
                         }
                         .padding(.horizontal, sectionInset)
@@ -1787,11 +1934,19 @@ struct ItemDetailView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, sectionInset)
                 }
+                }
+                .id(seasonId)
+                .transition(.opacity)
+                .opacity(seasonId == selectedSeason?.id ? 1 : 0.4)
+                .allowsHitTesting(seasonId == selectedSeason?.id)
+                .animation(.easeInOut(duration: 0.2), value: selectedSeason?.id)
             } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .padding()
+                EpisodeStripPlaceholder(hasHeader: false, inset: sectionInset)
             }
+            }
+        }
+        .onChange(of: selectedSeason?.id) { old, _ in
+            if let old, vm.episodes[old] != nil { lastSeasonId = old }
         }
         .alert(String(localized: "Delete Download?", bundle: AppState.currentBundle), isPresented: Binding(
             get: { episodeDeleteTarget != nil },
@@ -1954,7 +2109,7 @@ struct ItemDetailView: View {
     // MARK: - Playback
 
     /// `quality`: chosen in the play button's long-press menu (nil = default setting).
-    private func startPlayback(quality: VideoQuality? = nil) async {
+    private func startPlayback(quality: VideoQuality? = nil, fromStart: Bool = false) async {
         // One start at a time: a second request while one is in flight is ignored.
         guard !isStartingPlayback, playRequest == nil else { return }
         isStartingPlayback = true
@@ -1968,28 +2123,19 @@ struct ItemDetailView: View {
             target = nil
         }
         guard let target else { return }
-        if !AppDelegate.allowsFreeRotation() {
-            // Scroll to top before rotating so content isn't mid-scroll when landscape kicks in
-            withAnimation(.easeOut(duration: 0.2)) {
-                detailScrollProxy?.scrollTo("detailTop", anchor: .top)
-            }
-            try? await Task.sleep(for: .milliseconds(250))
-            // Rotate to landscape BEFORE presenting the fullScreenCover
-            // to avoid visible portrait→landscape jank during presentation.
-            AppDelegate.orientationLock = .landscape
-            PlayerContainerView.rotate(to: .landscapeRight)
-            try? await Task.sleep(for: .milliseconds(300))
-        }
-        playRequest = PlayRequest(item: target, quality: quality)
+        openPlayer { playRequest = PlayRequest(item: target, quality: quality, fromStart: fromStart) }
+    }
+
+    /// Where the play button goes on from, if it does.
+    private var resumePoint: (position: Double, total: Double)? {
+        guard let position = activeItem.userData?.resumePositionSeconds, position > 60,
+              let ticks = activeItem.runTimeTicks, ticks > 0 else { return nil }
+        return (position, Double(ticks) / 10_000_000)
     }
 
     @ViewBuilder
     private var playButtonContent: some View {
-        let resumePos = activeItem.userData?.resumePositionSeconds
-        let totalSecs = activeItem.runTimeTicks.map { Double($0) / 10_000_000 }
-        let hasResume = (resumePos ?? 0) > 60
-
-        if hasResume, let pos = resumePos, let total = totalSecs, total > 0 {
+        if let (pos, total) = resumePoint {
             // Resume style: play icon + progress bar + remaining time
             let progress = min(pos / total, 1)
             let remainingSecs = total - pos
@@ -1997,19 +2143,24 @@ struct ItemDetailView: View {
                 Image(systemName: "play.fill")
                     .font(.title2.weight(.semibold))
 
-                // Capsule progress bar
-                Capsule()
-                    .fill(.black.opacity(0.15))
-                    .frame(width: 80, height: 9)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(.black)
-                            .frame(width: 80 * progress, height: 9)
-                    }
+                // Gives way to the buttons beside it on a narrow phone, and to large text.
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Capsule()
+                        .fill(.black.opacity(0.15))
+                        .overlay(alignment: .leading) {
+                            GeometryReader { bar in
+                                Capsule().fill(.black).frame(width: bar.size.width * progress)
+                            }
+                        }
+                        .frame(minWidth: 32, maxWidth: 80)
+                        .frame(height: 9)
+                }
 
-                Text(playRemainingTimeString(remainingSecs))
+                Text(shortDuration(remainingSecs))
                     .font(.callout.weight(.semibold))
-                    .fixedSize()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .layoutPriority(1)
             }
             .foregroundStyle(.black)
             .padding(.horizontal, 28)
@@ -2026,17 +2177,6 @@ struct ItemDetailView: View {
             .padding(.horizontal, 48)
             .frame(height: 48)
             .background { Capsule().fill(.white) }
-        }
-    }
-
-    private func playRemainingTimeString(_ seconds: Double) -> String {
-        let totalMinutes = Int(seconds) / 60
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        if hours > 0 {
-            return String(format: AppState.currentBundle.localizedString(forKey: "%lld h %lld m", value: nil, table: nil), Int64(hours), Int64(minutes))
-        } else {
-            return String(format: AppState.currentBundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(minutes))
         }
     }
 
@@ -2095,8 +2235,7 @@ struct ItemDetailView: View {
                             }
                         }
                         .contextMenu {
-                            Button {
-                            } label: {
+                            NavigationLink(value: similar) {
                                 Label(String(localized: "Go to Detail", bundle: AppState.currentBundle), systemImage: "arrow.right.circle")
                             }
                         } preview: {
@@ -2124,6 +2263,7 @@ struct ItemDetailView: View {
                 .padding(.horizontal, sectionInset)
                 .padding(.vertical, 8)
             }
+            .scrollClipDisabled()
         }
     }
 
@@ -2163,6 +2303,7 @@ struct ItemDetailView: View {
                 }
                 .padding(.horizontal, sectionInset)
             }
+            .scrollClipDisabled()
         }
     }
 
@@ -2184,109 +2325,328 @@ private struct CompactLabelStyle: LabelStyle {
     }
 }
 
+/// "1 h 5 min", "1 h" or "24 min".
+private func shortDuration(_ seconds: Double) -> String {
+    let bundle = AppState.currentBundle
+    let minutes = Int(seconds) / 60
+    if minutes < 60 {
+        return String(format: bundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(minutes))
+    }
+    if minutes % 60 == 0 {
+        return String(format: bundle.localizedString(forKey: "%lld h", value: nil, table: nil), Int64(minutes / 60))
+    }
+    return String(format: bundle.localizedString(forKey: "%lld h %lld m", value: nil, table: nil),
+                  Int64(minutes / 60), Int64(minutes % 60))
+}
+
+private extension VerticalAlignment {
+    /// Bottom edge of an episode card's picture, where its time and "…" button sit.
+    enum EpisodePictureBottom: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[.bottom] }
+    }
+    static let episodePictureBottom = VerticalAlignment(EpisodePictureBottom.self)
+}
+
+/// One episode of the strip: the picture and texts are one button. The picked card also shows
+/// "…", which opens the same menu as a long press on any card.
+private struct EpisodeCard<Actions: View>: View {
+    let episode: JellyfinItem
+    let serverURL: String
+    let isCurrent: Bool
+    let isDownloaded: Bool
+    let showsPlay: Bool
+    let onTap: () -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    @ScaledMetric(relativeTo: .caption2) private var lineHeight = EpisodeThumbnailView.statusLineHeight
+
+    var body: some View {
+        Button(action: onTap) {
+            EpisodeThumbnailView(
+                episode: episode, serverURL: serverURL,
+                isCurrent: isCurrent, isDownloaded: isDownloaded, showsPlay: showsPlay
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .contextMenu {
+            actions()
+        } preview: {
+            EpisodeThumbnailView(episode: episode, serverURL: serverURL, isCurrent: false)
+                .padding()
+        }
+        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .episodePictureBottom)) {
+            if isCurrent {
+                Menu {
+                    actions()
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(height: lineHeight)
+                        .padding(EpisodeThumbnailView.statusInsets)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .bottomTrailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: String(localized: "MORE", bundle: AppState.currentBundle).localizedCapitalized))
+                .accessibilitySortPriority(-1)   // after the episode it belongs to
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The whole description, for what the page has room for two lines of.
+private struct OverviewSheet: View {
+    let title: String
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title)
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineSpacing(5)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 32)
+            .padding(.bottom, 24)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+/// The symbol of a button that is on or off: one draws itself into the other.
+private struct ToggleSymbol: View {
+    let isOn: Bool
+    let on: String
+    let off: String
+    var color: Color = .white
+
+    var body: some View {
+        Image(systemName: isOn ? on : off)
+            .foregroundStyle(isOn ? color : .white)
+            .contentTransition(.symbolEffect(.replace))
+            .animation(.snappy(duration: 0.25), value: isOn)
+    }
+}
+
+/// The episodes while they are loading, in the size they will have.
+private struct EpisodeStripPlaceholder: View {
+    let hasHeader: Bool
+    let inset: CGFloat
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        let isRegular = horizontalSizeClass == .regular
+        let width: CGFloat = isRegular ? 260 : 168 // `EpisodeThumbnailView`
+        VStack(alignment: .leading, spacing: 4) {
+            if hasHeader { PlaceholderBar(width: 120, height: 20).frame(height: 44) }
+            HStack(alignment: .top, spacing: isRegular ? 18 : 12) {
+                ForEach(0..<5, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 9) {
+                        RoundedRectangle(cornerRadius: 12).frame(width: width, height: width * 9 / 16)
+                        PlaceholderBar(width: width * 0.7, height: 12)
+                        if isRegular { PlaceholderBar(width: width * 0.9, height: 28) }
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .placeholderRow(inset: inset)
+    }
+}
+
+/// The cast while it is loading.
+private struct CastPlaceholder: View {
+    let inset: CGFloat
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PlaceholderBar(width: 130, height: 20)
+            HStack(alignment: .top, spacing: horizontalSizeClass == .regular ? 18 : 14) {
+                ForEach(0..<10, id: \.self) { _ in
+                    VStack(spacing: 9) {
+                        Circle().frame(width: 88, height: 88)
+                        PlaceholderBar(width: 60, height: 11)
+                    }
+                    .frame(width: 96)
+                }
+            }
+        }
+        .placeholderRow(inset: inset)
+    }
+}
+
 struct EpisodeThumbnailView: View {
     let episode: JellyfinItem
     let serverURL: String
     let isCurrent: Bool
     var isDownloaded = false
+    var showsPlay = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    /// Grows with the text, so large text still leaves room for a title.
+    @ScaledMetric(relativeTo: .footnote) private var textScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .caption2) private var lineHeight = EpisodeThumbnailView.statusLineHeight
 
-    private var cardWidth: CGFloat { horizontalSizeClass == .regular ? 260 : 160 }
+    /// The line along the bottom of the picture; the card's "…" button sits on the same one.
+    static let statusLineHeight: CGFloat = 14
+    static let statusInsets = EdgeInsets(top: 0, leading: 10, bottom: 7, trailing: 10)
+
+    private var isRegular: Bool { horizontalSizeClass == .regular }
+    private var cardWidth: CGFloat { (isRegular ? 260 : 168) * min(max(textScale, 1), 1.5) }
     private var cardHeight: CGFloat { cardWidth * 9 / 16 }
+
+    private var totalSeconds: Double { Double(episode.runTimeTicks ?? 0) / 10_000_000 }
+
+    static func title(of episode: JellyfinItem) -> String {
+        episode.indexNumber.map { EpisodeLabel.numberedTitle($0, episode.name) } ?? episode.name
+    }
+
+    /// How far a started episode is. Same threshold as the play button.
+    private var progress: Double? {
+        guard let position = episode.userData?.resumePositionSeconds, position > 60, totalSeconds > position else { return nil }
+        return position / totalSeconds
+    }
+
+    /// The running time, or what is left of a started episode.
+    private var time: String? {
+        if let progress { return shortDuration(totalSeconds * (1 - progress)) }
+        return totalSeconds >= 60 ? shortDuration(totalSeconds) : nil
+    }
+
+    /// "24 min left" or "47 min", and what the badges show.
+    private var spokenStatus: String {
+        let bundle = AppState.currentBundle
+        return [
+            progress == nil ? time : time.map { String(format: String(localized: "%@ left", bundle: bundle), $0) },
+            episode.userData?.played == true ? String(localized: "Watched", bundle: bundle) : nil,
+            isDownloaded ? String(localized: "Downloaded", bundle: bundle) : nil,
+        ].compactMap { $0 }.joined(separator: ", ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ZStack {
-                FallbackAsyncImage(
-                    primaryURL: DownloadManager.localPosterURL(itemId: episode.id)
-                        ?? DownloadManager.localBackdropURL(itemId: episode.id)
-                        ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: episode.id, imageType: "Primary", maxWidth: Int(cardWidth * 2)),
-                    fallbackURL: episode.seriesId.flatMap { sid in
-                        DownloadManager.localBackdropURL(itemId: sid)
-                            ?? JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: sid, maxWidth: 640)
-                    },
-                    placeholder: RoundedRectangle(cornerRadius: 10)
-                        .fill(Color(.systemGray5))
-                        .overlay(Image(systemName: "play.rectangle").foregroundStyle(.tertiary))
-                )
-                .frame(width: cardWidth, height: cardHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+            thumbnail
 
-                if let pos = episode.userData?.resumePositionSeconds,
-                   let ticks = episode.runTimeTicks, ticks > 0 {
-                    let progress = min(pos / (Double(ticks) / 10_000_000), 1.0)
-                    VStack {
-                        Spacer()
-                        ProgressView(value: progress)
-                            .tint(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.bottom, 4)
-                    }
-                    .frame(width: cardWidth, height: cardHeight)
-                }
+            Text(verbatim: Self.title(of: episode))
+                // The title first, then the time and what the badges show.
+                .accessibilityLabel(Text(verbatim: [Self.title(of: episode), spokenStatus]
+                    .filter { !$0.isEmpty }.joined(separator: ", ")))
+                .font((isRegular ? Font.subheadline : Font.footnote).weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : isRegular ? 1 : 2)
+                .multilineTextAlignment(.leading)
+                // The lazy strip offers every card the height of its first one.
+                .fixedSize(horizontal: false, vertical: true)
 
-                if isDownloaded {
-                    VStack {
-                        HStack {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, JGColor.success)
-                                .font(.caption)
-                                .padding(5)
-                            Spacer()
-                        }
-                        Spacer()
-                    }
-                    .frame(width: cardWidth, height: cardHeight)
-                }
-
-                if episode.userData?.played == true {
-                    VStack {
-                        HStack {
-                            Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.white)
-                                .background(JGColor.success, in: Circle())
-                                .font(.caption)
-                                .padding(5)
-                        }
-                        Spacer()
-                    }
-                    .frame(width: cardWidth, height: cardHeight)
-                }
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isCurrent ? Color.accentColor : Color.clear, lineWidth: 2.5)
-            )
-
-            if let ep = episode.indexNumber {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: EpisodeLabel.numberedTitle(ep, episode.name))
-                        .font((horizontalSizeClass == .regular ? Font.subheadline : Font.caption).weight(isCurrent ? .semibold : .medium))
-                        .foregroundStyle(isCurrent ? .primary : .secondary)
-                        .lineLimit(horizontalSizeClass == .regular ? 1 : 2)
-                    if horizontalSizeClass == .regular, let mins = episode.runtimeMinutes, mins > 0 {
-                        Spacer(minLength: 4)
-                        Text(String(format: AppState.currentBundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(mins)))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .frame(width: cardWidth, alignment: .leading)
-            }
-
-            if horizontalSizeClass == .regular, let overview = episode.overview, !overview.isEmpty {
+            if isRegular, let overview = episode.overview, !overview.isEmpty {
                 Text(overview)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                    .frame(width: cardWidth, alignment: .leading)
+                    .multilineTextAlignment(.leading)
             }
         }
+        .frame(width: cardWidth, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .hoverEffect(.lift)
+    }
+
+    private var thumbnail: some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return FallbackAsyncImage(
+            primaryURL: DownloadManager.localPosterURL(itemId: episode.id)
+                ?? DownloadManager.localBackdropURL(itemId: episode.id)
+                ?? JellyfinAPI.shared.imageURL(serverURL: serverURL, itemId: episode.id, imageType: "Primary", maxWidth: Int(cardWidth * displayScale)),
+            fallbackURL: episode.seriesId.flatMap { sid in
+                DownloadManager.localBackdropURL(itemId: sid)
+                    ?? JellyfinAPI.shared.backdropURL(serverURL: serverURL, itemId: sid, maxWidth: 640)
+            },
+            placeholder: shape
+                .fill(Color(.systemGray5))
+                .overlay(Image(systemName: "play.rectangle").foregroundStyle(.tertiary))
+        )
+        .frame(width: cardWidth, height: cardHeight)
+        .clipShape(shape)
+        .accessibilityHidden(true)
+        .overlay {
+            if showsPlay {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(.black.opacity(0.55), in: Circle())
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if time != nil || isCurrent { statusBar }
+        }
+        .overlay(alignment: .topLeading) {
+            if isDownloaded {
+                badge("arrow.down.circle.fill")
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if episode.userData?.played == true {
+                badge("checkmark.circle.fill")
+            }
+        }
+        .overlay {
+            shape.stroke(isCurrent ? Color.accentColor : Color.clear, lineWidth: 2.5)
+        }
+        .alignmentGuide(.episodePictureBottom) { $0[.bottom] }
+    }
+
+    /// The time on the picture, like on Home's cards. Below it, a two-line title would push the
+    /// time down on that card only.
+    private var statusBar: some View {
+        HStack(spacing: 6) {
+            if let progress {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.3))
+                    Capsule().fill(.white).frame(width: 32 * progress)
+                }
+                .frame(width: 32, height: 4)
+            }
+            Text(verbatim: time ?? "")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(height: lineHeight)
+        .padding(Self.statusInsets)
+        .padding(.trailing, isCurrent ? 24 : 0)
+        .frame(width: cardWidth, height: lineHeight + 26, alignment: .bottomLeading)
+        .background {
+            VariableBlurView(startPoint: 0, endPoint: 0.5, style: .systemUltraThinMaterialDark)
+        }
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10))
+        .accessibilityHidden(true)
+    }
+
+    private func badge(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, JGColor.success)
+            .font(.subheadline)
+            .padding(5)
+            // Read with the status line; on its own VoiceOver calls the checkmark "Selected".
+            .accessibilityHidden(true)
     }
 }
 
@@ -2360,7 +2720,7 @@ struct LogoTitleView: View {
 
     private var fallbackText: some View {
         Text(title)
-            .font(.system(size: 30, weight: .bold))
+            .scaledFont(30, weight: .bold, upTo: 42)
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.5), radius: 4)
             .lineLimit(3)
@@ -2374,6 +2734,7 @@ struct CastCardView: View {
     let serverURL: String
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var appState: AppState
+    @Environment(\.navigator) private var navigator
     @State private var showDetail = false
     @State private var imageVersion = 0
 
@@ -2433,8 +2794,12 @@ struct CastCardView: View {
         .buttonStyle(.plain)
         .hoverEffect(.lift)
         .sheet(isPresented: $showDetail) {
-            PersonDetailView(person: person)
-                .environmentObject(appState)
+            PersonDetailView(person: person) { item in
+                // Opened behind the sheet, which then goes down over it.
+                navigator?.open(item, animated: false)
+                showDetail = false
+            }
+            .environmentObject(appState)
         }
         .task {
             guard !hasImage, !isOffline else { return }
@@ -2471,49 +2836,21 @@ private extension View {
     }
 }
 
-/// The soft fade at the top of a detail page once it has scrolled past the picture: blur and a
-/// little shade under the clock and the bar buttons, gone toward the content.
-private struct DetailTopFade: View {
-    var body: some View {
-        GeometryReader { geo in
-            let height = geo.safeAreaInsets.top + 64
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(0.25))
-                .mask(LinearGradient(stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: 0.55),
-                    .init(color: .clear, location: 1),
-                ], startPoint: .top, endPoint: .bottom))
-                .frame(height: height)
-                .offset(y: -geo.safeAreaInsets.top)
-        }
-        .frame(height: 0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 /// Scroll parallax and pull-down stretch for the detail hero, applied without re-rendering the
 /// page. Parallax: scrolling up, the picture moves at 60% of the page's speed. Stretch: pulled
 /// down past the top, the hero grows from its bottom edge so it stays pinned to the screen's top.
 private struct HeroScrollEffect: ViewModifier {
     enum Kind { case parallax, stretch }
     let kind: Kind
-    let enabled: Bool
     func body(content: Content) -> some View {
-        if enabled {
-            content.visualEffect { [kind] view, proxy in
-                let minY = proxy.frame(in: .scrollView(axis: .vertical)).minY
-                let height = max(proxy.size.height, 1)
-                let pull = kind == .stretch ? max(0, minY) : 0
-                let lag = kind == .parallax ? -min(0, minY) * 0.4 : 0
-                return view
-                    .scaleEffect(1 + pull / height, anchor: .bottom)
-                    .offset(y: lag)
-            }
-        } else {
-            content
+        content.visualEffect { [kind] view, proxy in
+            let minY = proxy.frame(in: .scrollView(axis: .vertical)).minY
+            let height = max(proxy.size.height, 1)
+            let pull = kind == .stretch ? max(0, minY) : 0
+            let lag = kind == .parallax ? -min(0, minY) * 0.4 : 0
+            return view
+                .scaleEffect(1 + pull / height, anchor: .bottom)
+                .offset(y: lag)
         }
     }
 }

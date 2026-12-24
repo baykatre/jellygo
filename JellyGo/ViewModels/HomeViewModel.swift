@@ -15,28 +15,28 @@ final class HomeViewModel: ObservableObject {
     /// Server URL captured at load time — used for image URLs so they don't flicker on same-user server switch.
     @Published var serverURL: String = ""
 
-    private var topRatedPool: [JellyfinItem] = []
+    /// The session what is on the page belongs to, and when its titles at the top were picked.
+    private var loadedSession: UUID?
+    private var featuredSince = Date.distantPast
 
-    private func buildFeatured() {
-        if !topRatedPool.isEmpty {
-            featuredItems = Array(topRatedPool.filter { $0.hasBackdropImage }.prefix(6))
-        } else {
-            let pool = Array(latestMovies.prefix(8)) + Array(latestShows.prefix(8))
-            featuredItems = Array(pool.filter { $0.hasBackdropImage }.shuffled().prefix(6))
-        }
+    private static func featured(random: [JellyfinItem], movies: [JellyfinItem], shows: [JellyfinItem]) -> [JellyfinItem] {
+        let picked = random.isEmpty ? (movies.prefix(8) + shows.prefix(8)).shuffled() : random
+        return Array(picked.filter(\.hasBackdropImage).prefix(6))
     }
 
+    /// Asks for everything on the page. What is there stays until the answers are in, and the titles
+    /// at the top stay for an hour: they are picked at random, and would change after every episode.
     func load(appState: AppState) async {
         guard appState.serverValidated, !appState.serverUnreachable else { return }
-        isLoading = true
+        let isNewSession = loadedSession != appState.sessionId
+        let session = appState.sessionId
+        if isNewSession { isLoading = true }
         error = nil
-        defer { isLoading = false }
 
         // One-time migration: populate serverId and share token across URL variants
         await appState.migrateServerIdIfNeeded()
 
         let url   = appState.serverURL
-        serverURL = url
         let uid   = appState.userId
         let token = appState.token
 
@@ -50,19 +50,22 @@ final class HomeViewModel: ObservableObject {
             serverURL: url, userId: uid, token: token,
             itemTypes: ["Series"], sortBy: "DateCreated", sortOrder: "Descending",
             limit: 16, recursive: true)
-        async let trTask   = JellyfinAPI.shared.getItems(
+        let picksFeatured = isNewSession || featuredItems.isEmpty || Date.now.timeIntervalSince(featuredSince) > 3600
+        async let trTask   = picksFeatured ? JellyfinAPI.shared.getItems(
             serverURL: url, userId: uid, token: token,
             itemTypes: ["Movie", "Series"], sortBy: "Random",
-            limit: 50, recursive: true)
+            limit: 50, recursive: true).items : []
         async let libsTask = JellyfinAPI.shared.getLibraries(serverURL: url, userId: uid, token: token)
 
-        continueWatching = (try? await cwTask)  ?? []
-        nextUp           = (try? await nuTask)  ?? []
+        let watching = try? await cwTask
+        let next     = try? await nuTask
+        var movies: [JellyfinItem]?
+        var shows: [JellyfinItem]?
 
         var networkFailed = false
 
         do {
-            latestMovies = try await lmTask.items
+            movies = try await lmTask.items
         } catch JellyfinAPIError.unauthorized {
             error = AppState.currentBundle.localizedString(forKey: "Session expired. Re-add the account from settings.", value: nil, table: nil)
         } catch JellyfinAPIError.networkError {
@@ -72,7 +75,7 @@ final class HomeViewModel: ObservableObject {
         } catch { /* non-API errors intentionally ignored */ }
 
         do {
-            latestShows = try await lsTask.items
+            shows = try await lsTask.items
         } catch JellyfinAPIError.unauthorized {
             if error == nil { error = AppState.currentBundle.localizedString(forKey: "Session expired. Re-add the account from settings.", value: nil, table: nil) }
         } catch JellyfinAPIError.networkError {
@@ -81,16 +84,45 @@ final class HomeViewModel: ObservableObject {
             if error == nil { error = err.errorDescription }
         } catch { /* non-API errors intentionally ignored */ }
 
-        topRatedPool = (try? await trTask)?.items ?? []
-        libraries = (try? await libsTask) ?? []
-        buildFeatured()
+        let random = (try? await trTask) ?? []
+        let allLibraries = try? await libsTask
+        // Another account was picked meanwhile: its own load fills the page.
+        guard session == appState.sessionId else { return }
+
+        // All at once, so that the page does not build up piece by piece. An answer that did not come
+        // leaves what was there, unless that is another account's.
+        withAnimation(.smooth(duration: 0.25)) {
+            serverURL = url
+            continueWatching = watching ?? (isNewSession ? [] : continueWatching)
+            nextUp = next ?? (isNewSession ? [] : nextUp)
+            latestMovies = movies ?? (isNewSession ? [] : latestMovies)
+            latestShows = shows ?? (isNewSession ? [] : latestShows)
+            libraries = allLibraries ?? (isNewSession ? [] : libraries)
+            if picksFeatured {
+                featuredItems = Self.featured(random: random, movies: latestMovies, shows: latestShows)
+                featuredSince = .now
+            }
+            isLoading = false
+        }
+        loadedSession = session
+
+        let heroMaxWidth = AppDelegate.allowsFreeRotation() ? 1920 : 1280
+        let heroPictures = featuredItems.map {
+            (backdrop: JellyfinAPI.shared.backdropURL(serverURL: url, itemId: $0.id, maxWidth: heroMaxWidth),
+             logo: JellyfinAPI.shared.logoURL(serverURL: url, itemId: $0.id))
+        }
+        // The splash screen goes away over the first picture, not over the place it will have.
+        if !appState.isHomeReady {
+            await withTaskGroup(of: Void.self) { group in
+                for url in [heroPictures.first?.backdrop, heroPictures.first?.logo].compactMap(\.self) {
+                    group.addTask { _ = await ImageCache.shared.fetch(url: url) }
+                }
+            }
+            appState.isHomeReady = true
+        }
 
         // Preload hero banner images so swiping between slides never hits the network.
-        let heroMaxWidth = AppDelegate.allowsFreeRotation() ? 1920 : 1280
-        let heroWarming = ImageCache.shared.warm(featuredItems.flatMap {
-            [JellyfinAPI.shared.backdropURL(serverURL: url, itemId: $0.id, maxWidth: heroMaxWidth),
-             JellyfinAPI.shared.logoURL(serverURL: url, itemId: $0.id)]
-        })
+        let heroWarming = ImageCache.shared.warm(heroPictures.flatMap { [$0.backdrop, $0.logo] })
 
         // Fetch the hero items' detail pages in the background so "info" opens them filled —
         // only after the hero pictures are in, so they don't share the connection with it.

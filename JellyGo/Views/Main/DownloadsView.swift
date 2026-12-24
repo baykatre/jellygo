@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Wraps a downloaded item so its link never resolves through the host stack's generic
@@ -13,15 +14,19 @@ struct DownloadsView: View {
     /// instead of owning its own NavigationStack as a tab.
     var embedded = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var dm: DownloadManager
+    @ObservedObject private var networkMonitor = NetworkMonitor.shared
     @State private var filter: Filter = .all
     @State private var deleteTarget: Entry? = nil
     @State private var cancelTarget: [String]? = nil
     @State private var showQueue = false
     @State private var freeSpace: Int64 = 0
     @State private var appearCount = 0
+    @State private var pageHeight: CGFloat = 0
     @StateObject private var lineup = EpisodeLineup.shared
+    @StateObject private var suggestions = DownloadSuggestions()
     @AppStorage(EpisodeLineup.autoKey) private var autoNext = false
 
     enum Filter: Hashable { case all, movies, series }
@@ -88,6 +93,10 @@ struct DownloadsView: View {
                 remoteImage(itemId: top.id, type: "Primary", serverURL: top.first.serverURL)]
     }
 
+    private var isOffline: Bool {
+        !networkMonitor.isConnected || appState.manualOffline || appState.serverUnreachable
+    }
+
     private var pageTitle: some View {
         PageHeader(loc("Downloads"))
             .listRowInsets(EdgeInsets())
@@ -100,7 +109,7 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        if embedded { content } else { NavigationStack { content } }
+        if embedded { content } else { ItemStack { content } }
     }
 
     private var content: some View {
@@ -113,6 +122,7 @@ struct DownloadsView: View {
             }
         }
         let running = pending
+        let isEmpty = all.isEmpty && running.isEmpty
         let listed = Set(all.map(\.id))
         // Downloads whose movie or series has nothing on the device yet get a row of their own.
         let newRows = Dictionary(grouping: running.filter { !listed.contains($0.groupId) }, by: \.groupId)
@@ -129,8 +139,8 @@ struct DownloadsView: View {
         let ownTitle = !embedded && horizontalSizeClass != .regular
         return List {
             if ownTitle { pageTitle }
-            if all.isEmpty && running.isEmpty {
-                emptyState
+            if isEmpty {
+                if isOffline { offlineState(belowTitle: ownTitle) } else { emptyState }
             } else {
                 if !running.isEmpty { queueRow(running.count) }
                 if all.contains(where: \.isSeries) && all.contains(where: { !$0.isSeries }) {
@@ -144,8 +154,10 @@ struct DownloadsView: View {
                 if all.contains(where: \.isSeries) { autoCard }
             }
         }
+        .animation(.smooth(duration: 0.25), value: shown.map(\.id) + running.map(\.id))
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         // As a wide-screen tab the title is the tab bar's (iPad) or the toolbar one
         // `largeScreenPageTitle` adds (wide iPhone), as on the other tabs: no second title.
         .navigationTitle(ownTitle || !embedded ? "" : loc("Downloads"))
@@ -205,7 +217,7 @@ struct DownloadsView: View {
         return Button { showQueue = true } label: {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 22))
+                    .scaledFont(22, upTo: 32)
                     .foregroundStyle(JGColor.success)
                     .symbolEffect(.pulse, options: .repeating, isActive: speed > 0)
                 Text(String(format: loc("%lld in Queue"), Int64(count)))
@@ -303,19 +315,134 @@ struct DownloadsView: View {
         .buttonStyle(.plain)
     }
 
+    /// Nothing can be downloaded now, so the page says that instead of asking for it. In the middle
+    /// of the page, as on the offline Home; with large text it grows and scrolls.
+    private func offlineState(belowTitle: Bool) -> some View {
+        OfflineEmptyState()
+            .frame(maxWidth: .infinity, minHeight: max(0, pageHeight - (belowTitle ? 120 : 0)))
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+
+    /// What to do here, and what the person is watching anyway, one tap away.
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "arrow.down.circle")
-                .font(.system(size: 48))
-                .foregroundStyle(.tertiary)
+        // On a wide page a list would hang at the left edge, far from the words in the middle.
+        let isWide = horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+        VStack(spacing: 8) {
+            WindowSeat()
+                .padding(.bottom, 8)
             Text(loc("No Downloads"))
                 .font(.headline)
+            Text(loc("Download movies and episodes to watch them without a connection."))
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: 420)
         .frame(maxWidth: .infinity)
-        .padding(.top, 80)
+        .padding(.top, isWide ? 56 : 12)
+        .padding(.bottom, isWide ? 40 : 24)
+        .listRowInsets(EdgeInsets(top: 0, leading: 32, bottom: 0, trailing: 32))
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
+        .task { await suggestions.load(appState: appState) }
+
+        if !suggestions.items.isEmpty {
+            Text(loc(suggestions.areLatest ? "Latest Movies" : "Recommendations"))
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: isWide ? .center : .leading)
+                .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 6, trailing: 20))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            if isWide {
+                HStack(alignment: .top, spacing: 20) {
+                    ForEach(suggestions.items) { suggestionCard($0) }
+                }
+                .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets(top: 8, leading: 36, bottom: 40, trailing: 36))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(suggestions.items) { suggestionRow($0) }
+            }
+        }
+    }
+
+    private func suggestionRow(_ item: JellyfinItem) -> some View {
+        HStack(spacing: 12) {
+            suggestionPoster(item)
+                .frame(width: 64, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            VStack(alignment: .leading, spacing: 3) {
+                suggestionWords(item)
+            }
+            Spacer(minLength: 4)
+        }
+        .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    /// The same on a wide page, where they stand side by side.
+    private func suggestionCard(_ item: JellyfinItem) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Color.clear
+                .aspectRatio(2 / 3, contentMode: .fit)
+                .overlay { suggestionPoster(item) }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(.bottom, 7)
+            suggestionWords(item)
+        }
+        .frame(maxWidth: 156)
+    }
+
+    private func suggestionPoster(_ item: JellyfinItem) -> some View {
+        FallbackAsyncImage(
+            primaryURL: remoteImage(itemId: item.seriesId ?? item.id, type: "Primary"),
+            fallbackURL: nil,
+            placeholder: Color(.systemGray5)
+                .overlay(Image(systemName: item.isEpisode ? "tv" : "film").foregroundStyle(.secondary).font(.caption))
+        )
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func suggestionWords(_ item: JellyfinItem) -> some View {
+        let details = item.isEpisode
+            ? [EpisodeLabel.tag(season: item.parentIndexNumber, episode: item.indexNumber), item.name]
+            : [item.productionYear.map(String.init) ?? "",
+               item.runtimeMinutes.map { String(format: loc("%lld min"), Int64($0)) } ?? ""]
+        // The original file, as the button after a finished episode does; its size says what to expect.
+        let size = item.mediaSources?.first?.size.map { " · " + $0.sizeText } ?? ""
+        Text(item.seriesName ?? item.name)
+            .font(.body.weight(.semibold))
+            .lineLimit(2)
+        Text(details.filter { !$0.isEmpty }.joined(separator: " · "))
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        Button {
+            lineup.download(item, likeSeries: item.seriesId ?? item.id, dm: dm, appState: appState)
+        } label: {
+            downloadCapsule(loc("Download") + size)
+        }
+        .buttonStyle(.borderless)
+        .padding(.top, 3)
+    }
+
+    private func downloadCapsule(_ title: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "arrow.down.circle.fill")
+            Text(title)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Color.white.opacity(0.12), in: Capsule())
     }
 
     // MARK: - Downloaded Rows
@@ -419,16 +546,8 @@ struct DownloadsView: View {
             Button {
                 lineup.download(next, likeSeries: entry.id, dm: dm, appState: appState)
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.down.circle.fill")
-                    Text(String(format: loc("Download %@"),
-                                EpisodeLabel.tag(season: next.parentIndexNumber, episode: next.indexNumber)))
-                }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.12), in: Capsule())
+                downloadCapsule(String(format: loc("Download %@"),
+                                       EpisodeLabel.tag(season: next.parentIndexNumber, episode: next.indexNumber)))
             }
             .buttonStyle(.borderless)
             .padding(.top, 3)
@@ -649,5 +768,42 @@ private struct OptionalLargeScreenTitle: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled { content.largeScreenPageTitle(title) } else { content }
+    }
+}
+
+// MARK: - Suggestions
+
+/// What to download first: what the person is in the middle of, then the episodes that come next.
+/// Whoever has watched nothing yet gets the newest movies.
+@MainActor
+private final class DownloadSuggestions: ObservableObject {
+    @Published private(set) var items: [JellyfinItem] = []
+    private(set) var areLatest = false
+    private var loadedFor: String?
+
+    func load(appState: AppState) async {
+        let server = appState.serverURL, user = appState.userId, token = appState.token
+        guard NetworkMonitor.shared.isConnected, !appState.manualOffline, !appState.serverUnreachable,
+              loadedFor != server + user else { return }
+        async let started = try? JellyfinAPI.shared.getContinueWatching(serverURL: server, userId: user, token: token)
+        async let next = try? JellyfinAPI.shared.getNextUp(serverURL: server, userId: user, token: token)
+        let (startedItems, nextItems) = await (started, next)
+        guard !Task.isCancelled, startedItems != nil || nextItems != nil else { return }
+        var seen = Set<String>()
+        var found = Array(((startedItems ?? []) + (nextItems ?? []))
+            .filter { ($0.isMovie || $0.isEpisode) && seen.insert($0.seriesId ?? $0.id).inserted }
+            .prefix(4))
+        let isNew = found.isEmpty
+        if isNew {
+            guard let latest = try? await JellyfinAPI.shared.getItems(
+                serverURL: server, userId: user, token: token, itemTypes: ["Movie"],
+                sortBy: "DateCreated", sortOrder: "Descending", limit: 4, recursive: true,
+                filters: "IsUnplayed") else { return }
+            guard !Task.isCancelled else { return }
+            found = latest.items
+        }
+        areLatest = isNew
+        items = found
+        loadedFor = server + user
     }
 }

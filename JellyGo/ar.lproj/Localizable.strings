@@ -89,7 +89,7 @@
 "Subtitles" = "الترجمة";
 "Enable by Default" = "تفعيل افتراضياً";
 "Home Screen" = "الشاشة الرئيسية";
-"Choose which sections appear on the home screen." = "اختر الأقسام التي تظهر على الشاشة الرئيسية.";
+"Choose which sections appear on the home screen. Drag them to change their order." = "اختر الأقسام التي تظهر على الشاشة الرئيسية. اسحبها لتغيير ترتيبها.";
 "Downloaded Content" = "المحتوى المحمّل";
 "Image Cache" = "ذاكرة الصور";
 "Clear Cache" = "مسح الذاكرة المؤقتة";
@@ -297,9 +297,6 @@
 "Remove all downloaded episodes of \"%@\"?" = "إزالة جميع الحلقات المحملة من \"%@\"؟";
 "Sign out of %@?" = "تسجيل الخروج من %@؟";
 
-/* TMDB */
-"This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." = "يستخدم هذا التطبيق TMDB وواجهات TMDB البرمجية ولكنه غير معتمد أو موثق أو مصادق عليه من TMDB.";
-
 /* Alias */
 "e.g. Home, Remote, VPN…" = "مثال: المنزل، بعيد، VPN…";
 
@@ -391,7 +388,6 @@
 "New address (leave empty to keep)" = "عنوان جديد (اتركه فارغًا للإبقاء)";
 "No channels to show. Check the sources in Live TV Settings." = "لا توجد قنوات لعرضها. تحقّق من المصادر في إعدادات البث المباشر.";
 "No live channels found in this list." = "لم يتم العثور على قنوات مباشرة في هذه القائمة.";
-"No program info" = "لا معلومات عن البرنامج";
 "No tuners or guide providers on the server." = "لا توجد موالفات أو مزوّدو أدلة على الخادم.";
 "Only a Jellyfin administrator can add tuners and guide providers to the server. You are signed in as a regular user." = "يمكن لمسؤول Jellyfin فقط إضافة الموالفات ومزوّدي الأدلة إلى الخادم. أنت مسجّل الدخول كمستخدم عادي.";
 "Only a server administrator can change Live TV sources on the server." = "يمكن لمسؤول الخادم فقط تغيير مصادر البث المباشر على الخادم.";
@@ -523,3 +519,31 @@
 "Features" = "الميزات";
 "None" = "لا شيء";
 "Shows Live TV as a tab at the bottom of the screen." = "يعرض البث المباشر كعلامة تبويب أسفل الشاشة.";
+
+/* Library tab */
+"Sort" = "ترتيب";
+"Date Added" = "تاريخ الإضافة";
+"In Progress" = "قيد المشاهدة";
+"Go Online" = "العودة إلى الاتصال";
+
+/* Playback and downloads */
+"Play from Beginning" = "التشغيل من البداية";
+"Sleep Timer" = "مؤقت النوم";
+"End of Episode" = "نهاية الحلقة";
+"End of Movie" = "نهاية الفيلم";
+"Ends at %@" = "ينتهي في %@";
+"Download movies and episodes to watch them without a connection." = "نزّل الأفلام والحلقات لمشاهدتها دون اتصال.";
+
+/* Entry screen */
+"Servers" = "الخوادم";
+"Port" = "المنفذ";
+"Connection type" = "نوع الاتصال";
+"Scan your network or enter the address of your Jellyfin server." = "ابحث في شبكتك أو أدخل عنوان خادم Jellyfin الخاص بك.";
+"No server found. Is this device on the same network as the server? You can also enter the address." = "لم يتم العثور على خادم. هل هذا الجهاز على شبكة الخادم نفسها؟ يمكنك أيضًا إدخال العنوان.";
+"JellyGo isn't allowed to look for devices on your network. You can change this in Settings." = "لا يُسمح لـ JellyGo بالبحث عن الأجهزة في شبكتك. يمكنك تغيير ذلك في الإعدادات.";
+"This address only works with https." = "يعمل هذا العنوان عبر https فقط.";
+"No secure connection. Check the port and the server's certificate." = "لا يوجد اتصال آمن. تحقق من المنفذ وشهادة الخادم.";
+"The server can't be reached. Check the address and the port." = "يتعذر الوصول إلى الخادم. تحقق من العنوان والمنفذ.";
+"All its saved addresses are removed from this device:" = "ستتم إزالة جميع العناوين المحفوظة له من هذا الجهاز:";
+"Remove Only This Address" = "إزالة هذا العنوان فقط";
+"You will continue as %@." = "ستتابع بعد ذلك باسم %@.";

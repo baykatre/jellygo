@@ -15,6 +15,8 @@ final class GenreTileStore: ObservableObject {
 
     @Published private(set) var tiles: [Tile] = []
     @Published private(set) var isLoading = false
+    /// The server was asked, whether or not it had any.
+    @Published private(set) var hasAnswer = false
     private var loadedFor: String?
 
     private static let maxTiles = 12
@@ -36,7 +38,7 @@ final class GenreTileStore: ObservableObject {
 
     private func fetch(server: String, user: String, token: String, key: String) async {
         isLoading = true
-        defer { isLoading = false }
+        defer { isLoading = false; hasAnswer = true }
 
         let api = JellyfinAPI.shared
         guard let genres = try? await api.getGenres(serverURL: server, userId: user, token: token),

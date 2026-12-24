@@ -5,6 +5,7 @@ enum LocalPlaybackStore {
     private static func key(for itemId: String) -> String { "localPos.\(itemId)" }
     private static let pendingKey = "localPos.pendingSync"
     private static let pendingDatesKey = "localPos.pendingSyncDates"
+    private static let watchedDatesKey = "localPos.watchedDates"
 
     static func savePosition(_ seconds: Double, for itemId: String) {
         guard seconds > 0 else { return }
@@ -16,6 +17,14 @@ enum LocalPlaybackStore {
         var dates = pendingDates()
         dates[itemId] = Date().timeIntervalSince1970
         UserDefaults.standard.set(dates, forKey: pendingDatesKey)
+        var watched = watchedDates()
+        watched[itemId] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(watched, forKey: watchedDatesKey)
+    }
+
+    /// When each title was last played on this device. Unlike `pendingDates` they stay after the sync.
+    static func watchedDates() -> [String: Double] {
+        UserDefaults.standard.dictionary(forKey: watchedDatesKey) as? [String: Double] ?? [:]
     }
 
     static func position(for itemId: String) -> Double {
@@ -24,6 +33,9 @@ enum LocalPlaybackStore {
 
     static func clear(for itemId: String) {
         UserDefaults.standard.removeObject(forKey: key(for: itemId))
+        var watched = watchedDates()
+        watched.removeValue(forKey: itemId)
+        UserDefaults.standard.set(watched, forKey: watchedDatesKey)
         markSynced(itemId)
     }
 

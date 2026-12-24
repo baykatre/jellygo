@@ -11,21 +11,26 @@ struct JellyGoPlayerView: View {
     let initialItem: JellyfinItem
     var localURL: URL? = nil
     var qualityOverride: VideoQuality? = nil
+    let fromStart: Bool
     @ObservedObject var vm: PlayerViewModel
     /// When true the caller owns the VM — we skip load/stop lifecycle.
     let externalVM: Bool
     /// When true we're embedded inline — hide X, no zoom, no ignoresSafeArea
     let isInline: Bool
+    /// Takes the full-screen player away.
+    let onClose: () -> Void
     @State private var item: JellyfinItem
 
-    init(item: JellyfinItem, localURL: URL? = nil, qualityOverride: VideoQuality? = nil,
-         vm: PlayerViewModel, externalVM: Bool = false, isInline: Bool = false) {
+    init(item: JellyfinItem, localURL: URL? = nil, qualityOverride: VideoQuality? = nil, fromStart: Bool = false,
+         vm: PlayerViewModel, externalVM: Bool = false, isInline: Bool = false, onClose: @escaping () -> Void = {}) {
         self.initialItem = item
         self.localURL = localURL
         self.qualityOverride = qualityOverride
+        self.fromStart = fromStart
         self.vm = vm
         self.externalVM = externalVM
         self.isInline = isInline
+        self.onClose = onClose
         self._item = State(initialValue: item)
         // Open fitted (whole picture, black bars → ambient light); pinch to zoom-fill.
         self._isAspectFilled = State(initialValue: false)
@@ -34,9 +39,11 @@ struct JellyGoPlayerView: View {
     @EnvironmentObject private var appState: AppState
     @State private var isUnfoldedDisplay: Bool? = nil
     @StateObject private var subtitleManager = SubtitleManager()
+    /// Picked by hand in the menu; stands above the setting until the player closes.
+    @State private var subtitleChoice: SubtitleChoice?
     /// @State, not @StateObject: new colours must redraw only the backdrop, not this whole view.
     @State private var ambientSampler = AmbientSampler()
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showOverlay = true
     @State private var hideTask: Task<Void, Never>?
@@ -51,6 +58,8 @@ struct JellyGoPlayerView: View {
     @State private var skipSegments = SkipSegments()
     /// The episode after this one (across seasons), for the card at the credits.
     @State private var nextEpisode: JellyfinItem?
+    /// It is only the next one on this device: an episode in between may be missing.
+    @State private var nextMaySkipSome = false
     /// The episode whose next-episode card the viewer put away with "Watch Credits".
     @State private var nextCardDismissedFor: String?
 
@@ -100,6 +109,9 @@ struct JellyGoPlayerView: View {
     // Long press 2× speed
     @State private var isLongPressSpeed = false
     @State private var preHoldSpeed: Float = 1.0
+
+    /// Playback stops by itself then.
+    @State private var sleepTimer: SleepTimer?
 
     // Episode list
     @State private var showEpisodeList = false
@@ -304,7 +316,6 @@ struct JellyGoPlayerView: View {
                             else if showDelayBar { showDelayBar = false }
                             else { toggleOverlay() }
                         }
-                        .animation(.linear(duration: 0.2), value: shouldDim)
 
                     // Double-tap skip indicator — appears at tap location
                     if doubleTapSide != nil {
@@ -313,7 +324,7 @@ struct JellyGoPlayerView: View {
                                 .font(.system(size: 32, weight: .medium))
                             if skipAccum != 0 {
                                 Text((skipAccum > 0 ? "+" : "") + Duration.seconds(skipAccum).formatted(.units(allowed: [.seconds], width: .narrow).locale(AppState.textLocale)))
-                                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                                    .scaledFont(13, weight: .bold, design: .rounded, upTo: 22)
                                     .contentTransition(.numericText(value: Double(skipAccum)))
                             }
                         }
@@ -328,7 +339,7 @@ struct JellyGoPlayerView: View {
                     // Long press 2× speed indicator
                     if isLongPressSpeed {
                         Text("2\u{00D7}")
-                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                            .scaledFont(28, weight: .bold, design: .rounded, upTo: 40)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity, alignment: .top)
                             .padding(.top, tabletopFold != nil ? 20 : 60)
@@ -339,7 +350,7 @@ struct JellyGoPlayerView: View {
                     // Brief pinch-to-zoom feedback pill
                     if let zoomText = zoomBadgeText {
                         Text(zoomText)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .scaledFont(13, weight: .semibold, design: .rounded, upTo: 21)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -354,7 +365,7 @@ struct JellyGoPlayerView: View {
                     // Hidden during PiP — engine renders subtitles in PiP window instead.
                     // In iPhone Duo Tabletop Mode, stays inside the top half above the hinge.
                     if let applePlayer {
-                        ApplePlayerScreen(player: applePlayer, item: vm.item ?? item) { vm.applePipChanged($0) }
+                        ApplePlayerScreen(player: applePlayer, item: vm.item ?? item, onPictureInPicture: { vm.applePipChanged($0) }, onClose: onClose)
                             .modifier(SafeAreaIgnoreModifier(enabled: !isInline))
                     } else if !vm.isPipActive, !vm.isOnTelevision {
                         SubtitleOverlayView(manager: subtitleManager,
@@ -433,7 +444,7 @@ struct JellyGoPlayerView: View {
                     Group {
                         if adjustMode == .brightness {
                             brightnessBar
-                                .transition(.move(edge: .leading).combined(with: .opacity))
+                                .transition(slide(.leading))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity, alignment: .leading)
@@ -444,7 +455,7 @@ struct JellyGoPlayerView: View {
                     Group {
                         if adjustMode == .volume {
                             volumeBar
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                                .transition(slide(.trailing))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: videoRegionHeight ?? .infinity, alignment: .trailing)
@@ -455,7 +466,7 @@ struct JellyGoPlayerView: View {
                     Group {
                         if showDelayBar {
                             subtitleDelayBar
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .transition(slide(.bottom))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -488,7 +499,7 @@ struct JellyGoPlayerView: View {
                 if showEpisodeList {
                     episodeListPanel(geo: geo)
                         .frame(width: drawerWidth)
-                        .transition(.move(edge: .trailing))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                 }
             }
             .contentShape(Rectangle())
@@ -667,7 +678,7 @@ struct JellyGoPlayerView: View {
 
                     Button("") {
                         vm.forceStop()
-                        dismiss()
+                        onClose()
                     }
                     .keyboardShortcut(.escape, modifiers: [])
                 }
@@ -678,11 +689,16 @@ struct JellyGoPlayerView: View {
             }
         }
         .animation(.spring(duration: 0.4, bounce: 0.15), value: showEpisodeList)
+        .task(id: sleepTimer) { await waitForSleepTimer() }
+        .onChange(of: item.id) { _, _ in
+            // The person went on to another episode: the end meant was this one's.
+            if sleepTimer == .endOfItem { sleepTimer = nil }
+        }
         .task(id: item.id) {
             nextEpisode = nil
             skipSegments.reset()
-            guard !isLive, !ExternalLiveTvID.isExternal(item.id), NetworkMonitor.shared.isConnected,
-                  !appState.manualOffline else { return }
+            guard !isLive, !ExternalLiveTvID.isExternal(item.id) else { return }
+            guard !isOffline else { offerNextDownload(); return }
             async let segments: () = skipSegments.load(itemId: item.id, appState: appState)
             async let next: () = loadNextEpisode()
             _ = await (segments, next)
@@ -699,9 +715,9 @@ struct JellyGoPlayerView: View {
                 async let subtitleTask: () = autoSelectSubtitle()
                 async let episodeTask: () = loadEpisodeList()
                 if let url = localURL {
-                    await vm.loadLocal(url: url, item: item, appState: appState)
+                    await vm.loadLocal(url: url, item: item, appState: appState, fromStart: fromStart)
                 } else {
-                    await vm.load(item: item, appState: appState, qualityOverride: qualityOverride)
+                    await vm.load(item: item, appState: appState, qualityOverride: qualityOverride, fromStart: fromStart)
                 }
                 // Ensure subtitle fetch completes before we consider player ready
                 _ = await (subtitleTask, episodeTask)
@@ -717,7 +733,6 @@ struct JellyGoPlayerView: View {
             vm.stop()  // no-op when PiP is active — preserves playback if backgrounded into PiP
         }
         .onAppear {
-            // Orientation already set before fullScreenCover presentation
             scheduleHide()
             if let bri = Self.activeScreen?.brightness {
                 brightnessValue = bri
@@ -733,6 +748,11 @@ struct JellyGoPlayerView: View {
                 mpVolView = v
             }
         }
+    }
+
+    /// In from an edge; with Reduce Motion it only fades in.
+    private func slide(_ edge: Edge) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
     }
 
     // MARK: - Controls Overlay
@@ -800,7 +820,7 @@ struct JellyGoPlayerView: View {
                 VStack(spacing: 0) {
                     sfNavigationBar
                         .sfVisible(!isScrubbing && (showOverlay || vm.isLoading))
-                        .offset(y: (showOverlay || vm.isLoading) ? 0 : -20)
+                        .offset(y: showOverlay || vm.isLoading || reduceMotion ? 0 : -20)
                         .padding(.top, max(margins.top, occ.top))
                         .padding(.leading, max(margins.leading, occ.leading))
                         .padding(.trailing, max(margins.trailing, occ.trailing))
@@ -833,7 +853,7 @@ struct JellyGoPlayerView: View {
 
     /// Same size and place as the one of Apple's screen.
     private var appleCloseButton: some View {
-        sfGlassButton("xmark") { vm.forceStop(); dismiss() }
+        sfGlassButton("xmark") { vm.forceStop(); onClose() }
             .padding(.top, controlMargins.top)
             .padding(.leading, controlMargins.leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -844,7 +864,7 @@ struct JellyGoPlayerView: View {
     private var sfNavigationBar: some View {
         HStack(spacing: 12) {
             if !isInline {
-                sfGlassButton("xmark") { vm.forceStop(); dismiss() }
+                sfGlassButton("xmark") { vm.forceStop(); onClose() }
             }
 
             mediaInfoCard
@@ -887,7 +907,7 @@ struct JellyGoPlayerView: View {
     private var sfQualityLabel: some View {
         HStack(spacing: 4) {
             Text(localURL != nil ? localQualityText : vm.selectedQuality.displayName)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .scaledFont(12, weight: .bold, design: .rounded, upTo: 17)
                 .foregroundStyle(.white.opacity(0.5))
             Circle()
                 .fill(vm.statsIsTranscoding ? JGColor.warning.opacity(0.7) : ((vm.selectedQuality == .direct || vm.selectedQuality == .auto || (localURL != nil && localQualityText == "Direct")) ? JGColor.success.opacity(0.7) : Color.white.opacity(0.3)))
@@ -964,7 +984,19 @@ struct JellyGoPlayerView: View {
         }
     }
 
-    private func switchToEpisode(_ episode: JellyfinItem) {
+    /// Without the server only what is on the device can play.
+    private var isOffline: Bool {
+        !NetworkMonitor.shared.isConnected || appState.manualOffline || appState.serverUnreachable
+    }
+
+    /// `finished`: the viewer goes on from the end of this one, not away from the middle of it.
+    private func switchToEpisode(_ episode: JellyfinItem, finished: Bool = false) {
+        // The server counts it as watched itself. Here a short one would still seem unfinished: the card
+        // comes 30 seconds before the end.
+        let watched = finished && isOffline ? (id: item.id, seconds: vm.totalSeconds) : nil
+        let download = localURL == nil ? nil : DownloadManager.shared.downloads.first { $0.id == episode.id }
+        // The list is as old as the player: one watched to its end since would open there again.
+        let episode = isOffline ? download?.offlineItem() ?? episode : episode
         let otherSeason = episode.isEpisode && episode.parentIndexNumber != item.parentIndexNumber
         withAnimation(.spring(duration: 0.4, bounce: 0.15)) {
             showEpisodeList = false
@@ -973,13 +1005,11 @@ struct JellyGoPlayerView: View {
         if otherSeason { Task { await loadEpisodeList() } }
         Task {
             vm.stop()
+            if let watched { LocalPlaybackStore.savePosition(watched.seconds, for: watched.id) }
             subtitleManager.reset()
             async let subtitle: () = autoSelectSubtitle()
-            if localURL != nil,
-               let dl = DownloadManager.shared.downloads.first(where: { $0.id == episode.id }),
-               let dlURL = dl.localURL,
-               FileManager.default.fileExists(atPath: dlURL.path) {
-                await vm.loadLocal(url: dlURL, item: episode, appState: appState)
+            if let file = download?.localURL, FileManager.default.fileExists(atPath: file.path) {
+                await vm.loadLocal(url: file, item: episode, appState: appState)
             } else {
                 await vm.load(item: episode, appState: appState)
             }
@@ -1147,7 +1177,7 @@ struct JellyGoPlayerView: View {
             Text((alignment == .trailing ? "\u{2212}" : "") + fmtTime(vm.totalSeconds).map { $0.isNumber ? "0" : String($0) }.joined())
                 .hidden()
                 .overlay(alignment: alignment) { LivePlaybackView(live: vm.live) { Text(text()).fixedSize() } }
-                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .scaledFont(13, weight: .medium, upTo: 18).monospacedDigit()
                 .foregroundStyle(.white)
                 .frame(height: Self.controlHeight)
                 .contentShape(Rectangle())
@@ -1168,7 +1198,7 @@ struct JellyGoPlayerView: View {
                 Circle().fill(JGColor.brand).frame(width: 7, height: 7)
                     .shadow(color: JGColor.brand.opacity(0.8), radius: 3)
                 Text(String(localized: "LIVE", bundle: AppState.currentBundle))
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(13, weight: .bold, upTo: 19)
                     .foregroundStyle(.white)
             }
             .frame(height: Self.controlHeight)
@@ -1200,7 +1230,9 @@ struct JellyGoPlayerView: View {
             : allSubs
 
         return HStack(spacing: 0) {
-            Spacer()
+            // The statistics take this place.
+            if !isInline, !showHUD { endTimeLabel }
+            Spacer(minLength: 12)
             if !isInline {
                 JGActionBarView(
                     subtitleStreams: availableSubs,
@@ -1216,6 +1248,8 @@ struct JellyGoPlayerView: View {
                     subtitleDelay: vm.subtitleDelaySecs,
                     showHUD: showHUD,
                     isLive: isLive,
+                    isEpisode: isEpisode,
+                    sleepTimer: sleepTimer,
                     onSubtitleChanged: { selectSubtitle(index: $0) },
                     onAudioChanged: { vm.setAudio(index: $0) },
                     onQualityChanged: { q in Task {
@@ -1225,6 +1259,7 @@ struct JellyGoPlayerView: View {
                     }},
                     onSpeedChanged: { vm.setPlaybackSpeed($0) },
                     onShowDelayBar: { showDelayBar = true },
+                    onSleepTimer: { sleepTimer = $0; pokeTimer() },
                     onToggleHUD: { showHUD.toggle() }
                 ).equatable()
                 .sfVisible(!showDelayBar) // the delay bar takes its place
@@ -1474,7 +1509,7 @@ struct JellyGoPlayerView: View {
                 }
             }
         }
-        .font(.system(size: 10, weight: .medium, design: .monospaced))
+        .scaledFont(11, weight: .medium, design: .monospaced, upTo: 14)
         .foregroundStyle(.white)
         .padding(8)
         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
@@ -1585,11 +1620,11 @@ struct JellyGoPlayerView: View {
             HStack {
                 if item.isChannel {
                     Text(String(localized: "Channels", bundle: Self.bundle))
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(16, weight: .bold, upTo: 24)
                         .foregroundStyle(.white)
                 } else if let se = item.parentIndexNumber {
                     Text(String(format: String(localized: "Season %lld", bundle: Self.bundle), Int64(se)))
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(16, weight: .bold, upTo: 24)
                         .foregroundStyle(.white)
                 }
                 Spacer()
@@ -1626,6 +1661,7 @@ struct JellyGoPlayerView: View {
                                     withAnimation(.spring(duration: 0.4, bounce: 0.15)) { showEpisodeList = false }
                                     return
                                 }
+                                guard item.isChannel else { switchToEpisode(listItem); return }
                                 withAnimation(.spring(duration: 0.4, bounce: 0.15)) {
                                     showEpisodeList = false
                                     item = listItem
@@ -1633,20 +1669,7 @@ struct JellyGoPlayerView: View {
                                 Task {
                                     vm.stop()
                                     subtitleManager.reset()
-                                    if item.isChannel {
-                                        await vm.load(item: listItem, appState: appState)
-                                    } else {
-                                        async let subtitle: () = autoSelectSubtitle()
-                                        if localURL != nil,
-                                           let dl = DownloadManager.shared.downloads.first(where: { $0.id == listItem.id }),
-                                           let dlURL = dl.localURL,
-                                           FileManager.default.fileExists(atPath: dlURL.path) {
-                                            await vm.loadLocal(url: dlURL, item: listItem, appState: appState)
-                                        } else {
-                                            await vm.load(item: listItem, appState: appState)
-                                        }
-                                        await subtitle   // leaving the scope without this would cancel it
-                                    }
+                                    await vm.load(item: listItem, appState: appState)
                                 }
                             }
                         }
@@ -1682,17 +1705,17 @@ struct JellyGoPlayerView: View {
                 HStack(spacing: 4) {
                     if let num = channel.channelNumber {
                         Text(num)
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .scaledFont(11, weight: .bold, upTo: 16).monospacedDigit()
                             .foregroundStyle(isCurrent ? Color.accentColor : .white.opacity(0.5))
                     }
                     Text(channel.name)
-                        .font(.system(size: 12, weight: isCurrent ? .bold : .medium))
+                        .scaledFont(13, weight: isCurrent ? .bold : .medium, upTo: 21)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                 }
                 if let program = channel.currentProgram {
                     Text(program.name)
-                        .font(.system(size: 10))
+                        .scaledFont(11, upTo: 17)
                         .foregroundStyle(.white.opacity(0.45))
                         .lineLimit(1)
                 }
@@ -1773,25 +1796,25 @@ struct JellyGoPlayerView: View {
             // Info
             VStack(alignment: .leading, spacing: 3) {
                 Text(episode.name)
-                    .font(.system(size: 12, weight: isCurrent ? .bold : .medium))
+                    .scaledFont(13, weight: isCurrent ? .bold : .medium, upTo: 21)
                     .foregroundStyle(.white)
                     .lineLimit(2)
                 HStack(spacing: 4) {
                     if let ep = episode.indexNumber {
                         Text("E\(ep)")
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .scaledFont(11, weight: .semibold, design: .rounded, upTo: 16)
                             .foregroundStyle(isCurrent ? Color.accentColor : .white.opacity(0.5))
                     }
                     if let ticks = episode.runTimeTicks {
                         let mins = Int(ticks / 600_000_000)
                         Text("\u{00B7} " + String(format: String(localized: "%lld min", bundle: Self.bundle), Int64(mins)))
-                            .font(.system(size: 10, weight: .medium))
+                            .scaledFont(11, weight: .medium, upTo: 16)
                             .foregroundStyle(.white.opacity(0.35))
                     }
                 }
                 if let overview = episode.overview, !overview.isEmpty {
                     Text(overview)
-                        .font(.system(size: 10))
+                        .scaledFont(11, upTo: 17)
                         .foregroundStyle(.white.opacity(0.4))
                         .lineLimit(2)
                 }
@@ -1799,6 +1822,70 @@ struct JellyGoPlayerView: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+
+    // MARK: - Sleep Timer
+
+    private func waitForSleepTimer() async {
+        guard case .at(let date) = sleepTimer else { return }
+        do {
+            try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+            // Between two episodes there is nothing to pause yet.
+            while vm.isLoading, vm.error == nil { try await Task.sleep(for: .milliseconds(300)) }
+        } catch { return }
+        sleepTimer = nil
+        if isLive {
+            // A paused channel would keep its connection, and with it the tuner.
+            vm.forceStop()
+            onClose()
+            return
+        }
+        // The card of the next episode waits while the film is paused, but not at its very end.
+        if vm.totalSeconds - vm.currentSeconds < 2 { nextCardDismissedFor = item.id }
+        if vm.isPlaying { vm.togglePlayPause() }
+    }
+
+    /// "Ends at 22:41", and what is left of the sleep timer. In the row of the menus, on the other side.
+    private var endTimeLabel: some View {
+        // The timeline moves the end on while the film is paused.
+        TimelineView(.periodic(from: .now, by: 10)) { _ in
+            LivePlaybackView(live: vm.live) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { endTime; sleepState }
+                    VStack(alignment: .leading, spacing: 3) { sleepState; endTime }
+                }
+                .scaledFont(13, weight: .medium, upTo: 18).monospacedDigit()
+                .foregroundStyle(.white.opacity(0.9))
+                .shadow(color: .black.opacity(0.6), radius: 3) // there is no glass behind it
+                .lineLimit(1)
+            }
+        }
+        .padding(.leading, 17) // in line with the time below
+    }
+
+    @ViewBuilder
+    private var endTime: some View {
+        if !isLive, vm.totalSeconds > 0 {
+            let left = max(0, vm.totalSeconds - vm.currentSeconds) / Double(max(vm.playbackSpeed, 0.1))
+            Text(String(format: String(localized: "Ends at %@", bundle: Self.bundle),
+                        SleepTimer.clock(.now.addingTimeInterval(left))))
+        }
+    }
+
+    @ViewBuilder
+    private var sleepState: some View {
+        if let sleepTimer {
+            let text = switch sleepTimer {
+            case .at(let date): SleepTimer.minutesText(max(1, Int((date.timeIntervalSinceNow / 60).rounded(.up))))
+            case .endOfItem: SleepTimer.endText(isEpisode: isEpisode)
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "moon.zzz.fill")
+                Text(text)
+            }
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: String(localized: "Sleep Timer", bundle: Self.bundle) + ", " + text))
+        }
     }
 
     // MARK: - Skip Intro / Next Episode
@@ -1817,6 +1904,7 @@ struct JellyGoPlayerView: View {
             controlsShown: ownControlsUp,
             next: nextEpisode,
             nextDismissed: nextCardDismissedFor == item.id,
+            startsNext: sleepTimer != .endOfItem && !nextMaySkipSome,
             serverURL: appState.serverURL,
             onSkip: { end in
                 pokeTimer()
@@ -1824,7 +1912,7 @@ struct JellyGoPlayerView: View {
             },
             onPlayNext: {
                 guard let next = nextEpisode else { return }
-                switchToEpisode(next)
+                switchToEpisode(next, finished: true)
             },
             onWatchCredits: { nextCardDismissedFor = item.id }
         )
@@ -1837,16 +1925,30 @@ struct JellyGoPlayerView: View {
     /// The episode after this one: the next in the list when it is loaded, else the server's.
     private func loadNextEpisode() async {
         guard item.isEpisode, let seriesId = item.seriesId else { return }
+        nextMaySkipSome = false
         if let idx = episodeListItems.firstIndex(where: { $0.id == item.id }), idx + 1 < episodeListItems.count {
             nextEpisode = episodeListItems[idx + 1]
             return
         }
         let current = item.id
-        let next = try? await JellyfinAPI.shared.getEpisodeAfter(
-            serverURL: appState.serverURL, seriesId: seriesId, itemId: current,
-            userId: appState.userId, token: appState.token)
-        guard !Task.isCancelled, item.id == current else { return }
-        nextEpisode = next
+        do {
+            let next = try await JellyfinAPI.shared.getEpisodeAfter(
+                serverURL: appState.serverURL, seriesId: seriesId, itemId: current,
+                userId: appState.userId, token: appState.token)
+            guard !Task.isCancelled, item.id == current else { return }
+            nextEpisode = next
+        } catch {
+            guard !Task.isCancelled, item.id == current else { return }
+            offerNextDownload()
+        }
+    }
+
+    /// Without the server: the next one on the device, when this one plays from there too.
+    private func offerNextDownload() {
+        guard localURL != nil, item.isEpisode,
+              let next = DownloadManager.shared.episode(after: item.id) else { return }
+        nextMaySkipSome = !next.followsDirectly
+        nextEpisode = next.download.offlineItem()
     }
 
     private func loadEpisodeList() async {
@@ -1860,14 +1962,12 @@ struct JellyGoPlayerView: View {
               let seriesId = item.seriesId else { return }
 
         // Try API first (even for downloaded episodes, if online)
-        if NetworkMonitor.shared.isConnected {
-            // fall through to online fetch below
-        } else if localURL != nil {
+        if isOffline, localURL != nil {
             // Offline fallback: load only downloaded episodes
             let downloaded = DownloadManager.shared.downloads
                 .filter { $0.seriesId == seriesId && $0.seasonNumber == item.parentIndexNumber }
                 .sorted { ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) }
-            episodeListItems = downloaded.map { $0.toJellyfinItem() }
+            episodeListItems = downloaded.map { $0.offlineItem() }
             return
         }
 
@@ -1957,9 +2057,10 @@ struct JellyGoPlayerView: View {
                     primaryURL: logoURL,
                     fallbackURL: nil,
                     placeholder: Text(isEpisode ? (item.seriesName ?? item.name) : item.name)
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(15, weight: .bold, upTo: 20)
                         .foregroundStyle(.white)
-                        .lineLimit(1),
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7),
                     contentMode: .fit
                 )
                 .frame(maxWidth: 100, maxHeight: 40)
@@ -1970,17 +2071,17 @@ struct JellyGoPlayerView: View {
                     HStack(spacing: 5) {
                         if let num = item.channelNumber {
                             Text(num)
-                                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                                .scaledFont(11, weight: .bold, upTo: 15).monospacedDigit()
                                 .foregroundStyle(.white.opacity(0.5))
                         }
                         Text(item.name)
-                            .font(.system(size: 13, weight: .semibold))
+                            .scaledFont(13, weight: .semibold, upTo: 19)
                             .foregroundStyle(.white)
                             .lineLimit(1)
                     }
                     if let program = item.currentProgram {
                         Text(program.name)
-                            .font(.system(size: 11, weight: .medium))
+                            .scaledFont(11, weight: .medium, upTo: 15)
                             .foregroundStyle(.white.opacity(0.5))
                             .lineLimit(1)
                     }
@@ -1988,19 +2089,19 @@ struct JellyGoPlayerView: View {
             } else if isEpisode {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.name)
-                        .font(.system(size: 13, weight: .semibold))
+                        .scaledFont(13, weight: .semibold, upTo: 19)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if let se = item.parentIndexNumber, let ep = item.indexNumber {
                         Text("S\(se) \u{00B7} E\(ep)")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .scaledFont(11, weight: .medium, design: .rounded, upTo: 15)
                             .foregroundStyle(.white.opacity(0.5))
                     }
                 }
             } else {
                 if let year = item.productionYear {
                     Text(String(year))
-                        .font(.system(size: 12, weight: .medium))
+                        .scaledFont(12, weight: .medium, upTo: 17)
                         .foregroundStyle(.white.opacity(0.6))
                 }
             }
@@ -2050,9 +2151,9 @@ struct JellyGoPlayerView: View {
             Text(vm.subtitleDelaySecs == 0
                  ? "0s"
                  : String(format: "%+.1fs", vm.subtitleDelaySecs))
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .scaledFont(13, weight: .bold, design: .monospaced, upTo: 18)
                 .foregroundStyle(.white)
-                .frame(width: 50, alignment: .center)
+                .frame(minWidth: 50)
                 .contentTransition(.numericText())
                 .animation(.smooth(duration: 0.15), value: vm.subtitleDelaySecs)
 
@@ -2143,7 +2244,7 @@ struct JellyGoPlayerView: View {
             .frame(width: 36, height: barHeight)
 
             Text("\(Int(vm.brightnessBoost * 100))%")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .scaledFont(11, weight: .semibold, design: .rounded, upTo: 13)
                 .foregroundStyle(vm.brightnessBoost > 1.3 ? JGColor.goldBottom : JGColor.goldTop)
                 .opacity(isBoost ? 1 : 0)
                 .frame(height: isBoost ? nil : 0)
@@ -2224,7 +2325,7 @@ struct JellyGoPlayerView: View {
             .frame(width: 36, height: barHeight)
 
             Text("\(vm.volumeBoost)%")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .scaledFont(11, weight: .semibold, design: .rounded, upTo: 13)
                 .foregroundStyle(JGColor.warning)
                 .opacity(isBoost ? 1 : 0)
                 .frame(height: isBoost ? nil : 0)
@@ -2253,7 +2354,7 @@ struct JellyGoPlayerView: View {
                 .font(.system(size: 44)).foregroundStyle(JGColor.warning)
             Text(message).font(.subheadline).foregroundStyle(.white)
                 .multilineTextAlignment(.center).padding(.horizontal, 32)
-            Button(String(localized: "Dismiss", bundle: AppState.currentBundle)) { dismiss() }.buttonStyle(.bordered).tint(.white)
+            Button(String(localized: "Dismiss", bundle: AppState.currentBundle)) { onClose() }.buttonStyle(.bordered).tint(.white)
         }
     }
 
@@ -2378,7 +2479,36 @@ struct JellyGoPlayerView: View {
 
     // MARK: - Custom Subtitle Management
 
+    private enum SubtitleChoice {
+        case off, on(JellyfinMediaStream)
+    }
+
     @State private var resolvedItem: JellyfinItem?
+
+    /// The subtitles to try for the film or episode that opens, best first.
+    private func subtitlesToStart(in streams: [JellyfinMediaStream]) -> [JellyfinMediaStream] {
+        switch subtitleChoice {
+        case .off: return []
+        case nil: return appState.preferredSubtitles(in: streams)
+        case .on(let picked):
+            // The same track after a change of quality; in another episode the one most like it.
+            func likeness(_ stream: JellyfinMediaStream) -> Int {
+                ((stream.isForced == true) == (picked.isForced == true) ? 4 : 0)
+                    + (stream.isSDH == picked.isSDH ? 2 : 0) + (stream.index == picked.index ? 1 : 0)
+            }
+            let alike = streams.filter { $0.language?.lowercased() == picked.language?.lowercased() }
+                .sorted { likeness($0) > likeness($1) }
+            return alike + appState.preferredSubtitles(in: streams).filter { other in !alike.contains { $0.index == other.index } }
+        }
+    }
+
+    private var startsWithSubtitles: Bool {
+        switch subtitleChoice {
+        case .off: false
+        case .on: true
+        case nil: appState.subtitlesEnabledByDefault
+        }
+    }
 
     private func autoSelectSubtitle() async {
         // External list channels have no Jellyfin item to ask about.
@@ -2409,7 +2539,7 @@ struct JellyGoPlayerView: View {
         let subtitleStreams = richItem.mediaStreams?.filter(\.isSubtitle) ?? []
         guard !subtitleStreams.isEmpty else {
             // Fallback: if no mediaStreams but local SRT files exist, load the first one
-            if localURL != nil {
+            if localURL != nil, startsWithSubtitles {
                 let downloadsDir = DownloadManager.downloadsDirectory
                 let prefix = "\(item.id)_"
                 if let files = try? FileManager.default.contentsOfDirectory(atPath: downloadsDir.path),
@@ -2420,10 +2550,12 @@ struct JellyGoPlayerView: View {
             return
         }
 
-        var candidates = appState.preferredSubtitles(in: subtitleStreams)
+        var candidates = subtitlesToStart(in: subtitleStreams)
         // Pictures cannot be shown as text, and asking for them makes the server read the whole file.
         if localURL == nil { candidates.removeAll(where: \.isImageSubtitle) }
         guard !candidates.isEmpty else {
+            // The menu still named the one of the last episode.
+            vm.currentSubtitleIndex = -1
             return
         }
 
@@ -2501,6 +2633,7 @@ struct JellyGoPlayerView: View {
         vm.currentSubtitleIndex = index
 
         if index == -1 {
+            subtitleChoice = .off
             subtitleManager.clear()
             return
         }
@@ -2511,6 +2644,7 @@ struct JellyGoPlayerView: View {
             subtitleManager.clear()
             return
         }
+        subtitleChoice = .on(stream)
 
         // Local playback — check for local SRT file
         if localURL != nil {
@@ -2911,6 +3045,36 @@ extension JGSubtitleMenuView {
     }
 }
 
+// MARK: - Sleep Timer
+
+private enum SleepTimer: Hashable {
+    case at(Date)
+    /// Lets the film or episode end, and the next one does not start on its own.
+    case endOfItem
+
+    /// For the menu, which is not drawn anew every minute: when it stops, not how long is left.
+    func menuText(isEpisode: Bool) -> String {
+        switch self {
+        case .at(let date): Self.clock(date)
+        case .endOfItem: Self.endText(isEpisode: isEpisode)
+        }
+    }
+
+    /// 12 or 24 hours as set on the phone, whatever the app's language.
+    static func clock(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
+    static func minutesText(_ minutes: Int) -> String {
+        String(format: AppState.currentBundle.localizedString(forKey: "%lld min", value: nil, table: nil), Int64(minutes))
+    }
+
+    static func endText(isEpisode: Bool) -> String {
+        isEpisode ? String(localized: "End of Episode", bundle: AppState.currentBundle)
+            : String(localized: "End of Movie", bundle: AppState.currentBundle)
+    }
+}
+
 // MARK: - Isolated Action Bar (glass capsule, prevents re-render flash)
 
 private struct JGActionBarView: View {
@@ -2927,11 +3091,14 @@ private struct JGActionBarView: View {
     let subtitleDelay: Double
     let showHUD: Bool
     var isLive: Bool = false
+    let isEpisode: Bool
+    let sleepTimer: SleepTimer?
     let onSubtitleChanged: (Int32) -> Void
     let onAudioChanged: (Int32) -> Void
     let onQualityChanged: (VideoQuality) -> Void
     let onSpeedChanged: (Float) -> Void
     let onShowDelayBar: () -> Void
+    let onSleepTimer: (SleepTimer?) -> Void
     let onToggleHUD: () -> Void
 
     @State private var selectedAudio: Int32 = 0
@@ -3060,6 +3227,28 @@ private struct JGActionBarView: View {
         .menuStyle(.borderlessButton)
     }
 
+    // MARK: - Sleep Timer
+
+    private var sleepMenu: some View {
+        let title = String(localized: "Sleep Timer", bundle: AppState.currentBundle)
+        return Menu {
+            if sleepTimer != nil {
+                Button(String(localized: "Off", bundle: AppState.currentBundle)) { onSleepTimer(nil) }
+            }
+            ForEach([15, 30, 45, 60], id: \.self) { minutes in
+                Button(SleepTimer.minutesText(minutes)) {
+                    onSleepTimer(.at(.now.addingTimeInterval(Double(minutes) * 60)))
+                }
+            }
+            if !isLive {
+                Button(SleepTimer.endText(isEpisode: isEpisode)) { onSleepTimer(.endOfItem) }
+            }
+        } label: {
+            Label(sleepTimer.map { "\(title) \u{2022} \($0.menuText(isEpisode: isEpisode))" } ?? title,
+                  systemImage: sleepTimer == nil ? "moon.zzz" : "moon.zzz.fill")
+        }
+    }
+
     // MARK: - More
 
     private var moreMenu: some View {
@@ -3094,6 +3283,8 @@ private struct JGActionBarView: View {
                 }
             }
 
+            sleepMenu
+
             Divider()
 
             Button {
@@ -3121,6 +3312,8 @@ extension JGActionBarView: Equatable {
         lhs.currentSpeed == rhs.currentSpeed &&
         lhs.subtitleDelay == rhs.subtitleDelay &&
         lhs.showHUD == rhs.showHUD &&
+        lhs.isEpisode == rhs.isEpisode &&
+        lhs.sleepTimer == rhs.sleepTimer &&
         lhs.isLive == rhs.isLive &&
         lhs.subtitleStreams.count == rhs.subtitleStreams.count &&
         lhs.audioTracks == rhs.audioTracks

@@ -9,18 +9,14 @@ struct ExploreSectionListView: View {
     @State private var isLoading = true
     @State private var isLoadingMore = false
 
-    private var columns: [GridItem] {
-        horizontalSizeClass == .regular
-            ? [GridItem(.adaptive(minimum: 156, maximum: 190), spacing: 18)]
-            : [GridItem(.adaptive(minimum: 110, maximum: 140), spacing: 14)]
-    }
+    private var columns: [GridItem] { PosterGrid.columns(isRegular: horizontalSizeClass == .regular) }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             LazyVGrid(columns: columns, spacing: 20) {
                 ForEach(items) { item in
                     NavigationLink(value: item) {
-                        PosterCardView(item: item, serverURL: appState.serverURL, showYear: true, zoomId: "grid-" + item.id)
+                        PosterCardView(item: item, serverURL: appState.serverURL, showYear: true, zoomId: "grid-" + item.id, fillsWidth: true)
                     }
                     .buttonStyle(.plain)
                     .zoomLink(itemId: item.id, sourceId: "grid-" + item.id)
@@ -31,7 +27,7 @@ struct ExploreSectionListView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, PosterGrid.inset(isRegular: horizontalSizeClass == .regular))
             .padding(.top, 16)
             .padding(.bottom, 40)
 

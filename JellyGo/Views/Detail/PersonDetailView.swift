@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PersonDetailView: View {
     let person: JellyfinPerson
+    /// One of the person's titles was picked: the page below opens it and takes this one away.
+    let onPick: (JellyfinItem) -> Void
 
     @EnvironmentObject private var appState: AppState
     @StateObject private var vm = PersonDetailViewModel()
@@ -194,14 +196,7 @@ struct PersonDetailView: View {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(vm.filmography) { item in
                         Button {
-                            dismiss()
-                            // Post after dismiss animation so parent can navigate
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                NotificationCenter.default.post(
-                                    name: .personFilmographySelected,
-                                    object: item
-                                )
-                            }
+                            onPick(item)
                         } label: {
                             PosterCardView(item: item, serverURL: appState.serverURL)
                         }

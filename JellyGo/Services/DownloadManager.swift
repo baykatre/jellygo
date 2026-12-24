@@ -116,6 +116,25 @@ struct DownloadedItem: Codable, Identifiable {
         )
     }
 
+    /// The item as the pages show it without a server: the details saved with the file, but with
+    /// the position reached on this device since. The saved ones stay at the moment of the download.
+    func offlineItem() -> JellyfinItem {
+        var item = DownloadManager.loadItemDetails(itemId: id) ?? toJellyfinItem()
+        let position = LocalPlaybackStore.position(for: id)
+        guard position > 0 else { return item }
+        var data = item.userData
+            ?? JellyfinUserData(playbackPositionTicks: nil, played: nil, isFavorite: nil, playCount: nil)
+        let total = Double(runTimeTicks ?? item.runTimeTicks ?? 0) / 10_000_000
+        if total > 0, position >= total * 0.95 {   // the same limit as in the Downloads list
+            data.played = true
+            data.playbackPositionTicks = 0
+        } else {
+            data.playbackPositionTicks = Int64(position * 10_000_000)
+        }
+        item.userData = data
+        return item
+    }
+
     var formattedSize: String {
         guard let size = fileSize else { return "" }
         let gb = Double(size) / 1_073_741_824
@@ -300,6 +319,24 @@ final class DownloadManager: NSObject, ObservableObject {
     // MARK: - Queries
 
     func isDownloaded(_ itemId: String) -> Bool { downloads.contains { $0.id == itemId } }
+
+    /// The next episode of the same series on this device. It may not follow directly: one in between
+    /// can be missing here, and how many episodes a season has is not known without the server.
+    func episode(after itemId: String) -> (download: DownloadedItem, followsDirectly: Bool)? {
+        guard let current = downloads.first(where: { $0.id == itemId }), let seriesId = current.seriesId,
+              let season = current.seasonNumber, let number = current.episodeNumber else { return nil }
+        let later = downloads.compactMap { other -> (download: DownloadedItem, season: Int, number: Int)? in
+            guard other.isEpisode, other.seriesId == seriesId,
+                  let otherSeason = other.seasonNumber, let otherNumber = other.episodeNumber,
+                  (otherSeason, otherNumber) > (season, number),
+                  season > 0 || otherSeason == 0,   // the specials do not lead into the first season
+                  let file = other.localURL, FileManager.default.fileExists(atPath: file.path) else { return nil }
+            return (other, otherSeason, otherNumber)
+        }
+        guard let next = later.min(by: { ($0.season, $0.number) < ($1.season, $1.number) }) else { return nil }
+        return (next.download, next.season == season && next.number == number + 1)
+    }
+
     func isDownloading(_ itemId: String) -> Bool { activeTasks[itemId] != nil }
     func isQueued(_ itemId: String) -> Bool { downloadQueue.contains { $0.id == itemId } }
     func isPaused(_ itemId: String) -> Bool { pausedItems.contains { $0.id == itemId } }

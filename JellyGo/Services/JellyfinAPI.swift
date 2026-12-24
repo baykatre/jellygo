@@ -121,7 +121,9 @@ final class JellyfinAPI {
     func checkServer(url: String) async throws -> JellyfinServerInfo {
         guard let base = URL(string: url) else { throw JellyfinAPIError.invalidURL }
         let endpoint = base.appendingPathComponent("System/Info/Public")
-        let req = baseRequest(url: endpoint)
+        var req = baseRequest(url: endpoint)
+        // A wrong address must not leave the entry screen waiting for the usual minute.
+        req.timeoutInterval = 15
         do {
             let data = try await perform(req)
             return try decode(JellyfinServerInfo.self, from: data)
@@ -334,7 +336,8 @@ final class JellyfinAPI {
         limit: Int = 50,
         recursive: Bool = false,
         filters: String? = nil,
-        genres: [String]? = nil
+        genres: [String]? = nil,
+        nameLessThan: String? = nil
     ) async throws -> JellyfinItemsResponse {
         guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
         var queryItems: [URLQueryItem] = [
@@ -348,7 +351,8 @@ final class JellyfinAPI {
         if let parentId { queryItems.append(URLQueryItem(name: "ParentId", value: parentId)) }
         if let types = itemTypes { queryItems.append(URLQueryItem(name: "IncludeItemTypes", value: types.joined(separator: ","))) }
         if let filters { queryItems.append(URLQueryItem(name: "Filters", value: filters)) }
-        if let genres, !genres.isEmpty { queryItems.append(URLQueryItem(name: "Genres", value: genres.joined(separator: ","))) }
+        if let nameLessThan { queryItems.append(URLQueryItem(name: "NameLessThan", value: nameLessThan)) }
+        if let genres, !genres.isEmpty { queryItems.append(URLQueryItem(name: "Genres", value: genres.joined(separator: "|"))) }
         let url = try buildURL(base, path: "Users/\(userId)/Items", queryItems: queryItems)
         let req = baseRequest(url: url, token: token)
         let data = try await perform(req)
@@ -396,15 +400,19 @@ final class JellyfinAPI {
     // MARK: - Genres
 
     /// The library's film and series genres with how many titles each has (for the search tab's tiles).
-    func getGenres(serverURL: String, userId: String, token: String) async throws -> [JellyfinGenre] {
+    /// The genres of the whole server, or of one library.
+    func getGenres(serverURL: String, userId: String, token: String, parentId: String? = nil,
+                   itemTypes: [String] = ["Movie", "Series"]) async throws -> [JellyfinGenre] {
         guard let base = URL(string: serverURL) else { throw JellyfinAPIError.invalidURL }
-        let url = try buildURL(base, path: "Genres", queryItems: [
+        var queryItems = [
             URLQueryItem(name: "UserId", value: userId),
-            URLQueryItem(name: "IncludeItemTypes", value: "Movie,Series"),
+            URLQueryItem(name: "IncludeItemTypes", value: itemTypes.joined(separator: ",")),
             URLQueryItem(name: "Recursive", value: "true"),
             URLQueryItem(name: "Fields", value: "ItemCounts"),
             URLQueryItem(name: "SortBy", value: "SortName")
-        ])
+        ]
+        if let parentId { queryItems.append(URLQueryItem(name: "ParentId", value: parentId)) }
+        let url = try buildURL(base, path: "Genres", queryItems: queryItems)
         let req = baseRequest(url: url, token: token)
         let data = try await perform(req, cacheTTL: 6 * 60 * 60)
         return try decode(JellyfinGenresResponse.self, from: data).items
