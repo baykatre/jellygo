@@ -11,6 +11,7 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var networkMonitor: NetworkMonitor
     @Environment(\.isSplashOver) private var isSplashOver
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var retryTask: Task<Void, Never>?
     @State private var initialCheckDone = false
 
@@ -37,6 +38,7 @@ struct ContentView: View {
                 ServerView()
             }
         }
+        .environment(\.isWindowWide, horizontalSizeClass == .regular)
         .animation(isSplashOver ? .easeInOut(duration: 0.4) : nil, value: appState.isAuthenticated)
         .animation(isSplashOver ? .easeInOut(duration: 0.4) : nil, value: showOffline)
         .onChange(of: networkMonitor.isConnected) { _, connected in

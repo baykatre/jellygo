@@ -96,6 +96,7 @@
 "About" = "アプリについて";
 "Version" = "バージョン";
 "Jellyfin Project" = "Jellyfinプロジェクト";
+"Privacy Policy" = "プライバシーポリシー";
 "Remove" = "削除";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "復元";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "すべてのロックを解除。一度の支払い。永久に。";
+"Browsing and watching are free.\nPro adds:" = "閲覧と視聴は無料です。\nPro で使える機能：";
+"Thank you.\nThis is where you find what it adds:" = "ありがとうございます。\nPro の機能はこちらにあります：";
+"Pro is on" = "Pro は有効です";
+"Watch movies and shows without internet." = "映画や番組をオフラインで視聴できます。";
+"The download button on movie and episode pages" = "映画とエピソードのページにあるダウンロードボタン";
+"Add as many servers and users as you like." = "サーバーとユーザーをいくつでも追加できます。";
+"Add Account in the profile menu" = "プロフィールメニューの「アカウントを追加」";
+"Your server's channels and your own playlists." = "サーバーのチャンネルと自分のプレイリスト。";
+"One-time payment" = "一度だけのお支払い";
+"No subscription" = "サブスクリプションなし";
+"Buy" = "購入";
+"Ask Again" = "もう一度依頼";
+"Pro turns on by itself once it is approved. You can close this page." = "承認されると Pro が自動的に有効になります。このページは閉じてかまいません。";
+"Purchased" = "購入済み";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "同じ Apple Account の他の iPhone と iPad でも使えます。";
+"The purchase couldn't be verified. Tap Restore to try again." = "購入を確認できませんでした。「復元」をタップしてもう一度お試しください。";
+"The purchase couldn't be completed. Try again." = "購入を完了できませんでした。もう一度お試しください。";
+"No JellyGo Pro purchase was found for this Apple Account." = "この Apple Account に JellyGo Pro の購入は見つかりませんでした。";
 "Offline Downloads" = "オフラインダウンロード";
-"Download movies and shows to watch anywhere, anytime." = "映画やドラマをダウンロードして、どこでもいつでも視聴できます。";
 "Multiple Servers & Accounts" = "複数のサーバーとアカウント";
-"Switch between unlimited Jellyfin servers and user accounts." = "無制限の Jellyfin サーバーとユーザーアカウントを切り替えます。";
-"Watch live channels from your Jellyfin server." = "Jellyfin サーバーからライブチャンネルを視聴。";
-"All Future Pro Features" = "今後のすべての Pro 機能";
-"One-time purchase. Lifetime updates." = "一度の購入。生涯アップデート。";
-"Get Lifetime Access" = "生涯アクセスを取得";
-"One-time purchase. No subscription." = "一度の購入。サブスクリプションなし。";
-"Purchase pending approval." = "購入は承認待ちです。";
 "Upgrade to Pro" = "Pro にアップグレード";
 "Download Settings" = "ダウンロード設定";
 "Downloads Tab" = "ダウンロードタブ";

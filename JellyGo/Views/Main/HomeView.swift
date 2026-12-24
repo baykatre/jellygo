@@ -66,7 +66,7 @@ struct HomeView: View {
                 }
             }
 
-            if appState.experimentalLiveTv {
+            if appState.showsLiveTv {
                 Tab(String(localized: "Live TV", bundle: AppState.currentBundle), systemImage: "tv", value: MainTab.liveTv) {
                     LiveTvView(vm: liveTvVM, playerVM: liveTvPlayerVM)
                 }
@@ -80,7 +80,7 @@ struct HomeView: View {
 
             // System search tab: separate round button that expands into the search field.
             Tab(String(localized: "Search", bundle: AppState.currentBundle), systemImage: "magnifyingglass", value: MainTab.search, role: searchTabRole) {
-                SearchView(isTab: true, liveTv: appState.experimentalLiveTv ? liveTvVM : nil) { channel in
+                SearchView(isTab: true, liveTv: appState.showsLiveTv ? liveTvVM : nil) { channel in
                     liveTvVM.channelToOpen = channel
                     selectedTab = .liveTv
                 }
@@ -112,18 +112,12 @@ struct HomeView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: downloadBanner?.id)
-        .sheet(isPresented: Binding(
-            get: { appState.showPaywall && !showIPadSettings },
-            set: { appState.showPaywall = $0 }
-        )) {
-            PaywallView()
-                .environmentObject(appState)
-        }
+        .paywallSheet(isBlocked: showIPadSettings)
         .onChange(of: appState.playerEngine) { liveTvPlayerVM.engineSettingChanged() }
         .onChange(of: appState.showDownloadsTab) { _, shown in
             if !shown && selectedTab == .downloads { selectedTab = .home }
         }
-        .onChange(of: appState.experimentalLiveTv) { _, shown in
+        .onChange(of: appState.showsLiveTv) { _, shown in
             if !shown && selectedTab == .liveTv { selectedTab = .home }
         }
         .onChange(of: horizontalSizeClass) { _, newClass in
@@ -594,7 +588,6 @@ struct IPadSettingsSheetView: View {
     /// Where the switch was just put, until it takes effect.
     @State private var offlineSwitch: Bool?
     @State private var showAddAccountSheet = false
-    @State private var showLocalPaywall = false
     @State private var showQuickConnect = false
     @State private var showQuickConnectOff = false
     @State private var quickConnectAvailable = false
@@ -659,11 +652,7 @@ struct IPadSettingsSheetView: View {
                         }
                         Spacer(minLength: 0)
                         Button {
-                            if !appState.isPro && !appState.savedAccounts.isEmpty {
-                                showLocalPaywall = true
-                            } else {
-                                showAddAccountSheet = true
-                            }
+                            appState.withPro(unless: appState.savedAccounts.isEmpty) { showAddAccountSheet = true }
                         } label: {
                             Image(systemName: "person.badge.plus")
                                 .font(.subheadline.weight(.semibold))
@@ -696,12 +685,16 @@ struct IPadSettingsSheetView: View {
                     }
 
                     if !appState.isPro {
-                        Button {
-                            showLocalPaywall = true
-                        } label: {
-                            Label(loc("Upgrade to Pro"), systemImage: "crown.fill")
-                                .foregroundStyle(JGColor.goldTop)
-                                .fontWeight(.semibold)
+                        Button { appState.showPaywall = true } label: {
+                            Label {
+                                Text(loc("Upgrade to Pro")).foregroundStyle(.primary)
+                            } icon: {
+                                Image(systemName: "crown.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.black)
+                                    .frame(width: 26, height: 26)
+                                    .background(JGColor.goldGradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            }
                         }
                     }
 
@@ -818,18 +811,7 @@ struct IPadSettingsSheetView: View {
         } message: {
             Text(loc("Posters and backgrounds are downloaded again when they are shown."))
         }
-        .sheet(isPresented: $showLocalPaywall) {
-            PaywallView()
-                .environmentObject(appState)
-        }
-        .onChange(of: appState.showPaywall) { _, shown in
-            // If a child view inside this settings sheet requests the paywall, present it here
-            // instead of silently failing on the already-presenting root TabView.
-            if shown {
-                appState.showPaywall = false
-                showLocalPaywall = true
-            }
-        }
+        .paywallSheet()
         .addAccountSheet(isPresented: $showAddAccountSheet)
         .sheet(isPresented: $showQuickConnect) {
             QuickConnectView(asSheet: true)
@@ -1007,11 +989,7 @@ struct SettingsView: View {
 
     private var addAccountButton: some View {
         Button {
-            if !appState.isPro && !appState.savedAccounts.isEmpty {
-                appState.showPaywall = true
-            } else {
-                showAddAccountSheet = true
-            }
+            appState.withPro(unless: appState.savedAccounts.isEmpty) { showAddAccountSheet = true }
         } label: {
             Label { Text(loc("Add Account")) } icon: { icon("plus", .cyan) }
         }
@@ -1057,6 +1035,7 @@ struct SettingsView: View {
                 .foregroundStyle(.primary)
             }
 
+            // Gone once it is bought: the badge next to the name says it then.
             if !appState.isPro {
                 Section {
                     Button { appState.showPaywall = true } label: {
@@ -1102,7 +1081,7 @@ struct SettingsView: View {
                     LiveTvSettingsView().environmentObject(appState)
                 } label: {
                     row("Live TV", icon: "tv.fill", .mint,
-                        value: appState.experimentalLiveTv && appState.isPro ? loc("On") : loc("Off"))
+                        value: appState.showsLiveTv ? loc("On") : loc("Off"))
                 }
             }
 
@@ -1638,6 +1617,9 @@ struct AboutSettingsView: View {
             Section {
                 Link(destination: URL(string: "https://jellyfin.org")!) {
                     Label(String(localized: "Jellyfin Project", bundle: AppState.currentBundle), systemImage: "link")
+                }
+                Link(destination: URL(string: "https://github.com/baykatre/jellygo/blob/main/PRIVACY.md")!) {
+                    Label(String(localized: "Privacy Policy", bundle: AppState.currentBundle), systemImage: "hand.raised")
                 }
             }
         }

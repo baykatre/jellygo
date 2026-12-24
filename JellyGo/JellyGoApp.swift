@@ -11,6 +11,7 @@ import SwiftUI
 struct JellyGoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var appState = AppState()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // Default URLCache is a few MB — video streaming traffic shares this cache
@@ -37,6 +38,11 @@ struct JellyGoApp: App {
                 .environment(\.locale, appState.currentLocale)
                 // The app is dark-only: every page sits on the black ambient background.
                 .preferredColorScheme(.dark)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // A purchase StoreKit was late to report, or one made on another device in the meantime.
+            guard phase == .active, !appState.isPro else { return }
+            Task { await StoreManager.shared.refreshEntitlement() }
         }
     }
 }

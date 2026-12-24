@@ -67,7 +67,7 @@ struct LiveTvSettingsView: View {
     @State private var tunerToRemove: JellyfinTunerHost?
     @State private var providerToRemove: JellyfinListingProvider?
 
-    private var featureActive: Bool { appState.experimentalLiveTv && appState.isPro }
+    private var featureActive: Bool { appState.showsLiveTv }
 
     var body: some View {
         List {
@@ -144,10 +144,8 @@ struct LiveTvSettingsView: View {
     private var tabSection: some View {
         Section {
             Toggle(loc("Live TV Tab"), isOn: Binding(
-                get: { appState.experimentalLiveTv && appState.isPro },
-                set: { on in
-                    if on && !appState.isPro { appState.showPaywall = true } else { appState.experimentalLiveTv = on }
-                }))
+                get: { appState.showsLiveTv },
+                set: { on in appState.withPro(unless: !on) { appState.experimentalLiveTv = on } }))
         } footer: {
             Text(appState.isPro ? loc("Shows Live TV as a tab at the bottom of the screen.")
                                 : loc("Live TV and external playlists are part of JellyGo Pro."))

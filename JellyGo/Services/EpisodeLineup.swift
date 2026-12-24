@@ -79,7 +79,7 @@ final class EpisodeLineup: ObservableObject {
         guard let url else { return }
         DownloadManager.saveItemDetails(episode)
         dm.startDownload(item: episode, qualityLabel: quality, downloadURL: url, appState: appState)
-        guard dm.isDownloading(episode.id) || dm.isQueued(episode.id) else { return }   // the paywall came up instead
+        guard dm.isDownloading(episode.id) || dm.isQueued(episode.id) else { return }
         // What the detail page saves with a download: all details, and the subtitles.
         let server = appState.serverURL, user = appState.userId, token = appState.token
         Task {
@@ -114,7 +114,7 @@ final class EpisodeLineup: ObservableObject {
     /// A downloaded episode finished: on Wi-Fi, fetch the next one and remove the watched one.
     private func playbackStopped(itemId: String) async {
         guard UserDefaults.standard.bool(forKey: Self.autoKey),
-              let appState = AppState.shared,
+              let appState = AppState.shared, appState.isPro,
               NetworkMonitor.shared.isConnected, NetworkMonitor.shared.isWiFi, !appState.manualOffline
         else { return }
         let dm = DownloadManager.shared

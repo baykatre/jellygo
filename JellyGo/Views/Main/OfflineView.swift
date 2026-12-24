@@ -204,6 +204,7 @@ struct OfflineView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .zoomScope()
+        .paywallSheet(isBlocked: showIPadSettings)
     }
 
     private var offlineHomeTab: some View {

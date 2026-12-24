@@ -1,243 +1,344 @@
-import SwiftUI
 import StoreKit
+import SwiftUI
 
-/// Single-tier lifetime paywall — JellyGo Pro.
+/// JellyGo Pro in the entry screen's form: the logo and what Pro adds, and one card at the bottom with
+/// the price. The card also says that the family's approval is awaited and that Pro was bought.
 struct PaywallView: View {
-    @EnvironmentObject private var appState: AppState
-    @StateObject private var store = StoreManager.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var showRedemption = false
+    private enum Stage { case offer, waiting, owned }
 
-    private var bundle: Bundle { AppState.currentBundle }
+    @ObservedObject private var store = StoreManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.purchase) private var purchase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var isRedeeming = false
+    /// Nobody reports a refusal: who comes back to this page can ask once more.
+    @State private var canAskAgain = false
+    @State private var pageHeight: CGFloat = 0
+    @State private var scroll = ScrollPosition(edge: .top)
+
+    private var stage: Stage { store.isPro ? .owned : store.isAwaitingApproval ? .waiting : .offer }
+
+    /// With very large text the card would cover the page: only its button stays in place then.
+    private var isCardShort: Bool { horizontalSizeClass != .regular && dynamicTypeSize.isAccessibilitySize }
+
+    /// A small phone: everything moves closer together, so that the three features still fit.
+    private var isTight: Bool { pageHeight > 0 && pageHeight < 480 }
+
+    private func loc(_ key: String.LocalizationValue) -> String {
+        String(localized: key, bundle: AppState.currentBundle)
+    }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
+        Group {
+            if horizontalSizeClass == .regular {
                 VStack(spacing: 32) {
-                    header
-                        .padding(.top, 24)
-
-                    featureList
-
-                    Spacer(minLength: 8)
+                    words
+                    card
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 200)
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity)
+                .padding(.top, 52)
+                .padding(.bottom, 16)
+                .overlay(alignment: .topTrailing) { closeButton }
+                .fittedSheet()
+            } else {
+                phonePage
             }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .background(JGColor.canvas.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) {
-                purchaseSection
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: 520)
-                    .frame(maxWidth: .infinity)
-                    .background(
-                        Rectangle()
-                            .fill(.regularMaterial)
-                            .ignoresSafeArea(edges: .bottom)
-                    )
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task {
-                            await store.restore()
-                            if store.isPro { dismiss() }
-                        }
-                    } label: {
-                        Text(String(localized: "Restore", bundle: bundle))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.tint)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(8)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                }
-            }
-            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .foregroundStyle(.white)
+        .animation(.smooth(duration: 0.35), value: stage)
+        .animation(.smooth(duration: 0.3), value: store.purchaseError)
+        .animation(.smooth(duration: 0.3), value: store.productLoadFailed)
+        .offerCodeRedemption(isPresented: $isRedeeming) { _ in
+            // Only how the sheet went: the purchase itself comes to the store's listener.
+            Task { await store.refreshEntitlement() }
         }
         .task {
-            // Retry on every presentation — the launch-time load may have come
-            // back empty before the App Store account/network was ready.
+            canAskAgain = store.isAwaitingApproval
+            store.clearError()
             await store.loadProductIfNeeded()
         }
-        .onChange(of: store.isPro) { _, isPro in
-            if isPro { dismiss() }
-        }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(LinearGradient(
-                        colors: [JGColor.goldTop.opacity(0.25),
-                                 JGColor.goldBottom.opacity(0.05)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
-                    .frame(width: 120, height: 120)
-                    .blur(radius: 8)
-
-                Image(systemName: "crown.fill")
-                    .font(.system(size: 56, weight: .semibold))
-                    .foregroundStyle(LinearGradient(
-                        colors: [JGColor.goldTop,
-                                 JGColor.goldBottom],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ))
-                    .shadow(color: JGColor.goldBottom.opacity(0.35), radius: 14, y: 6)
-            }
-
-            VStack(spacing: 6) {
-                Text(String(localized: "JellyGo Pro", bundle: bundle))
-                    .scaledFont(34, weight: .bold, design: .rounded, upTo: 48)
-
-                Text(String(localized: "Unlock everything. One payment. Forever.", bundle: bundle))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+        .onChange(of: stage) { _, stage in
+            switch stage {
+            case .offer: break
+            case .waiting: AccessibilityNotification.Announcement(loc("Waiting for approval…")).post()
+            case .owned: AccessibilityNotification.Announcement(loc("Pro is on")).post()
             }
         }
     }
 
-    // MARK: - Feature List
+    // MARK: Page
 
-    private var featureList: some View {
-        VStack(spacing: 12) {
-            featureCard(
-                icon: "arrow.down.circle.fill",
-                tint: Color.blue,
-                title: String(localized: "Offline Downloads", bundle: bundle),
-                description: String(localized: "Download movies and shows to watch anywhere, anytime.", bundle: bundle)
-            )
-            featureCard(
-                icon: "person.2.circle.fill",
-                tint: Color.purple,
-                title: String(localized: "Multiple Servers & Accounts", bundle: bundle),
-                description: String(localized: "Switch between unlimited Jellyfin servers and user accounts.", bundle: bundle)
-            )
-            featureCard(
-                icon: "tv.fill",
-                tint: Color.pink,
-                title: String(localized: "Live TV", bundle: bundle),
-                description: String(localized: "Watch live channels from your Jellyfin server.", bundle: bundle)
-            )
-            featureCard(
-                icon: "sparkles",
-                tint: JGColor.goldBottom,
-                title: String(localized: "All Future Pro Features", bundle: bundle),
-                description: String(localized: "One-time purchase. Lifetime updates.", bundle: bundle)
-            )
+    private var phonePage: some View {
+        ScrollView {
+            VStack(spacing: 32) {
+                words
+                if isCardShort { cardWords.padding(.horizontal, 16) }
+            }
+            .padding(.top, isTight ? 24 : 52)
+            .padding(.bottom, isTight ? 16 : 24)
+            // In the middle of what the card leaves free.
+            .frame(maxWidth: .infinity, minHeight: pageHeight)
         }
+        .scrollPosition($scroll)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .onChange(of: problem) { if problem != nil { showNews(at: .bottom) } }
+        .onChange(of: stage) { showNews(at: stage == .waiting ? .bottom : .top) }
+        // Already without the card and the safe area.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+        .safeAreaBar(edge: .bottom, spacing: 0) { card }
+        .overlay(alignment: .topTrailing) { closeButton }
+        .presentationBackground(JGColor.canvas)
     }
 
-    private func featureCard(icon: String, tint: Color, title: String, description: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(tint.opacity(0.15))
+    /// With very large text what just happened stands outside the screen.
+    private func showNews(at edge: Edge) {
+        guard isCardShort else { return }
+        withAnimation { scroll.scrollTo(edge: edge) }
+    }
+
+    @ViewBuilder
+    private var closeButton: some View {
+        if stage != .owned {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .semibold))
                     .frame(width: 44, height: 44)
-                Image(systemName: icon)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(tint)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Text(description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    // MARK: - Purchase Section (sticky bottom)
-
-    private var purchaseSection: some View {
-        VStack(spacing: 10) {
-            if let error = store.purchaseError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(JGColor.danger)
-                    .multilineTextAlignment(.center)
-            } else if store.productLoadFailed {
-                Text(String(localized: "Couldn't load pricing from the App Store.", bundle: bundle))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-
-            Button {
-                Task {
-                    if store.product == nil {
-                        await store.retryLoadProduct()
-                    } else {
-                        await store.purchase()
-                    }
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    if store.isLoading || store.isLoadingProduct {
-                        ProgressView().tint(.white)
-                    } else if let price = store.displayPrice {
-                        Text(String(localized: "Get Lifetime Access", bundle: bundle))
-                            .font(.headline)
-                        Spacer(minLength: 0)
-                        Text(price)
-                            .font(.headline)
-                    } else {
-                        // Product never loaded — offer a way out instead of a dead button.
-                        Text(String(localized: "Retry", bundle: bundle))
-                            .font(.headline)
-                    }
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity)
-                .background(.tint, in: Capsule())
-                .shadow(color: .accentColor.opacity(0.35), radius: 14, y: 6)
+                    .glassEffect(.regular.interactive(), in: .circle)
             }
             .buttonStyle(.plain)
-            .disabled(store.isLoading || store.isLoadingProduct)
-
-            Button {
-                showRedemption = true
-            } label: {
-                Label(String(localized: "Redeem Code", bundle: bundle), systemImage: "ticket.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.tint)
-            }
-            .offerCodeRedemption(isPresented: $showRedemption) { result in
-                if case .success = result {
-                    Task { await store.refreshEntitlement() }
-                }
-            }
-            .padding(.top, 4)
-
-            Text(String(localized: "One-time purchase. No subscription.", bundle: bundle))
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
+            .accessibilityLabel(loc("Cancel"))
+            .padding(16)
         }
-        .padding(.top, 16)
+    }
+
+    private var words: some View {
+        VStack(spacing: isTight ? 22 : 32) {
+            VStack(spacing: 6) {
+                LogoMark(size: isTight ? 64 : 92)
+                    .background { LogoGlow(scale: 0.82) }
+                    .padding(.bottom, isTight ? 12 : 24)
+                Text(stage == .owned ? loc("Pro is on") : loc("JellyGo Pro"))
+                    .scaledFont(28, weight: .bold, upTo: 40)
+                    .accessibilityAddTraits(.isHeader)
+                Text(stage == .owned ? loc("Thank you.\nThis is where you find what it adds:")
+                                     : loc("Browsing and watching are free.\nPro adds:"))
+                    .scaledFont(15, upTo: 26)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .multilineTextAlignment(.center)
+
+            VStack(alignment: .leading, spacing: isTight ? 14 : 18) {
+                feature("arrow.down", loc("Offline Downloads"),
+                        stage == .owned ? loc("The download button on movie and episode pages")
+                                        : loc("Watch movies and shows without internet."))
+                feature("person.2.fill", loc("Multiple Servers & Accounts"),
+                        stage == .owned ? loc("Add Account in the profile menu")
+                                        : loc("Add as many servers and users as you like."))
+                feature("tv.fill", loc("Live TV"),
+                        stage == .owned ? loc("Settings") + " › " + loc("Live TV")
+                                        : loc("Your server's channels and your own playlists."))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 28)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func feature(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 36, height: 36)
+                .background(.white.opacity(0.1), in: .circle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).scaledFont(17, weight: .semibold, upTo: 30)
+                Text(detail).scaledFont(15, upTo: 28).foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Card
+
+    private var card: some View {
+        VStack(spacing: 10) {
+            if !isCardShort { cardWords }
+            switch stage {
+            case .offer:
+                if store.product == nil, !store.isLoadingProduct {
+                    EntryButton(title: loc("Retry"), systemImage: nil, isProminent: true) {
+                        Task { await store.loadProductIfNeeded() }
+                    }
+                } else {
+                    buyButton
+                }
+                if !isCardShort { links }
+            case .waiting:
+                EntryButton(title: loc("Done"), systemImage: nil, isProminent: false) { dismiss() }
+                    .environment(\.isEntryButtonFullWidth, true)
+                if canAskAgain { link("Ask Again") { buy() } }
+            case .owned:
+                EntryButton(title: loc("Done"), systemImage: nil, isProminent: true) { dismiss() }
+            }
+        }
+        .padding(11)
+        .glassEffect(.regular, in: .rect(cornerRadius: 34))
+        .padding(.horizontal, 16)
+        .padding(.bottom, horizontalSizeClass == .regular ? 0 : 8)
+    }
+
+    private var problem: String? {
+        store.purchaseError ?? (store.productLoadFailed ? loc("Couldn't load pricing from the App Store.") : nil)
+    }
+
+    /// What the card says, without its buttons.
+    @ViewBuilder
+    private var cardWords: some View {
+        switch stage {
+        case .offer:
+            VStack(spacing: 10) {
+                if let problem { notice(problem) }
+                price
+                if isCardShort { links }
+            }
+        case .waiting:
+            message("clock", .white, loc("Waiting for approval…"),
+                    loc("Pro turns on by itself once it is approved. You can close this page."))
+        case .owned:
+            message("checkmark.circle.fill", JGColor.success, loc("Purchased"),
+                    loc("Also unlocked on your other iPhones and iPads with the same Apple Account."))
+        }
+    }
+
+    private var price: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(loc("One-time payment")).scaledFont(17, weight: .semibold, upTo: 28)
+                Text(loc("No subscription")).scaledFont(15, upTo: 26).foregroundStyle(.white.opacity(0.7))
+            }
+            Spacer(minLength: 0)
+            if let price = store.displayPrice {
+                Text(price)
+                    .scaledFont(22, weight: .bold, upTo: 32)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .layoutPriority(1)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .frame(minHeight: 60)
+        .background(.black.opacity(0.36), in: .rect(cornerRadius: 22))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var buyButton: some View {
+        // With very large text the price box is further down the page: the button says it then.
+        let title = [loc("Buy"), isCardShort ? store.displayPrice : nil].compactMap(\.self).joined(separator: " · ")
+        return EntryButton(title: title, systemImage: nil, isProminent: true,
+                           isBusy: store.activity == .buying || store.isLoadingProduct, action: buy)
+            .accessibilityLabel([loc("Buy"), store.displayPrice, loc("One-time payment")].compactMap(\.self).joined(separator: ", "))
+    }
+
+    private func buy() {
+        Task { await store.purchase { try await purchase($0) } }
+    }
+
+    private var links: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) { restoreLink; redeemLink }
+            VStack(spacing: 0) { restoreLink; redeemLink }
+        }
+    }
+
+    private var restoreLink: some View {
+        link("Restore") { Task { await store.restore() } }
+            .opacity(store.activity == .restoring ? 0 : 1)
+            .overlay { if store.activity == .restoring { ProgressView().controlSize(.small).tint(.white) } }
+    }
+
+    private var redeemLink: some View {
+        link("Redeem Code") { isRedeeming = true }
+    }
+
+    private func link(_ title: String.LocalizationValue, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(loc(title))
+                .scaledFont(15, weight: .medium, upTo: 26)
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(0.8))
+    }
+
+    /// As the notice on the entry screen's card.
+    private func notice(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(JGColor.brandText)
+                .accessibilityHidden(true)
+            Text(text)
+                .foregroundStyle(.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .scaledFont(15, upTo: 26)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .transition(.opacity)
+        .onChange(of: text, initial: true) { AccessibilityNotification.Announcement(text).post() }
+    }
+
+    private func message(_ symbol: String, _ color: Color, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Image(systemName: symbol)
+                .scaledFont(20, weight: .semibold, upTo: 32)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).scaledFont(17, weight: .semibold, upTo: 28)
+                Text(detail)
+                    .scaledFont(15, upTo: 26)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.black.opacity(0.36), in: .rect(cornerRadius: 22))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Presenting
+
+extension EnvironmentValues {
+    /// Whether the app's window is wide. Inside a sheet on iPad the size class says "compact".
+    @Entry var isWindowWide = false
+}
+
+extension View {
+    /// The purchase page over this one when something asks for Pro. For the page at the front: under
+    /// another sheet, `isBlocked`, it could not come up.
+    func paywallSheet(isBlocked: Bool = false) -> some View { modifier(PaywallSheet(isBlocked: isBlocked)) }
+}
+
+private struct PaywallSheet: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.isWindowWide) private var isWindowWide
+    let isBlocked: Bool
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { appState.showPaywall && !isBlocked },
+                                           set: { appState.showPaywall = $0 }),
+                      onDismiss: appState.paywallClosed) {
+            PaywallView()
+                .environment(\.horizontalSizeClass, isWindowWide ? .regular : .compact)
+        }
     }
 }

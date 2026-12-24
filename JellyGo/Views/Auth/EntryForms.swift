@@ -299,7 +299,7 @@ struct EntryNotice: View {
     }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var isEntryButtonFullWidth = false
 }
 

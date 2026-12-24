@@ -96,6 +96,7 @@
 "About" = "Over";
 "Version" = "Versie";
 "Jellyfin Project" = "Jellyfin-project";
+"Privacy Policy" = "Privacybeleid";
 "Remove" = "Verwijderen";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "Herstellen";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "Ontgrendel alles. Eén betaling. Voor altijd.";
+"Browsing and watching are free.\nPro adds:" = "Bladeren en kijken zijn gratis.\nPro voegt toe:";
+"Thank you.\nThis is where you find what it adds:" = "Bedankt.\nHier vind je de Pro-functies:";
+"Pro is on" = "Pro staat aan";
+"Watch movies and shows without internet." = "Kijk films en series zonder internet.";
+"The download button on movie and episode pages" = "De downloadknop op film- en afleveringspagina's";
+"Add as many servers and users as you like." = "Voeg zoveel servers en gebruikers toe als je wilt.";
+"Add Account in the profile menu" = "‘Account toevoegen’ in het profielmenu";
+"Your server's channels and your own playlists." = "De zenders van je server en je eigen afspeellijsten.";
+"One-time payment" = "Eenmalige betaling";
+"No subscription" = "Geen abonnement";
+"Buy" = "Kopen";
+"Ask Again" = "Opnieuw vragen";
+"Pro turns on by itself once it is approved. You can close this page." = "Pro gaat vanzelf aan zodra de aankoop is goedgekeurd. Je kunt deze pagina sluiten.";
+"Purchased" = "Gekocht";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "Ook ontgrendeld op je andere iPhones en iPads met hetzelfde Apple-account.";
+"The purchase couldn't be verified. Tap Restore to try again." = "De aankoop kon niet worden geverifieerd. Tik op ‘Herstellen’ om het opnieuw te proberen.";
+"The purchase couldn't be completed. Try again." = "De aankoop kon niet worden voltooid. Probeer het opnieuw.";
+"No JellyGo Pro purchase was found for this Apple Account." = "Er is geen aankoop van JellyGo Pro gevonden voor dit Apple-account.";
 "Offline Downloads" = "Offline downloads";
-"Download movies and shows to watch anywhere, anytime." = "Download films en series om overal en altijd te kijken.";
 "Multiple Servers & Accounts" = "Meerdere servers en accounts";
-"Switch between unlimited Jellyfin servers and user accounts." = "Schakel tussen onbeperkte Jellyfin-servers en gebruikersaccounts.";
-"Watch live channels from your Jellyfin server." = "Bekijk livekanalen van je Jellyfin-server.";
-"All Future Pro Features" = "Alle toekomstige Pro-functies";
-"One-time purchase. Lifetime updates." = "Eenmalige aankoop. Levenslange updates.";
-"Get Lifetime Access" = "Krijg levenslange toegang";
-"One-time purchase. No subscription." = "Eenmalige aankoop. Geen abonnement.";
-"Purchase pending approval." = "Aankoop wacht op goedkeuring.";
 "Upgrade to Pro" = "Upgrade naar Pro";
 "Download Settings" = "Downloadinstellingen";
 "Downloads Tab" = "Tabblad Downloads";

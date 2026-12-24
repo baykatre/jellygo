@@ -96,6 +96,7 @@
 "About" = "Om";
 "Version" = "Version";
 "Jellyfin Project" = "Jellyfin-projektet";
+"Privacy Policy" = "Privatlivspolitik";
 "Remove" = "Fjern";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "Gendan";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "Lås alt op. Én betaling. For evigt.";
+"Browsing and watching are free.\nPro adds:" = "Det er gratis at browse og se.\nPro tilføjer:";
+"Thank you.\nThis is where you find what it adds:" = "Tak.\nHer finder du Pro-funktionerne:";
+"Pro is on" = "Pro er slået til";
+"Watch movies and shows without internet." = "Se film og serier uden internet.";
+"The download button on movie and episode pages" = "Download-knappen på film- og afsnitssider";
+"Add as many servers and users as you like." = "Tilføj lige så mange servere og brugere, du vil.";
+"Add Account in the profile menu" = "“Tilføj konto” i profilmenuen";
+"Your server's channels and your own playlists." = "Din servers kanaler og dine egne playlister.";
+"One-time payment" = "Engangsbetaling";
+"No subscription" = "Intet abonnement";
+"Buy" = "Køb";
+"Ask Again" = "Spørg igen";
+"Pro turns on by itself once it is approved. You can close this page." = "Pro slås automatisk til, når købet er godkendt. Du kan lukke denne side.";
+"Purchased" = "Købt";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "Også låst op på dine andre iPhones og iPads med samme Apple-konto.";
+"The purchase couldn't be verified. Tap Restore to try again." = "Købet kunne ikke bekræftes. Tryk på “Gendan” for at prøve igen.";
+"The purchase couldn't be completed. Try again." = "Købet kunne ikke gennemføres. Prøv igen.";
+"No JellyGo Pro purchase was found for this Apple Account." = "Der blev ikke fundet noget køb af JellyGo Pro på denne Apple-konto.";
 "Offline Downloads" = "Offline-downloads";
-"Download movies and shows to watch anywhere, anytime." = "Download film og serier for at se dem hvor som helst, når som helst.";
 "Multiple Servers & Accounts" = "Flere servere og konti";
-"Switch between unlimited Jellyfin servers and user accounts." = "Skift mellem ubegrænsede Jellyfin-servere og brugerkonti.";
-"Watch live channels from your Jellyfin server." = "Se livekanaler fra din Jellyfin-server.";
-"All Future Pro Features" = "Alle fremtidige Pro-funktioner";
-"One-time purchase. Lifetime updates." = "Engangskøb. Livstidsopdateringer.";
-"Get Lifetime Access" = "Få livstidsadgang";
-"One-time purchase. No subscription." = "Engangskøb. Ingen abonnement.";
-"Purchase pending approval." = "Køb afventer godkendelse.";
 "Upgrade to Pro" = "Opgrader til Pro";
 "Download Settings" = "Downloadindstillinger";
 "Downloads Tab" = "Downloads-fane";

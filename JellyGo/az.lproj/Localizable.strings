@@ -96,6 +96,7 @@
 "About" = "Haqqında";
 "Version" = "Versiya";
 "Jellyfin Project" = "Jellyfin Layihəsi";
+"Privacy Policy" = "Məxfilik Siyasəti";
 "Remove" = "Sil";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "Bərpa et";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "Hər şeyin kilidini aç. Tək ödəniş. Əbədi.";
+"Browsing and watching are free.\nPro adds:" = "Baxmaq və izləmək pulsuzdur.\nPro bunları əlavə edir:";
+"Thank you.\nThis is where you find what it adds:" = "Təşəkkürlər.\nPro imkanlarını burada tapa bilərsiniz:";
+"Pro is on" = "Pro aktivdir";
+"Watch movies and shows without internet." = "Film və serialları internetsiz izləyin.";
+"The download button on movie and episode pages" = "Film və bölüm səhifəsindəki yükləmə düyməsi";
+"Add as many servers and users as you like." = "İstədiyiniz qədər server və istifadəçi əlavə edin.";
+"Add Account in the profile menu" = "Profil menyusunda “Hesab əlavə et”";
+"Your server's channels and your own playlists." = "Serverinizin kanalları və öz siyahılarınız.";
+"One-time payment" = "Birdəfəlik ödəniş";
+"No subscription" = "Abunəlik yoxdur";
+"Buy" = "Satın al";
+"Ask Again" = "Yenidən istə";
+"Pro turns on by itself once it is approved. You can close this page." = "Təsdiqlənəndə Pro özü aktivləşir. Bu səhifəni bağlaya bilərsiniz.";
+"Purchased" = "Satın alındı";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "Eyni Apple hesabı ilə digər iPhone və iPad-lərinizdə də açılır.";
+"The purchase couldn't be verified. Tap Restore to try again." = "Alış təsdiqlənmədi. Yenidən cəhd etmək üçün “Bərpa et” düyməsinə toxunun.";
+"The purchase couldn't be completed. Try again." = "Alış tamamlanmadı. Yenidən cəhd edin.";
+"No JellyGo Pro purchase was found for this Apple Account." = "Bu Apple hesabında JellyGo Pro alışı tapılmadı.";
 "Offline Downloads" = "Oflayn Yükləmələr";
-"Download movies and shows to watch anywhere, anytime." = "Hər yerdə, hər zaman izləmək üçün filmləri və serialları yükləyin.";
 "Multiple Servers & Accounts" = "Çoxlu Server və Hesablar";
-"Switch between unlimited Jellyfin servers and user accounts." = "Limitsiz Jellyfin server və istifadəçi hesabları arasında keçid edin.";
-"Watch live channels from your Jellyfin server." = "Jellyfin serverinizdən canlı kanalları izləyin.";
-"All Future Pro Features" = "Bütün Gələcək Pro Funksiyaları";
-"One-time purchase. Lifetime updates." = "Birdəfəlik alış. Ömürlük yeniləmələr.";
-"Get Lifetime Access" = "Ömürlük Giriş Əldə Et";
-"One-time purchase. No subscription." = "Birdəfəlik alış. Abunəlik yoxdur.";
-"Purchase pending approval." = "Alış təsdiq gözləyir.";
 "Upgrade to Pro" = "Pro-ya Yüksəlt";
 "Download Settings" = "Yükləmə ayarları";
 "Downloads Tab" = "Yükləmələr bölməsi";

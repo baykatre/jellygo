@@ -96,6 +96,7 @@
 "About" = "Про застосунок";
 "Version" = "Версія";
 "Jellyfin Project" = "Проект Jellyfin";
+"Privacy Policy" = "Політика конфіденційності";
 "Remove" = "Видалити";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "Відновити";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "Розблокуйте все. Одна оплата. Назавжди.";
+"Browsing and watching are free.\nPro adds:" = "Дивитися можна безкоштовно.\nPro додає:";
+"Thank you.\nThis is where you find what it adds:" = "Дякуємо.\nОсь де знайти можливості Pro:";
+"Pro is on" = "Pro увімкнено";
+"Watch movies and shows without internet." = "Дивіться фільми й серіали без інтернету.";
+"The download button on movie and episode pages" = "Кнопка завантаження на сторінках фільмів і серій";
+"Add as many servers and users as you like." = "Додавайте скільки завгодно серверів і користувачів.";
+"Add Account in the profile menu" = "«Додати обліковий запис» у меню профілю";
+"Your server's channels and your own playlists." = "Канали вашого сервера та ваші плейлисти.";
+"One-time payment" = "Одноразовий платіж";
+"No subscription" = "Без підписки";
+"Buy" = "Купити";
+"Ask Again" = "Запитати ще раз";
+"Pro turns on by itself once it is approved. You can close this page." = "Pro увімкнеться сам після схвалення. Цю сторінку можна закрити.";
+"Purchased" = "Придбано";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "Також доступно на інших ваших iPhone та iPad із тим самим обліковим записом Apple.";
+"The purchase couldn't be verified. Tap Restore to try again." = "Не вдалося підтвердити покупку. Торкніться «Відновити», щоб спробувати ще раз.";
+"The purchase couldn't be completed. Try again." = "Не вдалося завершити покупку. Спробуйте ще раз.";
+"No JellyGo Pro purchase was found for this Apple Account." = "Для цього облікового запису Apple не знайдено покупки JellyGo Pro.";
 "Offline Downloads" = "Офлайн-завантаження";
-"Download movies and shows to watch anywhere, anytime." = "Завантажуйте фільми та серіали, щоб дивитися будь-де та будь-коли.";
 "Multiple Servers & Accounts" = "Кілька серверів і облікових записів";
-"Switch between unlimited Jellyfin servers and user accounts." = "Перемикайтеся між необмеженою кількістю серверів Jellyfin та облікових записів.";
-"Watch live channels from your Jellyfin server." = "Дивіться прямі канали з вашого сервера Jellyfin.";
-"All Future Pro Features" = "Усі майбутні функції Pro";
-"One-time purchase. Lifetime updates." = "Одноразова покупка. Довічні оновлення.";
-"Get Lifetime Access" = "Отримати довічний доступ";
-"One-time purchase. No subscription." = "Одноразова покупка. Без підписки.";
-"Purchase pending approval." = "Покупка очікує підтвердження.";
 "Upgrade to Pro" = "Перейти на Pro";
 "Download Settings" = "Параметри завантажень";
 "Downloads Tab" = "Вкладка «Завантаження»";

@@ -129,7 +129,7 @@ final class LiveTvViewModel: ObservableObject {
         isLoading = false
         rebuild()
 
-        if appState.isPro && appState.experimentalLiveTv {
+        if appState.showsLiveTv {
             Task { await store.refreshIfDue() }
         }
     }

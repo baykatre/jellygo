@@ -97,6 +97,7 @@
 "About" = "Hakkında";
 "Version" = "Sürüm";
 "Jellyfin Project" = "Jellyfin Projesi";
+"Privacy Policy" = "Gizlilik Politikası";
 "Remove" = "Kaldır";
 
 /* Downloads */
@@ -328,17 +329,26 @@
 /* Pro Paywall */
 "Restore" = "Geri Yükle";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "Her şeyin kilidini aç. Tek ödeme. Sonsuza kadar.";
+"Browsing and watching are free.\nPro adds:" = "Gezinmek ve izlemek ücretsiz.\nPro şunları ekler:";
+"Thank you.\nThis is where you find what it adds:" = "Teşekkürler.\nPro özelliklerini burada bulursunuz:";
+"Pro is on" = "Pro açık";
+"Watch movies and shows without internet." = "Film ve dizileri internetsiz izleyin.";
+"The download button on movie and episode pages" = "Film ve bölüm sayfasındaki indir düğmesi";
+"Add as many servers and users as you like." = "Sınırsız sunucu ve kullanıcı ekleyin.";
+"Add Account in the profile menu" = "Profil menüsündeki Hesap Ekle";
+"Your server's channels and your own playlists." = "Sunucunuzun kanalları ve kendi listeleriniz.";
+"One-time payment" = "Tek seferlik ödeme";
+"No subscription" = "Abonelik yok";
+"Buy" = "Satın Al";
+"Ask Again" = "Yeniden İste";
+"Pro turns on by itself once it is approved. You can close this page." = "Onaylanınca Pro kendiliğinden açılır. Bu sayfayı kapatabilirsiniz.";
+"Purchased" = "Satın alındı";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "Aynı Apple hesabıyla diğer iPhone ve iPad'lerinizde de açılır.";
+"The purchase couldn't be verified. Tap Restore to try again." = "Satın alma doğrulanamadı. Yeniden denemek için Geri Yükle'ye dokunun.";
+"The purchase couldn't be completed. Try again." = "Satın alma tamamlanamadı. Tekrar deneyin.";
+"No JellyGo Pro purchase was found for this Apple Account." = "Bu Apple hesabında JellyGo Pro alımı bulunamadı.";
 "Offline Downloads" = "Çevrimdışı İndirmeler";
-"Download movies and shows to watch anywhere, anytime." = "Filmleri ve dizileri her yerde, her zaman izlemek için indir.";
 "Multiple Servers & Accounts" = "Çoklu Sunucu ve Hesap";
-"Switch between unlimited Jellyfin servers and user accounts." = "Sınırsız Jellyfin sunucusu ve kullanıcı hesabı arasında geçiş yap.";
-"Watch live channels from your Jellyfin server." = "Jellyfin sunucundan canlı kanalları izle.";
-"All Future Pro Features" = "Tüm Gelecek Pro Özellikleri";
-"One-time purchase. Lifetime updates." = "Tek seferlik ödeme. Ömür boyu güncelleme.";
-"Get Lifetime Access" = "Ömür Boyu Erişim Al";
-"One-time purchase. No subscription." = "Tek seferlik ödeme. Abonelik yok.";
-"Purchase pending approval." = "Satın alma onay bekliyor.";
 "Upgrade to Pro" = "Pro'ya Yükselt";
 "Download Settings" = "İndirme Ayarları";
 "Downloads Tab" = "İndirilenler Sekmesi";
@@ -349,7 +359,7 @@
 "Restart Download" = "İndirmeyi Yeniden Başlat";
 "Interrupted" = "Kesintiye uğradı";
 "Invalid or expired code. Check it and try again." = "Kod geçersiz veya süresi dolmuş. Kontrol edip tekrar dene.";
-"Couldn't reach the App Store. Check your connection and try again." = "App Store'a ulaşılamadı. Bağlantını kontrol edip tekrar dene.";
+"Couldn't reach the App Store. Check your connection and try again." = "App Store'a ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
 
 /* Live TV — external playlists and guides */
 "%d channels" = "%d kanal";
@@ -446,7 +456,7 @@
 "No Audio" = "Ses Yok";
 "No Subtitles" = "Altyazı Yok";
 "Couldn't load pricing from the App Store." = "Fiyatlar App Store'dan yüklenemedi.";
-"Redeem Code" = "Kodu kullan";
+"Redeem Code" = "Kodu Kullan";
 "Delete All (%lld episodes)" = "Tümünü sil (%lld bölüm)";
 "%@ on %@ is already in your account list." = "%2$@ üzerindeki %1$@ zaten hesap listenizde.";
 "Previous" = "Önceki";

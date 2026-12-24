@@ -96,6 +96,7 @@
 "About" = "关于";
 "Version" = "版本";
 "Jellyfin Project" = "Jellyfin 项目";
+"Privacy Policy" = "隐私政策";
 "Remove" = "删除";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "恢复";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "解锁所有内容。一次付款。永久使用。";
+"Browsing and watching are free.\nPro adds:" = "浏览和观看均免费。\nPro 还包含：";
+"Thank you.\nThis is where you find what it adds:" = "谢谢。\nPro 功能可在此处找到：";
+"Pro is on" = "Pro 已开启";
+"Watch movies and shows without internet." = "无需网络即可观看电影和剧集。";
+"The download button on movie and episode pages" = "电影和单集页面上的下载按钮";
+"Add as many servers and users as you like." = "可添加任意数量的服务器和用户。";
+"Add Account in the profile menu" = "个人资料菜单中的“添加账户”";
+"Your server's channels and your own playlists." = "服务器上的频道和您自己的播放列表。";
+"One-time payment" = "一次性付款";
+"No subscription" = "无需订阅";
+"Buy" = "购买";
+"Ask Again" = "再次请求";
+"Pro turns on by itself once it is approved. You can close this page." = "获得批准后，Pro 会自动开启。您可以关闭此页面。";
+"Purchased" = "已购买";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "使用同一 Apple 账户的其他 iPhone 和 iPad 也会解锁。";
+"The purchase couldn't be verified. Tap Restore to try again." = "无法验证购买。请轻点“恢复”重试。";
+"The purchase couldn't be completed. Try again." = "无法完成购买。请重试。";
+"No JellyGo Pro purchase was found for this Apple Account." = "未找到此 Apple 账户的 JellyGo Pro 购买记录。";
 "Offline Downloads" = "离线下载";
-"Download movies and shows to watch anywhere, anytime." = "下载电影和剧集，随时随地观看。";
 "Multiple Servers & Accounts" = "多服务器和账户";
-"Switch between unlimited Jellyfin servers and user accounts." = "在无限的 Jellyfin 服务器和用户账户之间切换。";
-"Watch live channels from your Jellyfin server." = "从您的 Jellyfin 服务器观看实时频道。";
-"All Future Pro Features" = "所有未来的 Pro 功能";
-"One-time purchase. Lifetime updates." = "一次性购买。终身更新。";
-"Get Lifetime Access" = "获取终身访问权限";
-"One-time purchase. No subscription." = "一次性购买。无订阅。";
-"Purchase pending approval." = "购买等待批准。";
 "Upgrade to Pro" = "升级到 Pro";
 "Download Settings" = "下载设置";
 "Downloads Tab" = "下载标签页";

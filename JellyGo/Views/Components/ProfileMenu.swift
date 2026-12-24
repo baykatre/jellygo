@@ -157,9 +157,7 @@ struct ProfileMenu: View {
                     }
                 }
                 row(String(localized: "Add Account", bundle: AppState.currentBundle)) {
-                    next = {
-                        if appState.isPro || appState.savedAccounts.isEmpty { showAddAccount = true } else { appState.showPaywall = true }
-                    }
+                    next = { appState.withPro(unless: appState.savedAccounts.isEmpty) { showAddAccount = true } }
                 } icon: { symbol("plus") }
                 Divider().padding(.horizontal, 12).padding(.vertical, 4)
                 if !appState.manualOffline {

@@ -1,4 +1,3 @@
-import Foundation
 import Combine
 import StoreKit
 import SwiftUI
@@ -10,210 +9,199 @@ final class StoreManager: ObservableObject {
     static let shared = StoreManager()
 
     static let lifetimeProductID = "com.baykatre.JellyGo.pro.lifetime"
+    private static let proKey = "jellygo.isPro"
 
     #if DEBUG
-    /// Scheme launch argument `-jellygo.debugShowPaywall YES` forces Debug builds
-    /// to honour the real entitlement, so the paywall can be tested without
-    /// switching the scheme to Release.
+    /// Debug builds are Pro by default so the paywall doesn't block development. The scheme launch
+    /// argument `-jellygo.debugShowPaywall YES` makes them honour the real entitlement.
     static let debugShowPaywall = UserDefaults.standard.bool(forKey: "jellygo.debugShowPaywall")
     #endif
 
+    enum Activity { case buying, restoring }
+
     @Published private(set) var product: Product?
-    @Published private(set) var isPro: Bool = false
-    @Published private(set) var isLoading = false
+    @Published private(set) var isPro: Bool
+    @Published private(set) var activity: Activity?
     @Published private(set) var isLoadingProduct = false
-    @Published private(set) var purchaseError: String?
-    /// True once a load attempt has finished without producing a product.
-    /// Drives the paywall's retry affordance so the buy button is never permanently dead.
+    /// True once a load attempt has finished without producing a product: the paywall then offers a retry.
     @Published private(set) var productLoadFailed = false
+    @Published private(set) var purchaseError: String?
+    /// Ask to Buy: nobody reports a refusal, so this lasts until the app is closed.
+    @Published private(set) var isAwaitingApproval = false
 
     private var transactionListener: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
+    /// Goes up with every answer, so a slower, older check cannot undo a newer one.
+    private var answers = 0
 
     private init() {
-        // Restore persisted state immediately so UI doesn't flash
-        isPro = UserDefaults.standard.bool(forKey: "jellygo.isPro")
-        transactionListener = startTransactionListener()
-        // Independent tasks: entitlement must not wait on the product-load retry
-        // chain, or a stale persisted flag stays on screen for seconds.
+        #if DEBUG
+        isPro = !Self.debugShowPaywall
+        #else
+        isPro = UserDefaults.standard.bool(forKey: Self.proKey)
+        #endif
+        transactionListener = Task { [weak self] in
+            for await result in StoreKit.Transaction.updates { _ = await self?.deliver(result) }
+        }
         Task { await refreshEntitlement() }
         Task { await loadProductIfNeeded() }
     }
 
-    deinit {
-        transactionListener?.cancel()
-        loadTask?.cancel()
+    private func text(_ key: String) -> String {
+        AppState.currentBundle.localizedString(forKey: key, value: nil, table: nil)
     }
 
-    // MARK: - Product Loading
+    // MARK: - Product
 
-    /// Loads the product if we don't already have it. Safe to call on every paywall
-    /// presentation — concurrent callers join the in-flight attempt instead of
-    /// firing duplicate StoreKit queries.
+    /// Joins an attempt that is under way instead of starting a second one. Also backs Retry.
     func loadProductIfNeeded() async {
-        if product != nil { return }
-        if let loadTask {
-            await loadTask.value
-            return
-        }
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await self.performLoad()
-        }
+        guard product == nil else { return }
+        let task = loadTask ?? Task { await loadProduct() }
         loadTask = task
         await task.value
-        loadTask = nil
+        if loadTask == task { loadTask = nil }
     }
 
-    /// Forces a fresh attempt even if one already failed. Backs the paywall's Retry button.
-    func retryLoadProduct() async {
-        loadTask?.cancel()
-        loadTask = nil
-        await loadProductIfNeeded()
-    }
-
-    private func performLoad() async {
+    /// StoreKit can answer with nothing while the App Store account or the network is still settling,
+    /// so one attempt is not enough.
+    private func loadProduct() async {
         isLoadingProduct = true
+        productLoadFailed = false
         defer { isLoadingProduct = false }
-
-        #if DEBUG
-        // Diagnostic: a nil storefront means StoreKit has no App Store connection
-        // at all, which looks identical to "product not found" from products(for:).
-        if let sf = await Storefront.current {
-            print("[StoreManager] Storefront: \(sf.countryCode) id=\(sf.id)")
-        } else {
-            print("[StoreManager] Storefront: nil — no App Store storefront on this device")
-        }
-        #endif
-
-        // StoreKit can return an empty result during launch while the App Store
-        // account/network is still settling, so a single attempt is not enough.
-        let maxAttempts = 3
-        for attempt in 1...maxAttempts {
-            if Task.isCancelled { return }
+        for attempt in 1...3 {
             do {
-                let products = try await Product.products(for: [Self.lifetimeProductID])
-                if let found = products.first {
+                if let found = try await Product.products(for: [Self.lifetimeProductID]).first {
                     product = found
-                    productLoadFailed = false
-                    purchaseError = nil
                     return
                 }
-                // Not an error from StoreKit's perspective: the ID simply came back
-                // unknown to the App Store. Retrying covers the transient case.
-                print("[StoreManager] Attempt \(attempt)/\(maxAttempts): no product returned for \(Self.lifetimeProductID)")
+                print("[StoreManager] Attempt \(attempt): no product returned for \(Self.lifetimeProductID)")
             } catch {
-                print("[StoreManager] Attempt \(attempt)/\(maxAttempts) failed: \(error)")
+                print("[StoreManager] Attempt \(attempt) failed: \(error)")
             }
-
-            if attempt < maxAttempts {
-                try? await Task.sleep(for: .seconds(Double(attempt)))
-            }
+            if attempt < 3 { try? await Task.sleep(for: .seconds(attempt)) }
         }
-
         productLoadFailed = true
     }
 
+    /// Real price from StoreKit, or nil when the product hasn't loaded. Never a price from the code:
+    /// one that is not charged is exactly what App Review flags.
+    var displayPrice: String? { product?.displayPrice }
+
     // MARK: - Purchase
 
-    func purchase() async {
-        // Self-heal: if the launch-time load came back empty, try again on tap
-        // rather than dead-ending the user.
-        if product == nil {
-            await retryLoadProduct()
-        }
-        guard let product else {
-            purchaseError = AppState.currentBundle.localizedString(forKey: "Couldn't reach the App Store. Check your connection and try again.", value: nil, table: nil)
-            return
-        }
-        isLoading = true
+    /// `buy` is the page's `PurchaseAction`, which knows the window to confirm in.
+    func purchase(_ buy: (Product) async throws -> Product.PurchaseResult) async {
+        guard activity == nil, let product else { return }
+        activity = .buying
         purchaseError = nil
-        defer { isLoading = false }
-
+        defer { activity = nil }
         do {
-            let result = try await product.purchase()
-            switch result {
-            case .success(let verification):
-                if let transaction = try? checkVerified(verification) {
-                    await transaction.finish()
-                    await refreshEntitlement()
+            switch try await buy(product) {
+            case .success(let result):
+                isAwaitingApproval = false
+                if await !deliver(result) {
+                    purchaseError = text("The purchase couldn't be verified. Tap Restore to try again.")
                 }
+            case .pending:
+                isAwaitingApproval = true
             case .userCancelled:
                 break
-            case .pending:
-                purchaseError = AppState.currentBundle.localizedString(forKey: "Purchase pending approval.", value: nil, table: nil)
             @unknown default:
                 break
             }
+        } catch StoreKitError.userCancelled {
         } catch {
-            purchaseError = error.localizedDescription
+            purchaseError = message(for: error)
         }
     }
+
+    /// StoreKit's own words are in the phone's language, not the app's, and mostly say only that
+    /// something failed. Those about the purchase itself name a reason.
+    private func message(for error: Error) -> String {
+        if case StoreKitError.networkError = error {
+            return text("Couldn't reach the App Store. Check your connection and try again.")
+        }
+        if let error = error as? Product.PurchaseError { return error.localizedDescription }
+        return text("The purchase couldn't be completed. Try again.")
+    }
+
+    /// What an earlier visit to the paywall left behind says nothing about this one.
+    func clearError() { purchaseError = nil }
 
     // MARK: - Restore
 
     func restore() async {
-        isLoading = true
-        defer { isLoading = false }
-        try? await AppStore.sync()
-        await refreshEntitlement()
+        guard activity == nil else { return }
+        activity = .restoring
+        purchaseError = nil
+        defer { activity = nil }
+
+        await refreshEntitlement()   // usually enough, and asks for no password
+        guard !isPro else { return }
+        var failure: Error?
+        do { try await AppStore.sync() } catch StoreKitError.userCancelled { return } catch { failure = error }
+        await refreshEntitlement()   // also after an error: the purchase may have arrived all the same
+        for await result in StoreKit.Transaction.unfinished where !isPro { _ = await deliver(result) }
+        guard !isPro else { return }
+        if case StoreKitError.networkError? = failure {
+            purchaseError = text("Couldn't reach the App Store. Check your connection and try again.")
+        } else {
+            purchaseError = text("No JellyGo Pro purchase was found for this Apple Account.")
+        }
     }
 
     // MARK: - Entitlement
 
+    /// The signed transaction is the proof. It unlocks Pro by itself and is finished only afterwards:
+    /// `currentEntitlements` reads the system's own copy, which can still be empty right after the payment.
+    /// False: not verified. It stays unfinished, so StoreKit hands it over again at the next launch.
+    private func deliver(_ result: VerificationResult<StoreKit.Transaction>) async -> Bool {
+        guard case .verified(let transaction) = result else { return false }
+        guard transaction.productID == Self.lifetimeProductID else { return true }
+        if transaction.revocationDate == nil {
+            setPro(true)
+        } else {
+            // Refunded, unless it was bought again since.
+            let before = answers
+            let isBoughtAgain = await ownsLifetime(besides: transaction.id)
+            if before == answers { setPro(isBoughtAgain) }
+        }
+        await transaction.finish()
+        return true
+    }
+
+    /// Finding nothing does not mean "not bought": the list is also empty while StoreKit is behind or
+    /// signed out. Pro goes away only when the App Store says that the purchase was taken back.
     func refreshEntitlement() async {
-        var entitled = false
-        for await result in Transaction.currentEntitlements {
-            if let transaction = try? checkVerified(result),
-               transaction.productID == Self.lifetimeProductID,
-               transaction.revocationDate == nil {
-                entitled = true
-                break
-            }
+        let before = answers
+        let isOwned = await ownsLifetime()
+        guard !isOwned else {
+            if before == answers { setPro(true) }
+            return
         }
+        guard case .verified(let latest)? = await StoreKit.Transaction.latest(for: Self.lifetimeProductID),
+              before == answers else { return }
+        setPro(latest.revocationDate == nil)
+    }
+
+    private func ownsLifetime(besides refunded: UInt64? = nil) async -> Bool {
+        for await result in StoreKit.Transaction.currentEntitlements(for: Self.lifetimeProductID) {
+            if case .verified(let transaction) = result, transaction.revocationDate == nil,
+               transaction.id != refunded { return true }
+        }
+        return false
+    }
+
+    private func setPro(_ isEntitled: Bool) {
+        answers += 1
         #if DEBUG
-        // Debug builds are Pro by default so the paywall doesn't block development.
-        // Launch with `-jellygo.debugShowPaywall YES` to exercise the real paywall.
-        // Deliberately not persisted: a Release build installed over a Debug one
-        // must not inherit a fake Pro flag from UserDefaults.
-        isPro = Self.debugShowPaywall ? entitled : true
-        AppState.shared?.isPro = isPro
+        // Not saved: a Release build installed over this one must not inherit it.
+        let isEntitled = Self.debugShowPaywall ? isEntitled : true
         #else
-        isPro = entitled
-        UserDefaults.standard.set(entitled, forKey: "jellygo.isPro")
-        AppState.shared?.isPro = entitled
+        UserDefaults.standard.set(isEntitled, forKey: Self.proKey)
         #endif
-    }
-
-    // MARK: - Verification
-
-    private func checkVerified<T>(_ result: VerificationResult<T>) throws -> T {
-        switch result {
-        case .verified(let value): return value
-        case .unverified(_, let error): throw error
-        }
-    }
-
-    // MARK: - Transaction Listener
-
-    private func startTransactionListener() -> Task<Void, Never> {
-        Task.detached { [weak self] in
-            for await result in Transaction.updates {
-                guard let self else { return }
-                if let transaction = try? await self.checkVerified(result) {
-                    await transaction.finish()
-                    await self.refreshEntitlement()
-                }
-            }
-        }
-    }
-
-    // MARK: - Display Helpers
-
-    /// Real price from StoreKit, or nil when the product hasn't loaded.
-    /// Never fall back to a hardcoded price — showing a price the user can't
-    /// actually be charged is exactly what App Review flags.
-    var displayPrice: String? {
-        product?.displayPrice
+        if isEntitled { isAwaitingApproval = false; purchaseError = nil }
+        isPro = isEntitled
+        AppState.shared?.isPro = isEntitled
     }
 }

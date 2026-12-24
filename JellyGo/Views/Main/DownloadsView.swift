@@ -425,7 +425,7 @@ struct DownloadsView: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
         Button {
-            lineup.download(item, likeSeries: item.seriesId ?? item.id, dm: dm, appState: appState)
+            appState.withPro { lineup.download(item, likeSeries: item.seriesId ?? item.id, dm: dm, appState: appState) }
         } label: {
             downloadCapsule(loc("Download") + size)
         }
@@ -544,7 +544,7 @@ struct DownloadsView: View {
     private func nextButton(_ entry: Entry) -> some View {
         if let next = lineup.nextToDownload(seriesId: entry.id, dm: dm) {
             Button {
-                lineup.download(next, likeSeries: entry.id, dm: dm, appState: appState)
+                appState.withPro { lineup.download(next, likeSeries: entry.id, dm: dm, appState: appState) }
             } label: {
                 downloadCapsule(String(format: loc("Download %@"),
                                        EpisodeLabel.tag(season: next.parentIndexNumber, episode: next.indexNumber)))

@@ -96,6 +96,7 @@
 "About" = "حول";
 "Version" = "الإصدار";
 "Jellyfin Project" = "مشروع Jellyfin";
+"Privacy Policy" = "سياسة الخصوصية";
 "Remove" = "إزالة";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "استعادة";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "افتح كل شيء. دفعة واحدة. للأبد.";
+"Browsing and watching are free.\nPro adds:" = "التصفح والمشاهدة مجانيان.\nيضيف Pro:";
+"Thank you.\nThis is where you find what it adds:" = "شكرًا لك.\nستجد ميزات Pro هنا:";
+"Pro is on" = "Pro مفعّل";
+"Watch movies and shows without internet." = "شاهد الأفلام والمسلسلات دون إنترنت.";
+"The download button on movie and episode pages" = "زر التنزيل في صفحات الأفلام والحلقات";
+"Add as many servers and users as you like." = "أضف أي عدد من الخوادم والمستخدمين.";
+"Add Account in the profile menu" = "«إضافة حساب» في قائمة الملف الشخصي";
+"Your server's channels and your own playlists." = "قنوات خادمك وقوائمك الخاصة.";
+"One-time payment" = "دفعة واحدة";
+"No subscription" = "لا اشتراك";
+"Buy" = "شراء";
+"Ask Again" = "الطلب مجددًا";
+"Pro turns on by itself once it is approved. You can close this page." = "سيُفعَّل Pro تلقائيًا بعد الموافقة. يمكنك إغلاق هذه الصفحة.";
+"Purchased" = "تم الشراء";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "متاح أيضًا على أجهزة iPhone وiPad الأخرى بحساب Apple نفسه.";
+"The purchase couldn't be verified. Tap Restore to try again." = "تعذّر التحقق من الشراء. اضغط على «استعادة» للمحاولة مرة أخرى.";
+"The purchase couldn't be completed. Try again." = "تعذّر إتمام الشراء. حاول مرة أخرى.";
+"No JellyGo Pro purchase was found for this Apple Account." = "لم يُعثر على عملية شراء JellyGo Pro في حساب Apple هذا.";
 "Offline Downloads" = "التنزيلات دون اتصال";
-"Download movies and shows to watch anywhere, anytime." = "قم بتنزيل الأفلام والمسلسلات لمشاهدتها في أي مكان وأي وقت.";
 "Multiple Servers & Accounts" = "خوادم وحسابات متعددة";
-"Switch between unlimited Jellyfin servers and user accounts." = "التبديل بين عدد غير محدود من خوادم Jellyfin وحسابات المستخدمين.";
-"Watch live channels from your Jellyfin server." = "شاهد القنوات المباشرة من خادم Jellyfin الخاص بك.";
-"All Future Pro Features" = "جميع ميزات Pro المستقبلية";
-"One-time purchase. Lifetime updates." = "شراء لمرة واحدة. تحديثات مدى الحياة.";
-"Get Lifetime Access" = "احصل على الوصول مدى الحياة";
-"One-time purchase. No subscription." = "شراء لمرة واحدة. لا اشتراك.";
-"Purchase pending approval." = "الشراء في انتظار الموافقة.";
 "Upgrade to Pro" = "الترقية إلى Pro";
 "Download Settings" = "إعدادات التنزيل";
 "Downloads Tab" = "تبويب التنزيلات";

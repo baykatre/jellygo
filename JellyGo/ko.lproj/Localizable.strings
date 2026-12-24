@@ -96,6 +96,7 @@
 "About" = "정보";
 "Version" = "버전";
 "Jellyfin Project" = "Jellyfin 프로젝트";
+"Privacy Policy" = "개인정보 처리방침";
 "Remove" = "제거";
 
 /* Downloads */
@@ -330,17 +331,26 @@
 /* Pro Paywall */
 "Restore" = "복원";
 "JellyGo Pro" = "JellyGo Pro";
-"Unlock everything. One payment. Forever." = "모든 기능 잠금 해제. 일회 결제. 영원히.";
+"Browsing and watching are free.\nPro adds:" = "둘러보기와 시청은 무료입니다.\nPro에 추가되는 기능:";
+"Thank you.\nThis is where you find what it adds:" = "감사합니다.\nPro 기능은 여기에 있습니다:";
+"Pro is on" = "Pro가 켜져 있습니다";
+"Watch movies and shows without internet." = "영화와 시리즈를 인터넷 없이 시청하세요.";
+"The download button on movie and episode pages" = "영화 및 에피소드 페이지의 다운로드 버튼";
+"Add as many servers and users as you like." = "서버와 사용자를 원하는 만큼 추가하세요.";
+"Add Account in the profile menu" = "프로필 메뉴의 ‘계정 추가’";
+"Your server's channels and your own playlists." = "서버의 채널과 나만의 재생목록.";
+"One-time payment" = "일회성 결제";
+"No subscription" = "구독 없음";
+"Buy" = "구매";
+"Ask Again" = "다시 요청";
+"Pro turns on by itself once it is approved. You can close this page." = "승인되면 Pro가 자동으로 켜집니다. 이 페이지를 닫아도 됩니다.";
+"Purchased" = "구매 완료";
+"Also unlocked on your other iPhones and iPads with the same Apple Account." = "같은 Apple 계정을 사용하는 다른 iPhone과 iPad에서도 사용할 수 있습니다.";
+"The purchase couldn't be verified. Tap Restore to try again." = "구매를 확인할 수 없습니다. ‘복원’을 탭하여 다시 시도하세요.";
+"The purchase couldn't be completed. Try again." = "구매를 완료할 수 없습니다. 다시 시도하세요.";
+"No JellyGo Pro purchase was found for this Apple Account." = "이 Apple 계정에서 JellyGo Pro 구매 내역을 찾을 수 없습니다.";
 "Offline Downloads" = "오프라인 다운로드";
-"Download movies and shows to watch anywhere, anytime." = "영화와 TV 프로그램을 다운로드하여 언제 어디서나 시청하세요.";
 "Multiple Servers & Accounts" = "다중 서버 및 계정";
-"Switch between unlimited Jellyfin servers and user accounts." = "무제한 Jellyfin 서버와 사용자 계정 간 전환.";
-"Watch live channels from your Jellyfin server." = "Jellyfin 서버에서 실시간 채널 시청.";
-"All Future Pro Features" = "모든 미래의 Pro 기능";
-"One-time purchase. Lifetime updates." = "일회 구매. 평생 업데이트.";
-"Get Lifetime Access" = "평생 액세스 받기";
-"One-time purchase. No subscription." = "일회 구매. 구독 없음.";
-"Purchase pending approval." = "구매가 승인 대기 중입니다.";
 "Upgrade to Pro" = "Pro로 업그레이드";
 "Download Settings" = "다운로드 설정";
 "Downloads Tab" = "다운로드 탭";

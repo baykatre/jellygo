@@ -1217,12 +1217,15 @@ struct ItemDetailView: View {
                     downloadPopoverStep = .progress
                     return
                 }
-                let hasSeasonContext = !activeItem.isMovie && selectedSeason != nil
-                if hasSeasonContext {
-                    downloadPopoverStep = .scope
-                } else {
-                    pendingDownloadSeason = false
-                    downloadPopoverStep = .quality
+                // Asked for before the choices, not after them; they follow once Pro was bought.
+                appState.withPro {
+                    let hasSeasonContext = !activeItem.isMovie && selectedSeason != nil
+                    if hasSeasonContext {
+                        downloadPopoverStep = .scope
+                    } else {
+                        pendingDownloadSeason = false
+                        downloadPopoverStep = .quality
+                    }
                 }
             } label: {
                 ZStack {
@@ -1611,9 +1614,11 @@ struct ItemDetailView: View {
                            ? String(localized: "Original (Direct)", bundle: AppState.currentBundle)
                            : VideoQuality.displayName(for: quality.label)) {
                         guard let url = downloadURL(for: episode, quality: quality) else { return }
-                        dm.startDownload(item: episode, qualityLabel: quality.label, downloadURL: url, appState: appState)
-                        if let people = displayItem.people, !people.isEmpty {
-                            dm.downloadPeople(people, serverURL: appState.serverURL, token: appState.token)
+                        appState.withPro {
+                            dm.startDownload(item: episode, qualityLabel: quality.label, downloadURL: url, appState: appState)
+                            if let people = displayItem.people, !people.isEmpty {
+                                dm.downloadPeople(people, serverURL: appState.serverURL, token: appState.token)
+                            }
                         }
                     }
                 }

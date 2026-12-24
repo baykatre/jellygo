@@ -173,8 +173,24 @@ final class AppState: ObservableObject {
         return UserDefaults.standard.bool(forKey: "jellygo.isPro")
         #endif
     }()
-    /// Set to non-nil to present the paywall sheet from anywhere in the app.
+    /// Presents the purchase page from anywhere in the app, see `paywallSheet`.
     @Published var showPaywall: Bool = false
+    /// What the purchase page came up for.
+    private var afterPurchase: (() -> Void)?
+
+    /// Does `action`, which is part of Pro. Without Pro the purchase page comes up first, and `action`
+    /// follows on its own when Pro was bought there.
+    func withPro(unless isFree: Bool = false, _ action: @escaping () -> Void) {
+        guard !isPro, !isFree else { return action() }
+        afterPurchase = action
+        showPaywall = true
+    }
+
+    func paywallClosed() {
+        let action = afterPurchase
+        afterPurchase = nil
+        if isPro { action?() }
+    }
     @Published var isPlayerActive = false      // true while player is presented
     @Published var isHomeReady = false         // true once Home can be shown: the splash screen waits for it
     @Published var sessionId: UUID = UUID()   // changes on every account switch → triggers reloads
@@ -344,6 +360,8 @@ final class AppState: ObservableObject {
     @Published var experimentalLiveTv: Bool = UserDefaults.standard.bool(forKey: "jellygo.experimentalLiveTv") {
         didSet { UserDefaults.standard.set(experimentalLiveTv, forKey: "jellygo.experimentalLiveTv") }
     }
+    /// The switch stays as it was when Pro goes away with a refund; Live TV itself goes too.
+    var showsLiveTv: Bool { experimentalLiveTv && isPro }
 
     // MARK: App Language
     @Published var appLanguage: String =
