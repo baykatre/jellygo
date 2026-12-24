@@ -65,4 +65,4 @@ If this policy changes, the updated version will be posted at this same address 
 
 ## Contact
 
-Questions about this policy or the app? Reach out at [support@anilozturk.com.tr](mailto:support@anilozturk.com.tr) or open an issue on [GitHub](https://github.com/baykatre/jellygo).
+Questions about this policy or the app? Open an issue on [GitHub](https://github.com/baykatre/jellygo/issues).
