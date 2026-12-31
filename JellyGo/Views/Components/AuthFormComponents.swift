@@ -139,8 +139,8 @@ private struct FittedSheet: ViewModifier {
                 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: isRegular ? height : nil)
-        .presentationDetents(isRegular ? [.large] : [.height(height)])
+        // Only a detent: iPadOS 27 keeps the first size of a fitted sheet, whatever its content does later.
+        .presentationDetents([.height(height)])
         .presentationSizing(.fitted)
         .presentationDragIndicator(isRegular ? .hidden : .visible)
         .presentationCornerRadius(isRegular ? 28 : 32)
